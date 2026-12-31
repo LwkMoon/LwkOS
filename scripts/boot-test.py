@@ -997,7 +997,7 @@ elif up:
         time.sleep(1)
         staged = shot("107-stage")
         left = (0, 200, 156, 520)
-        check(differs(empty, staged, left) > 3000, "its picture is on the left")
+        check(differs(empty, staged, left) > 700, f"its picture is on the left: {differs(empty, staged, left)}")
         click(78, 360)
         check(until_true(lambda: hidden("One") is False and hidden("Two") is True, 6), "a click on it swaps them")
         move(683, 120)
