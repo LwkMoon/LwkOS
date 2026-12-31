@@ -3,7 +3,10 @@
 use crate::theme::*;
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont, point};
 use std::{env, fs, path::Path};
-use tiny_skia::{BlendMode, Color, FillRule, FilterQuality, LineCap, Paint, PathBuilder, Pixmap, PixmapPaint, Stroke, Transform};
+use tiny_skia::{
+    BlendMode, Color, FillRule, FilterQuality, LineCap, Mask, Paint, PathBuilder, Pattern, Pixmap, PixmapPaint, SpreadMode, Stroke,
+    Transform,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect {
@@ -154,6 +157,31 @@ impl Canvas {
         p.close();
         if let Some(path) = p.finish() {
             self.map.fill_path(&path, &paint(c), FillRule::Winding, self.at(), None);
+        }
+    }
+
+    /// Puts another picture of the same size on top, but only inside a shape.
+    pub fn lay(&mut self, other: &Canvas, opacity: f32, inside: &[(f32, f32)]) {
+        let mut p = PathBuilder::new();
+        for (i, &(x, y)) in inside.iter().enumerate() {
+            if i == 0 { p.move_to(x, y) } else { p.line_to(x, y) }
+        }
+        p.close();
+        let (Some(path), Some(mut mask)) = (p.finish(), Mask::new(self.map.width(), self.map.height())) else { return };
+        mask.fill_path(&path, FillRule::Winding, true, self.at());
+        let how = PixmapPaint { opacity: opacity.clamp(0.0, 1.0), ..PixmapPaint::default() };
+        self.map.draw_pixmap(0, 0, other.map.as_ref(), &how, Transform::identity(), Some(&mask));
+    }
+
+    /// A picture with round corners. It fills `r` and what is too much is cut off.
+    pub fn cover(&mut self, picture: &Pixmap, r: Rect, radius: f32) {
+        let scale = (r.w / picture.width() as f32).max(r.h / picture.height() as f32);
+        let (w, h) = (picture.width() as f32 * scale, picture.height() as f32 * scale);
+        let at = Transform::from_row(scale, 0.0, 0.0, scale, r.cx() - w / 2.0, r.cy() - h / 2.0);
+        let mut p = paint(Color::BLACK);
+        p.shader = Pattern::new(picture.as_ref(), SpreadMode::Pad, FilterQuality::Bilinear, 1.0, at);
+        if let Some(path) = rounded(r, radius) {
+            self.map.fill_path(&path, &p, FillRule::Winding, self.at(), None);
         }
     }
 

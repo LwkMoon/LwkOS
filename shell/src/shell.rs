@@ -1,15 +1,21 @@
 //! The dock, the menu bar, the menus and the wallpaper.
 
+mod notch;
+
+use crate::air::{self, Air, Lock, Net, Radio};
 use crate::apps::run as spawn;
 use crate::find::{Act, Hit, Used};
 use crate::icons::{self, Shelf};
 use crate::launcher::{self, Launcher, Step, icon_on_tile};
-use crate::menu::{self, Order, Row, Slide};
+use crate::menu::{self, Order, Row, Side, Slide};
 use crate::motion::{HOP, Placed, Slot, Spring, Wave, hop, row};
+use crate::music::{self, Track};
+use crate::notch::{Notch, Pop};
+use crate::notices::{Said, Voice};
 use crate::pace::Pace;
 use crate::paint::{Canvas, Rect, Type};
 use crate::settings::{Settings, path};
-use crate::status::{self, Status};
+use crate::status::{self, Network, Status};
 use crate::theme::*;
 use crate::top::{self, Spot, Top};
 use crate::wallpaper;
@@ -44,6 +50,9 @@ use std::error::Error;
 use std::io::Read;
 use std::os::unix::net::UnixListener;
 use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use std::time::{Duration, Instant, SystemTime};
 use std::{fs, thread};
 use wayland_client::{
@@ -84,6 +93,13 @@ enum News {
     Status(Status),
     /// A word from `lwk`.
     Word(String),
+    Music(Option<Track>),
+    Notice(Said),
+    Air(Air),
+    /// How something with the radios went.
+    Radio(Result<(), String>),
+    /// Whether the microphone is off now.
+    Mic(bool),
 }
 
 pub fn run(drive: bool) -> Fallible<()> {
@@ -133,6 +149,37 @@ pub fn run(drive: bool) -> Fallible<()> {
         }
     });
 
+    let to = news.clone();
+    thread::spawn(move || {
+        if let Err(e) = music::watch(|track| to.send(News::Music(track)).is_ok()) {
+            eprintln!("lwkshell cannot hear the players: {e}");
+        }
+    });
+    let to = news.clone();
+    let voice = Voice::start(move |said| drop(to.send(News::Notice(said))));
+    match &voice {
+        Ok(_) => eprintln!("lwkshell: takes notifications"),
+        Err(e) => eprintln!("lwkshell cannot take notifications: {e}"),
+    }
+    let (wake, woken) = mpsc::channel::<()>();
+    let wide = Arc::new(AtomicBool::new(false));
+    let (to, list_is_open) = (news.clone(), wide.clone());
+    thread::spawn(move || {
+        let mut radio = match Radio::new() {
+            Ok(radio) => radio,
+            Err(e) => return eprintln!("lwkshell cannot reach the radios: {e}"),
+        };
+        loop {
+            let wide = list_is_open.load(Ordering::Relaxed);
+            if to.send(News::Air(radio.read(wide))).is_err() {
+                break;
+            }
+            if woken.recv_timeout(Duration::from_secs(if wide { 2 } else { 5 })) == Err(mpsc::RecvTimeoutError::Disconnected) {
+                break;
+            }
+        }
+    });
+
     let pool = SlotPool::new(1920 * 1080 * 4, &shm)?;
     let settings = Settings::load();
     settings.apply();
@@ -167,6 +214,22 @@ pub fn run(drive: bool) -> Fallible<()> {
         windows: Vec::new(),
         front: (String::new(), String::new()),
         status: Status::default(),
+        air: Air::default(),
+        air_known: false,
+        say: None,
+        typed: String::new(),
+        wake,
+        wide,
+        island: None,
+        notch: Notch::default(),
+        dates: notch::Dates::default(),
+        peek: false,
+        gliding: false,
+        glided: Instant::now(),
+        area: Rect::default(),
+        waving: false,
+        track: None,
+        voice: voice.ok(),
         launcher: Launcher::default(),
         cursor: None,
         over: Spring::new(0.0, 22.0, 0.9),
@@ -260,15 +323,31 @@ impl Drop for Sheet {
 #[derive(Clone, PartialEq)]
 enum Kind {
     Launcher,
-    Switches,
+    /// One of their pages.
+    Switches(usize),
     /// Hangs from the moon in the menu bar.
     Moon,
     /// Hangs from the arrow in the menu bar.
     Center,
+    Nets,
+    Things,
+    /// Asks for the password of a network.
+    Key(Net),
     /// Stands on an icon in the dock.
     App(String),
     /// Asks before the PC goes down.
     Ask(Act),
+}
+
+impl Kind {
+    /// Hangs from the right end of the menu bar.
+    fn hangs(&self) -> bool {
+        matches!(self, Kind::Center | Kind::Nets | Kind::Things | Kind::Key(_))
+    }
+    /// Takes the keyboard.
+    fn types(&self) -> bool {
+        matches!(self, Kind::Launcher | Kind::Key(_))
+    }
 }
 
 struct Popup {
@@ -328,6 +407,30 @@ struct Shell {
     /// The app in front, and the title of its window.
     front: (String, String),
     status: Status,
+    air: Air,
+    /// The radios have been looked at once.
+    air_known: bool,
+    /// What the radios are doing right now, or what went wrong.
+    say: Option<String>,
+    /// The password so far.
+    typed: String,
+    /// Makes the radios look again at once.
+    wake: mpsc::Sender<()>,
+    /// A list of networks or devices is open.
+    wide: Arc<AtomicBool>,
+    /// The window of the notch.
+    island: Option<Sheet>,
+    notch: Notch,
+    dates: notch::Dates,
+    /// It is out although a window is in the way.
+    peek: bool,
+    gliding: bool,
+    glided: Instant,
+    /// What its last picture covered.
+    area: Rect,
+    waving: bool,
+    track: Option<Track>,
+    voice: Option<Voice>,
     launcher: Launcher,
     /// Where the cursor is on the dock.
     cursor: Option<(f32, f32)>,
@@ -362,18 +465,44 @@ impl Shell {
             }
             // What was just set by hand is newer than this.
             News::Status(_) if self.grip.is_some() || self.slid.elapsed() < Duration::from_secs(2) => {}
-            News::Status(s) => {
-                if s != self.status {
-                    self.status = s;
-                    self.redraw_all();
-                }
-            }
+            News::Status(s) => self.hear_status(s),
             News::Word(word) => match word.as_str() {
                 "launcher" => self.toggle(Kind::Launcher),
-                "switches" => self.toggle(Kind::Switches),
+                "switches" => self.toggle(Kind::Switches(0)),
                 "drive" if self.drive.is_none() => self.start_drive(),
+                "notch" => self.toggle_notch(),
+                "louder" => self.nudge(Slide::Sound, 0.05),
+                "quieter" => self.nudge(Slide::Sound, -0.05),
+                "brighter" => self.nudge(Slide::Light, 0.05),
+                "darker" => self.nudge(Slide::Light, -0.05),
+                "mute" => self.mute(true),
+                "mic" => {
+                    let to = self.news.clone();
+                    thread::spawn(move || status::mute_mic().map(|off| to.send(News::Mic(off))));
+                }
+                "play" => self.play("PlayPause"),
+                "next" => self.play("Next"),
+                "previous" => self.play("Previous"),
                 _ => {}
             },
+            News::Music(track) => {
+                self.track = track;
+                self.dirty_notch();
+            }
+            News::Notice(said) => self.hear_notice(said),
+            News::Air(air) => self.hear_air(air),
+            News::Radio(result) => {
+                self.say = result.err();
+                match (&self.say, self.popup.as_ref().map(|p| p.kind.clone())) {
+                    // It worked, so nobody needs the password any more.
+                    (None, Some(Kind::Key(_))) => self.open(Kind::Nets),
+                    (Some(_), Some(Kind::Key(_))) => self.typed.clear(),
+                    _ => {}
+                }
+                let _ = self.wake.send(());
+                self.dirty_popup();
+            }
+            News::Mic(off) => self.pop(Pop::Mic(off)),
         }
         self.show();
     }
@@ -434,13 +563,21 @@ impl Shell {
         }
     }
 
+    fn dirty_popup(&mut self) {
+        if let Some(p) = &mut self.popup {
+            p.sheet.dirty = true;
+        }
+    }
+
     fn tick(&mut self) {
         let time = chrono::Local::now().format(if self.settings.seconds { "%H:%M:%S" } else { "%H:%M" }).to_string();
         if time != self.time {
             self.time = time;
             self.bar.dirty = true;
             self.dirty_top();
+            self.dirty_notch();
         }
+        self.tick_notch();
         // `lwk` may have changed the file.
         let now = changed();
         if now != self.read_at {
@@ -458,7 +595,7 @@ impl Shell {
     fn sheets(&mut self) -> impl Iterator<Item = &mut Sheet> {
         let top = self.top.as_mut().map(|t| &mut t.0);
         let popup = self.popup.as_mut().map(|p| &mut p.sheet);
-        [Some(&mut self.back), Some(&mut self.bar), top, popup].into_iter().flatten()
+        [Some(&mut self.back), Some(&mut self.bar), top, self.island.as_mut(), popup].into_iter().flatten()
     }
 
     fn redraw_all(&mut self) {
@@ -516,19 +653,25 @@ impl Shell {
             let layer = self.layers.create_layer_surface(&self.qh, surface, Layer::Top, Some("dock"), None);
             layer.set_anchor(Anchor::TOP | Anchor::LEFT | Anchor::RIGHT);
             layer.set_size(0, top::HEIGHT as u32);
+            // The notch has to be made after it.
+            self.island = None;
             layer.set_exclusive_zone(top::HEIGHT as i32);
             layer.set_keyboard_interactivity(KeyboardInteractivity::None);
             layer.commit();
             self.top = Some((Sheet::new(layer), Top::default()));
         }
+        self.fit_notch();
     }
 
     fn rows(&self, kind: &Kind) -> Vec<Row> {
         match kind {
             Kind::Launcher => Vec::new(),
-            Kind::Switches => menu::switches(&self.settings),
+            Kind::Switches(page) => menu::switches(&self.settings, *page),
             Kind::Moon => menu::moon(),
-            Kind::Center => menu::center(&self.status),
+            Kind::Center => menu::center(&self.status, &self.air, self.settings.quiet),
+            Kind::Nets => menu::nets(&self.air, self.say.as_deref()),
+            Kind::Things => menu::things(&self.air, self.say.as_deref()),
+            Kind::Key(net) => menu::key(net, &self.typed, self.say.as_deref()),
             Kind::App(key) => {
                 let windows = self.windows_of(key).len();
                 let installed = self.shelf.apps.iter().any(|a| a.id == *key);
@@ -542,7 +685,7 @@ impl Shell {
     fn measure(&self, kind: &Kind) -> (f32, f32) {
         match kind {
             Kind::Launcher => (launcher::WIDTH, launcher::HEIGHT),
-            kind => (menu::width(matches!(kind, Kind::Switches | Kind::Center)), menu::height(&self.rows(kind))),
+            kind => (menu::width(matches!(kind, Kind::Switches(_)) || kind.hangs()), menu::height(&self.rows(kind))),
         }
     }
 
@@ -558,7 +701,7 @@ impl Shell {
         // Menus at the top hang from the menu bar, all others stand on the dock.
         let (anchor, left) = match &kind {
             Kind::Moon => (Anchor::TOP | Anchor::LEFT, -6.0),
-            Kind::Center => {
+            kind if kind.hangs() => {
                 let x = self.top.as_ref().and_then(|t| t.1.find(Spot::Center)).map_or(screen, |r| r.cx());
                 (Anchor::TOP | Anchor::LEFT, (x - w as f32 / 2.0).min(screen - w as f32 + 6.0))
             }
@@ -573,7 +716,7 @@ impl Shell {
         layer.set_anchor(anchor);
         layer.set_size(w, h);
         layer.set_margin(if anchor.contains(Anchor::TOP) { -8 } else { 0 }, 0, 0, left as i32);
-        let keys = if kind == Kind::Launcher { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::None };
+        let keys = if kind.types() { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::None };
         layer.set_keyboard_interactivity(keys);
         layer.commit();
         if kind == Kind::Launcher {
@@ -583,12 +726,23 @@ impl Shell {
                 self.look_for_apps();
             }
         }
+        if kind.hangs() {
+            let list = matches!(kind, Kind::Nets | Kind::Things);
+            if !matches!(kind, Kind::Key(_)) || self.say.as_deref().is_some_and(|s| !s.starts_with("Could not")) {
+                self.say = None;
+            }
+            self.typed.clear();
+            self.wide.store(list, Ordering::Relaxed);
+            let _ = self.wake.send(());
+        }
         self.popup = Some(Popup { kind, sheet: Sheet::new(layer), cursor: None, asked: h, leaves: None });
         self.dirty_top();
     }
 
     fn close(&mut self) {
         self.popup = None;
+        self.wide.store(false, Ordering::Relaxed);
+        self.typed.clear();
         self.grip = None;
         self.front_changed();
     }
@@ -605,7 +759,7 @@ impl Shell {
 
     fn act(&mut self, act: Act) {
         match act {
-            Act::Switches => self.open(Kind::Switches),
+            Act::Switches => self.open(Kind::Switches(0)),
             Act::Wallpaper => self.next_wallpaper(),
             Act::TestDrive => self.start_drive(),
             Act::Sleep => {
@@ -646,6 +800,28 @@ impl Shell {
                     self.settings.pinned.push(id);
                 }
                 self.save();
+            }
+            Order::Join(net) if net.on => self.radio(format!("Leaving {}", net.name), air::leave),
+            Order::Join(net) => match net.lock {
+                Lock::Work => {
+                    self.say = Some("Networks with a user name do not work yet".into());
+                    self.dirty_popup();
+                }
+                Lock::Password if !net.known => self.open(Kind::Key(net)),
+                lock => self.radio(format!("Connecting to {}", net.name), move || air::join(&net.name, lock, None)),
+            },
+            Order::Send => {
+                let Some(Kind::Key(net)) = self.popup.as_ref().map(|p| p.kind.clone()) else { return };
+                if self.typed.chars().count() < 5 {
+                    self.say = Some("The password is too short".into());
+                    return self.dirty_popup();
+                }
+                let typed = std::mem::take(&mut self.typed);
+                self.radio(format!("Connecting to {}", net.name), move || air::join(&net.name, net.lock, Some(&typed)));
+            }
+            Order::Link(thing) => {
+                let say = format!("{} {}", if thing.on { "Leaving" } else { "Connecting to" }, thing.name);
+                self.radio(say, move || air::link(&thing));
             }
             Order::Close(key) => {
                 let all: Vec<usize> = self.windows_of(&key).iter().map(|w| w.0).collect();
@@ -689,7 +865,7 @@ impl Shell {
                     Do::Hide(i) => self.windows[i].handle.set_state(MINIMIZED, MINIMIZED),
                 }
             }
-            (_, RIGHT_BUTTON) => self.toggle(Kind::Switches),
+            (_, RIGHT_BUTTON) => self.toggle(Kind::Switches(1)),
             _ => {}
         }
         self.bar.dirty = true;
@@ -700,6 +876,7 @@ impl Shell {
         match spot {
             _ if button == RIGHT_BUTTON => self.toggle(Kind::Moon),
             Some(Spot::Moon) => self.toggle(Kind::Moon),
+            Some(Spot::Network) if self.air.wifi.is_some() => self.toggle(Kind::Nets),
             Some(_) => self.toggle(Kind::Center),
             None => self.close(),
         }
@@ -719,6 +896,8 @@ impl Shell {
         let rows = self.rows(&kind);
         let wide = self.measure(&kind).0;
         let Some((row, _)) = menu::under(&rows, wide, x, y) else { return };
+        // Something with a radio is still going on.
+        let busy = self.say.as_deref().is_some_and(|s| s.starts_with("Connecting") || s.starts_with("Leaving"));
         match row {
             Row::Glass(_) => self.settings.glass = self.settings.glass.next(),
             Row::Wallpaper(_) => return self.next_wallpaper(),
@@ -727,12 +906,21 @@ impl Shell {
                     *on = !*on;
                 }
             }
-            Row::Slide(Slide::Sound, ..) if x < menu::TRACK => {
-                thread::spawn(status::mute);
-                self.status.sound = self.status.sound.map(|(level, muted)| (level, !muted));
-                self.slid = Instant::now();
-                return self.redraw_all();
+            Row::Slide(Slide::Sound, ..) if x < menu::TRACK => return self.mute(false),
+            Row::Pages(_) => {
+                let page = menu::page(x, wide);
+                if let Some(p) = &mut self.popup {
+                    p.kind = Kind::Switches(page);
+                    p.sheet.dirty = true;
+                }
+                return;
             }
+            Row::Air(side, _, on) | Row::Back(side, on) if menu::on_switch(x, wide) => return self.turn_radio(*side, !*on),
+            Row::Air(Side::Wifi, ..) => return self.open(Kind::Nets),
+            Row::Air(Side::Blue, ..) => return self.open(Kind::Things),
+            Row::Back(..) => return self.open(Kind::Center),
+            Row::Net(net) if !busy => return self.order(Order::Join(net.clone())),
+            Row::Thing(thing) if !busy => return self.order(Order::Link(thing.clone())),
             Row::Slide(slide, ..) => {
                 self.grip = Some(*slide);
                 self.slid = Instant::now() - Duration::from_secs(1);
@@ -742,7 +930,7 @@ impl Shell {
                 let order = order.clone();
                 return self.order(order);
             }
-            Row::Head(_) | Row::Line | Row::Text(..) => return,
+            _ => return,
         }
         self.save();
     }
@@ -772,7 +960,44 @@ impl Shell {
         self.dirty_top();
     }
 
+    /// Louder or darker, by a key. The notch shows it.
+    fn nudge(&mut self, slide: Slide, by: f32) {
+        let now = if slide == Slide::Sound { self.status.sound.map(|s| s.0) } else { self.status.light };
+        let Some(now) = now else { return };
+        let level = (now + by).clamp(0.0, 1.0);
+        self.set_level(slide, level, true);
+        self.pop(if slide == Slide::Sound { Pop::Sound(level, false) } else { Pop::Light(level) });
+    }
+
+    fn mute(&mut self, tell: bool) {
+        let Some((level, muted)) = self.status.sound else { return };
+        thread::spawn(status::mute);
+        self.status.sound = Some((level, !muted));
+        self.slid = Instant::now();
+        self.redraw_all();
+        if tell {
+            self.pop(Pop::Sound(level, !muted));
+        }
+    }
+
+    /// Types into the field for the password.
+    fn press_key_for_net(&mut self, event: &KeyEvent) {
+        match event.keysym {
+            Keysym::Escape => return self.open(Kind::Nets),
+            Keysym::Return | Keysym::KP_Enter => return self.order(Order::Send),
+            Keysym::BackSpace => drop(self.typed.pop()),
+            _ if self.modifiers.ctrl || self.modifiers.alt || self.modifiers.logo => return,
+            _ if self.typed.len() < 100 => self.typed.extend(event.utf8.iter().flat_map(|t| t.chars()).filter(|c| !c.is_control())),
+            _ => return,
+        }
+        self.dirty_popup();
+    }
+
     fn press(&mut self, event: &KeyEvent) {
+        if self.popup.as_ref().is_some_and(|p| matches!(p.kind, Kind::Key(_))) {
+            self.press_key_for_net(event);
+            return self.show();
+        }
         if self.popup.as_ref().is_none_or(|p| p.kind != Kind::Launcher) {
             return;
         }
@@ -811,7 +1036,8 @@ impl Shell {
 
     /// Draws whatever changed.
     fn show(&mut self) {
-        let result = self.show_back().and_then(|_| self.show_dock()).and_then(|_| self.show_top()).and_then(|_| self.show_popup());
+        let result = self.show_back().and_then(|_| self.show_dock()).and_then(|_| self.show_top());
+        let result = result.and_then(|_| self.show_notch()).and_then(|_| self.show_popup());
         if let Err(e) = result {
             eprintln!("lwkshell could not draw: {e}");
             self.signal.stop();
@@ -951,7 +1177,7 @@ impl Shell {
             c.text_mid(&self.font, &text, r.cx(), r.cy(), 13.0, rgb(CREAM, 1.0));
         }
         let touch = self.slab.grow(6.0);
-        put(&self.compositor, &mut self.pool, self.glass.as_ref(), &self.qh, &mut self.bar, &c, Shape::Slab(self.slab), touch)
+        put(&self.compositor, &mut self.pool, self.glass.as_ref(), &self.qh, &mut self.bar, &c, Shape::Slab(self.slab), touch, None)
     }
 
     fn show_top(&mut self) -> Fallible<()> {
@@ -972,7 +1198,7 @@ impl Shell {
         };
         let all = Rect::new(0.0, 0.0, sheet.size.0 as f32, sheet.size.1 as f32);
         top.draw(&mut c, &self.font, &shown, all);
-        put(&self.compositor, &mut self.pool, self.glass.as_ref(), &self.qh, sheet, &c, Shape::Strip(all), all)
+        put(&self.compositor, &mut self.pool, self.glass.as_ref(), &self.qh, sheet, &c, Shape::Strip(all), all, None)
     }
 
     fn show_popup(&mut self) -> Fallible<()> {
@@ -1014,7 +1240,7 @@ impl Shell {
             let cursor = p.cursor.map(|(x, y)| (x - EDGE, y - EDGE));
             menu::draw(&mut c, &self.font, &self.rows(&p.kind), slab, cursor);
         }
-        put(&self.compositor, &mut self.pool, self.glass.as_ref(), &self.qh, &mut p.sheet, &c, Shape::Slab(slab), slab)
+        put(&self.compositor, &mut self.pool, self.glass.as_ref(), &self.qh, &mut p.sheet, &c, Shape::Slab(slab), slab, None)
     }
 }
 
@@ -1035,6 +1261,7 @@ fn put(
     canvas: &Canvas,
     shape: Shape,
     touch: Rect,
+    changed: Option<Rect>,
 ) -> Fallible<()> {
     let surface = sheet.layer.wl_surface();
     let (w, h) = (canvas.map.width() as i32, canvas.map.height() as i32);
@@ -1068,7 +1295,11 @@ fn put(
     surface.set_input_region(Some(input.wl_region()));
 
     surface.set_buffer_scale(sheet.scale as i32);
-    surface.damage_buffer(0, 0, w, h);
+    let scale = sheet.scale as f32;
+    match changed {
+        Some(r) => surface.damage_buffer((r.x * scale) as i32, 0, (r.w * scale).ceil() as i32, (r.h * scale).ceil() as i32),
+        None => surface.damage_buffer(0, 0, w, h),
+    }
     surface.frame(qh, surface.clone());
     buffer.attach_to(surface)?;
     sheet.waiting = true;
@@ -1129,6 +1360,7 @@ impl PointerHandler for Shell {
             let dock = self.bar.is(&e.surface);
             let top = self.top.as_ref().is_some_and(|t| t.0.is(&e.surface));
             let popup = self.popup.as_ref().is_some_and(|p| p.sheet.is(&e.surface));
+            let notch = self.island.as_ref().is_some_and(|s| s.is(&e.surface));
             match e.kind {
                 PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
                     if matches!(e.kind, PointerEventKind::Enter { .. }) {
@@ -1142,6 +1374,7 @@ impl PointerHandler for Shell {
                         self.bar.dirty = true;
                     }
                     self.point_top(top.then_some((x, y)));
+                    self.point_notch(notch.then_some((x, y)));
                     if popup {
                         self.point_popup(x, y);
                     }
@@ -1152,7 +1385,10 @@ impl PointerHandler for Shell {
                         self.bar.dirty = true;
                     }
                     self.point_top(None);
-                    if let Some(p) = self.popup.as_mut().filter(|p| popup && p.kind != Kind::Launcher) {
+                    if notch {
+                        self.point_notch(None);
+                    }
+                    if let Some(p) = self.popup.as_mut().filter(|p| popup && !p.kind.types()) {
                         p.cursor = None;
                         p.leaves = Some(Instant::now() + PATIENCE);
                         p.sheet.dirty = true;
@@ -1163,12 +1399,14 @@ impl PointerHandler for Shell {
                         self.click_dock(x, y, button);
                     } else if top {
                         self.click_top(x, y, button);
+                    } else if notch {
+                        self.click_notch(x, y, button);
                     } else if popup {
                         if button == LEFT_BUTTON {
                             self.click_popup(x, y);
                         }
                     } else if button == RIGHT_BUTTON {
-                        self.open(Kind::Switches);
+                        self.open(Kind::Switches(0));
                     } else {
                         self.close();
                     }
@@ -1180,6 +1418,12 @@ impl PointerHandler for Shell {
                 PointerEventKind::Axis { vertical, .. } => {
                     let turned = if vertical.discrete != 0 { vertical.discrete as f32 } else { vertical.absolute as f32 / 15.0 };
                     if turned != 0.0 {
+                        if notch && self.notch.open {
+                            self.notch.turn(turned > 0.0);
+                            self.dirty_notch();
+                        } else if notch {
+                            self.nudge(Slide::Sound, -turned * 0.04);
+                        }
                         self.wheel(turned, top.then_some((x, y)), popup);
                     }
                 }
@@ -1332,6 +1576,7 @@ impl Dispatch<OrgKdePlasmaWindow, ()> for Shell {
             Event::TitleChanged { title } => about.title = title,
             Event::AppIdChanged { app_id } => about.app = app_id,
             Event::StateChanged { flags } => about.flags = flags,
+            Event::Geometry { x, y, width, height } => about.at = (x, y, width as i32, height as i32),
             Event::InitialState => about.known = true,
             Event::Unmapped => {
                 handle.destroy();
@@ -1340,6 +1585,7 @@ impl Dispatch<OrgKdePlasmaWindow, ()> for Shell {
             _ => return,
         }
         shell.front_changed();
+        shell.dirty_notch();
         shell.show();
     }
 }

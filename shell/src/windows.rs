@@ -17,6 +17,8 @@ pub struct About {
     pub app: String,
     pub title: String,
     pub flags: u32,
+    /// Where it is on the screen: x, y, width and height.
+    pub at: (i32, i32, i32, i32),
     /// Everything about it has arrived.
     pub known: bool,
 }
@@ -24,6 +26,11 @@ pub struct About {
 impl About {
     pub fn shown(&self) -> bool {
         self.known && self.flags & HIDDEN == 0 && !self.app.is_empty()
+    }
+    /// Whether it lies over a part of the upper edge.
+    pub fn covers(&self, from: i32, to: i32, down: i32) -> bool {
+        let (x, y, w, _) = self.at;
+        self.shown() && self.flags & MINIMIZED == 0 && x < to && x + w > from && y < down
     }
     pub fn active(&self) -> bool {
         self.flags & ACTIVE != 0 && self.flags & MINIMIZED == 0

@@ -43,7 +43,7 @@ fn find(name: &str) -> Option<PathBuf> {
     folders.flat_map(|f| [f.join(format!("{name}.png")), f.join(format!("{name}.svg"))]).find(|p| p.is_file())
 }
 
-fn load(path: &Path) -> Option<Pixmap> {
+pub fn load(path: &Path) -> Option<Pixmap> {
     let icon = if path.extension().is_some_and(|e| e == "svg") { drawn(path) } else { stored(path) };
     if icon.is_none() {
         eprintln!("cannot read the icon {}", path.display());

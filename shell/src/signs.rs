@@ -1,0 +1,110 @@
+//! Small signs, drawn with lines. `x` and `y` are always the middle.
+
+use crate::paint::{Canvas, Rect};
+use tiny_skia::Color;
+
+pub fn play(c: &mut Canvas, x: f32, y: f32, u: f32, ink: Color) {
+    let points = [(x - 4.5 * u, y - 6.5 * u), (x + 7.0 * u, y), (x - 4.5 * u, y + 6.5 * u)];
+    c.polygon(&points, ink);
+    c.line(&[points[0], points[1], points[2], points[0]], 1.6 * u, ink);
+}
+
+pub fn pause(c: &mut Canvas, x: f32, y: f32, u: f32, ink: Color) {
+    for side in [-1.0, 1.0] {
+        c.fill(Rect::new(x + side * 4.0 * u - 1.9 * u, y - 7.0 * u, 3.8 * u, 14.0 * u), 1.4 * u, ink);
+    }
+}
+
+/// `way`: 1 for the next track, -1 for the one before.
+pub fn skip(c: &mut Canvas, x: f32, y: f32, way: f32, ink: Color) {
+    for from in [-6.5, 0.0] {
+        c.polygon(&[(x + way * from, y - 5.5), (x + way * (from + 6.5), y), (x + way * from, y + 5.5)], ink);
+    }
+    c.line(&[(x + way * 7.6, y - 5.0), (x + way * 7.6, y + 5.0)], 1.8, ink);
+}
+
+pub fn note(c: &mut Canvas, x: f32, y: f32, u: f32, ink: Color) {
+    c.line(&[(x - 2.6 * u, y + 4.6 * u), (x - 2.6 * u, y - 5.0 * u), (x + 5.0 * u, y - 6.6 * u), (x + 5.0 * u, y + 3.0 * u)], 1.6 * u, ink);
+    c.dot(x - 4.4 * u, y + 4.8 * u, 2.2 * u, ink);
+    c.dot(x + 3.2 * u, y + 3.2 * u, 2.2 * u, ink);
+}
+
+pub fn house(c: &mut Canvas, x: f32, y: f32, ink: Color) {
+    c.line(&[(x - 6.5, y), (x, y - 6.0), (x + 6.5, y)], 1.5, ink);
+    c.line(&[(x - 4.6, y - 1.0), (x - 4.6, y + 5.6), (x + 4.6, y + 5.6), (x + 4.6, y - 1.0)], 1.5, ink);
+}
+
+pub fn bell(c: &mut Canvas, x: f32, y: f32, off: bool, ink: Color) {
+    let mut line = vec![(x - 5.8, y + 3.6), (x - 4.4, y + 1.4), (x - 4.2, y - 1.6)];
+    line.extend((0..=8).map(|i| {
+        let a = (180.0 + i as f32 * 22.5).to_radians();
+        (x + 4.2 * a.cos(), y - 1.8 + 4.2 * a.sin())
+    }));
+    line.extend([(x + 4.2, y - 1.6), (x + 4.4, y + 1.4), (x + 5.8, y + 3.6), (x - 5.8, y + 3.6)]);
+    c.line(&line, 1.4, ink);
+    c.line(&[(x - 1.4, y + 6.0), (x + 1.4, y + 6.0)], 1.5, ink);
+    if off {
+        c.line(&[(x - 6.4, y - 6.4), (x + 6.4, y + 6.4)], 1.5, ink);
+    }
+}
+
+pub fn calendar(c: &mut Canvas, x: f32, y: f32, ink: Color) {
+    c.outline(Rect::new(x - 6.0, y - 5.0, 12.0, 11.0), 2.4, 1.4, ink);
+    c.line(&[(x - 5.6, y - 1.6), (x + 5.6, y - 1.6)], 1.4, ink);
+    for side in [-3.0, 3.0] {
+        c.line(&[(x + side, y - 6.8), (x + side, y - 4.4)], 1.4, ink);
+    }
+}
+
+pub fn clock(c: &mut Canvas, x: f32, y: f32, ink: Color) {
+    c.ring(x, y, 6.2, 1.4, ink);
+    c.line(&[(x, y - 3.4), (x, y), (x + 2.6, y + 1.4)], 1.4, ink);
+}
+
+/// Three sliders: the switches.
+pub fn gear(c: &mut Canvas, x: f32, y: f32, ink: Color) {
+    for (row, at) in [(-4.4, 2.4), (0.0, -2.6), (4.4, 1.0)] {
+        c.line(&[(x - 6.0, y + row), (x + 6.0, y + row)], 1.3, ink);
+        c.dot(x + at, y + row, 2.0, ink);
+    }
+}
+
+pub fn blue(c: &mut Canvas, x: f32, y: f32, ink: Color) {
+    c.line(&[(x - 3.8, y - 3.6), (x + 3.6, y + 3.6), (x, y + 7.2), (x, y - 7.2), (x + 3.6, y - 3.6), (x - 3.8, y + 3.6)], 1.5, ink);
+}
+
+pub fn lock(c: &mut Canvas, x: f32, y: f32, ink: Color) {
+    c.fill(Rect::new(x - 3.6, y - 0.6, 7.2, 5.4), 1.4, ink);
+    c.arc((x, y - 1.4), 2.3, 180.0, 360.0, 1.3, ink);
+}
+
+pub fn microphone(c: &mut Canvas, x: f32, y: f32, off: bool, ink: Color) {
+    c.fill(Rect::new(x - 2.4, y - 7.0, 4.8, 8.6), 2.4, ink);
+    c.arc((x, y - 0.8), 4.8, 0.0, 180.0, 1.5, ink);
+    c.line(&[(x, y + 4.0), (x, y + 6.6)], 1.5, ink);
+    if off {
+        c.line(&[(x - 6.6, y - 6.6), (x + 6.6, y + 6.6)], 1.6, ink);
+    }
+}
+
+pub fn sun(c: &mut Canvas, x: f32, y: f32, ink: Color) {
+    c.ring(x, y, 3.8, 1.7, ink);
+    for k in 0..8 {
+        let (sin, cos) = (k as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+        c.line(&[(x + 6.6 * cos, y + 6.6 * sin), (x + 8.2 * cos, y + 8.2 * sin)], 1.5, ink);
+    }
+}
+
+pub fn cross(c: &mut Canvas, x: f32, y: f32, ink: Color) {
+    c.line(&[(x - 3.4, y - 3.4), (x + 3.4, y + 3.4)], 1.5, ink);
+    c.line(&[(x + 3.4, y - 3.4), (x - 3.4, y + 3.4)], 1.5, ink);
+}
+
+pub fn tick(c: &mut Canvas, x: f32, y: f32, ink: Color) {
+    c.line(&[(x - 4.4, y + 0.2), (x - 1.2, y + 3.4), (x + 4.6, y - 3.4)], 1.7, ink);
+}
+
+/// `way`: 1 points right, -1 left.
+pub fn arrow(c: &mut Canvas, x: f32, y: f32, way: f32, ink: Color) {
+    c.line(&[(x - 1.8 * way, y - 4.0), (x + 2.2 * way, y), (x - 1.8 * way, y + 4.0)], 1.6, ink);
+}

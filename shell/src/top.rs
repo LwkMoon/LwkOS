@@ -8,7 +8,7 @@ use tiny_skia::Color;
 
 pub const HEIGHT: f32 = 30.0;
 /// Half of what is left for the notch.
-const MIDDLE: f32 = 130.0;
+pub const MIDDLE: f32 = 146.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Spot {
@@ -91,7 +91,7 @@ impl Top {
                 }
                 Spot::Battery => {
                     let Some((percent, charging)) = shown.status.battery else { continue };
-                    let ink = if percent <= 20 && !charging { rgb(0xFF6B57, 1.0) } else { ink };
+                    let ink = if percent <= 20 && !charging { rgb(RED, 1.0) } else { ink };
                     battery(c, r.x + 8.0, y, percent, charging, ink);
                     if shown.percent {
                         c.text(font, &format!("{percent}%"), r.x + 36.0, y, 12.5, ink);
@@ -112,7 +112,7 @@ impl Top {
     }
 }
 
-fn network(c: &mut Canvas, x: f32, y: f32, network: Network, ink: Color) {
+pub fn network(c: &mut Canvas, x: f32, y: f32, network: Network, ink: Color) {
     let faint = |on: bool| if on { ink } else { rgb(CREAM, 0.28) };
     match network {
         Network::Cable => {
@@ -151,7 +151,7 @@ pub fn speaker(c: &mut Canvas, x: f32, y: f32, level: f32, ink: Color) {
     }
 }
 
-fn battery(c: &mut Canvas, x: f32, y: f32, percent: u8, charging: bool, ink: Color) {
+pub fn battery(c: &mut Canvas, x: f32, y: f32, percent: u8, charging: bool, ink: Color) {
     c.outline(Rect::new(x, y - 5.5, 20.0, 11.0), 3.0, 1.3, ink);
     c.fill(Rect::new(x + 21.4, y - 2.0, 1.8, 4.0), 0.9, ink);
     c.fill(Rect::new(x + 2.2, y - 3.3, (15.6 * percent as f32 / 100.0).max(1.5), 6.6), 1.5, ink);

@@ -100,6 +100,13 @@ pub fn mute() {
     quiet("wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]);
 }
 
+/// Turns the microphone on or off. Gives whether it is off now.
+pub fn mute_mic() -> Option<bool> {
+    quiet("wpctl", &["set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"]);
+    let out = Command::new("wpctl").args(["get-volume", "@DEFAULT_AUDIO_SOURCE@"]).stdin(Stdio::null()).output().ok()?;
+    volume(&String::from_utf8_lossy(&out.stdout)).map(|v| v.1)
+}
+
 /// The name of the lamp, how bright it is, and its most.
 fn light() -> Option<(String, f32, f32)> {
     let lamp = folders(Path::new("/sys/class/backlight")).into_iter().next()?;

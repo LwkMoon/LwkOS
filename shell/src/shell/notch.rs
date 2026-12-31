@@ -1,0 +1,384 @@
+//! The notch on the screen: when it opens, hides and drops something down.
+
+use super::*;
+use crate::air::{self, Air};
+use crate::menu::Side;
+use crate::music;
+use crate::notch::{HEIGHT, Pop, Press, Shown, Tab, WIDTH};
+use crate::notices::{Notice, Said};
+use crate::settings::NOTCH_PAGE;
+
+/// How long the cursor rests on it before it opens.
+const HOVER: Duration = Duration::from_millis(120);
+/// The same at the edge of the screen while a window is in the way.
+const DWELL: Duration = Duration::from_millis(250);
+/// How long it stays open when the cursor has left it.
+const LEAVE: Duration = Duration::from_millis(350);
+const WAVE: Duration = Duration::from_millis(40);
+
+/// What the notch waits for.
+#[derive(Default)]
+pub(super) struct Dates {
+    opens: Option<Instant>,
+    shuts: Option<Instant>,
+    /// The pop-up leaves.
+    ends: Option<Instant>,
+}
+
+impl Shell {
+    /// Makes its window. It has to be younger than the menu bar to lie over it.
+    pub(super) fn fit_notch(&mut self) {
+        if self.island.is_none() {
+            let surface = self.compositor.create_surface(&self.qh);
+            let layer = self.layers.create_layer_surface(&self.qh, surface, Layer::Top, Some("dock"), None);
+            layer.set_anchor(Anchor::TOP);
+            layer.set_size(WIDTH, HEIGHT);
+            layer.set_exclusive_zone(-1);
+            layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+            layer.commit();
+            self.island = Some(Sheet::new(layer));
+        }
+    }
+
+    pub(super) fn dirty_notch(&mut self) {
+        if let Some(sheet) = &mut self.island {
+            sheet.dirty = true;
+        }
+    }
+
+    /// Calls `look_at_dates` when it is time.
+    fn at(&mut self, wait: Duration) -> Option<Instant> {
+        let timer = Timer::from_duration(wait + Duration::from_millis(2));
+        let set = self.handle.insert_source(timer, |_, _, shell: &mut Shell| {
+            shell.look_at_dates();
+            shell.show();
+            TimeoutAction::Drop
+        });
+        set.ok().map(|_| Instant::now() + wait)
+    }
+
+    fn look_at_dates(&mut self) {
+        let due = |date: &mut Option<Instant>| date.take_if(|d| *d <= Instant::now()).is_some();
+        if due(&mut self.dates.opens) && self.settings.notch {
+            if self.notch.away {
+                self.peek = true;
+                // Resting on it a little longer opens it.
+                self.dates.opens = self.at(DWELL);
+            } else {
+                self.notch.open = true;
+                self.notch.pop = None;
+                if self.notch.tab == Tab::Notices {
+                    self.notch.unread = 0;
+                }
+            }
+        }
+        if due(&mut self.dates.shuts) {
+            (self.notch.open, self.peek) = (false, false);
+        }
+        if due(&mut self.dates.ends) {
+            self.notch.pop = None;
+        }
+        self.dirty_notch();
+    }
+
+    /// Whether a window is in the way. Under the menu bar there is always room.
+    fn covered(&self) -> bool {
+        let mid = self.back.size.0 as i32 / 2;
+        self.settings.auto_hide && !self.settings.top_bar && self.windows.iter().any(|w| w.about.covers(mid - 150, mid + 150, 28))
+    }
+
+    pub(super) fn show_notch(&mut self) -> Fallible<()> {
+        let Some(mut sheet) = self.island.take() else { return Ok(()) };
+        let result = self.draw_notch(&mut sheet);
+        self.island = Some(sheet);
+        result
+    }
+
+    fn draw_notch(&mut self, sheet: &mut Sheet) -> Fallible<()> {
+        if !sheet.ready() || sheet.waiting {
+            return Ok(());
+        }
+        let busy = self.notch.open || self.notch.pop.is_some() || self.peek;
+        let away = !busy && (!self.settings.notch || self.covered());
+        sheet.dirty |= away != self.notch.away;
+        self.notch.away = away;
+        let track = self.track.is_some();
+        // After a rest the first step is a short one.
+        let dt = if self.gliding { self.glided.elapsed().as_secs_f32().min(0.05) } else { 1.0 / 60.0 };
+        self.glided = Instant::now();
+        let moves = self.notch.step(dt, track);
+        if !(sheet.dirty || moves || self.gliding) {
+            return Ok(());
+        }
+        (self.gliding, sheet.dirty) = (moves, false);
+        let shown = Shown {
+            font: &self.font,
+            shelf: &self.shelf,
+            track: self.track.as_ref(),
+            time: &self.time,
+            quiet: self.settings.quiet,
+            wave: self.settings.wave,
+            halo: self.settings.halo,
+        };
+        let c = self.notch.draw(&shown, sheet.scale).ok_or("no room for the notch")?;
+        // What was there has to go as well.
+        let (now, before) = (self.notch.area(), std::mem::replace(&mut self.area, self.notch.area()));
+        let left = now.x.min(before.x);
+        let changed = Rect::new(left, 0.0, (now.x + now.w).max(before.x + before.w) - left, now.h.max(before.h));
+        put(&self.compositor, &mut self.pool, None, &self.qh, sheet, &c, Shape::Strip(now), self.notch.touch(), Some(changed))?;
+        self.start_wave();
+        Ok(())
+    }
+
+    fn waves(&self) -> bool {
+        self.settings.wave
+            && self.track.as_ref().is_some_and(|t| t.playing)
+            && !(self.notch.open || self.notch.away || self.notch.pop.is_some())
+    }
+
+    fn start_wave(&mut self) {
+        if self.waving || !self.waves() {
+            return;
+        }
+        let set = self.handle.insert_source(Timer::from_duration(WAVE), |_, _, shell: &mut Shell| {
+            shell.waving = shell.waves();
+            if !shell.waving {
+                return TimeoutAction::Drop;
+            }
+            shell.dirty_notch();
+            shell.show();
+            TimeoutAction::ToDuration(WAVE)
+        });
+        self.waving = set.is_ok();
+    }
+
+    /// Once a second.
+    pub(super) fn tick_notch(&mut self) {
+        if let Some(pop) = self.notch.time_is_up() {
+            self.pop(pop);
+        }
+        if self.notch.open || self.notch.timer.runs() {
+            self.dirty_notch();
+        }
+    }
+
+    pub(super) fn pop(&mut self, pop: Pop) {
+        // Never while somebody uses the open notch.
+        if self.notch.open && self.notch.cursor.is_some() {
+            return;
+        }
+        let allowed = match &pop {
+            Pop::Notice(_) => self.settings.notices && !self.settings.quiet,
+            Pop::Battery(percent, false) if *percent <= 20 => self.settings.pops,
+            Pop::Timer(_) => true,
+            p => self.settings.pops && (p.own() || !self.settings.quiet),
+        };
+        // The answer to a key does not push away a message.
+        let taken = matches!(&self.notch.pop, Some(Pop::Notice(n)) if n.urgent) && !matches!(pop, Pop::Notice(_));
+        if !allowed || taken {
+            return;
+        }
+        self.dates.ends = pop.stays().and_then(|d| self.at(d));
+        self.notch.open = false;
+        self.notch.pop = Some(pop);
+        self.dirty_notch();
+    }
+
+    pub(super) fn point_notch(&mut self, at: Option<(f32, f32)>) {
+        let before = self.notch.cursor;
+        if at == before {
+            return;
+        }
+        self.notch.cursor = at;
+        let clickable = self.notch.pop.as_ref().is_some_and(Pop::clickable);
+        match (at, before) {
+            (Some(_), None) => {
+                self.dates.shuts = None;
+                if clickable {
+                    self.dates.ends = None;
+                } else if !self.notch.open {
+                    self.dates.opens = self.at(if self.notch.away { DWELL } else { HOVER });
+                }
+            }
+            (None, _) => {
+                self.dates.opens = None;
+                if self.notch.open || self.peek {
+                    self.dates.shuts = self.at(LEAVE);
+                }
+                if clickable && self.notch.pop.as_ref().is_some_and(|p| p.stays().is_some()) {
+                    self.dates.ends = self.at(Duration::from_secs(2));
+                }
+            }
+            _ => {}
+        }
+        if self.notch.open || clickable || at.is_none() {
+            self.dirty_notch();
+        }
+    }
+
+    /// From a key or from `lwk`. It closes by itself if nobody goes there.
+    pub(super) fn toggle_notch(&mut self) {
+        self.notch.open = !self.notch.open;
+        self.notch.pop = None;
+        self.dates = Dates::default();
+        if self.notch.open {
+            self.dates.shuts = self.at(Duration::from_secs(8));
+        }
+        self.dirty_notch();
+    }
+
+    pub(super) fn click_notch(&mut self, x: f32, y: f32, button: u32) {
+        if button == RIGHT_BUTTON {
+            self.notch.open = false;
+            return self.toggle(Kind::Switches(NOTCH_PAGE));
+        }
+        let Some(press) = self.notch.under(x, y).filter(|_| self.notch.open || self.notch.pop.is_some()) else {
+            if !self.notch.open && self.settings.notch {
+                (self.notch.open, self.notch.pop) = (true, None);
+            }
+            return self.dirty_notch();
+        };
+        self.dirty_notch();
+        // Everything that leaves takes its answer with it.
+        if press == Press::Clear {
+            let ids: Vec<u32> = self.notch.notices.iter().map(|n| n.id).collect();
+            ids.into_iter().for_each(|id| self.answer(id, None));
+        }
+        if self.notch.press(&press) {
+            return;
+        }
+        match press {
+            Press::Quiet => {
+                self.settings.quiet = !self.settings.quiet;
+                self.save();
+            }
+            Press::Switches => {
+                self.notch.open = false;
+                self.open(Kind::Switches(NOTCH_PAGE));
+            }
+            Press::Back => self.play("Previous"),
+            Press::Play => self.play("PlayPause"),
+            Press::Next => self.play("Next"),
+            Press::Seek(to) => {
+                if let Some(track) = &mut self.track {
+                    let to = track.length * f64::from(to);
+                    music::seek(track, to);
+                }
+            }
+            Press::Notice(id) => {
+                let notice = self.notch.notices.iter().find(|n| n.id == id).cloned();
+                let notice = notice.or(if let Some(Pop::Notice(n)) = &self.notch.pop { Some(n.clone()) } else { None });
+                let asks = notice.as_ref().is_some_and(|n| n.actions.iter().any(|a| a.0 == "default"));
+                self.answer(id, asks.then_some("default"));
+                if let Some(n) = notice {
+                    self.bring(&n);
+                }
+                self.notch.open = false;
+            }
+            Press::Answer(id, action) => self.answer(id, Some(&action)),
+            Press::Drop(id) => self.answer(id, None),
+            _ => {}
+        }
+    }
+
+    fn answer(&mut self, id: u32, action: Option<&str>) {
+        if let Some(voice) = &self.voice {
+            if let Some(action) = action {
+                voice.clicked(id, action);
+            }
+            voice.closed(id, true);
+        }
+        self.notch.drop(id);
+    }
+
+    /// Shows the window of the app that sent it.
+    fn bring(&mut self, n: &Notice) {
+        let is = |w: &About| {
+            let key = self.key(w);
+            w.shown() && ((!n.desktop.is_empty() && key.eq_ignore_ascii_case(&n.desktop)) || self.name(&key).eq_ignore_ascii_case(&n.app))
+        };
+        if let Some(w) = self.windows.iter().rev().find(|w| is(&w.about)) {
+            w.handle.set_state(ACTIVE, ACTIVE);
+        }
+    }
+
+    pub(super) fn play(&mut self, what: &'static str) {
+        if let Some(track) = &self.track {
+            music::order(track, what);
+        }
+    }
+
+    pub(super) fn hear_notice(&mut self, said: Said) {
+        match said {
+            Said::New(notice) => {
+                self.notch.keep(notice.clone());
+                self.pop(Pop::Notice(notice));
+            }
+            Said::Gone(id) => self.notch.drop(id),
+        }
+        self.dirty_notch();
+    }
+
+    /// Tells what has changed since the last look.
+    pub(super) fn hear_status(&mut self, mut new: Status) {
+        if let (Network::Wifi(_), Some(net)) = (new.network, self.air.net()) {
+            new.network = Network::Wifi(net.signal.into());
+        }
+        if new == self.status {
+            return;
+        }
+        if let (Some((was, plugged)), Some((now, plugs))) = (self.status.battery, new.battery) {
+            let low = |p: u8| was > p && now <= p && !plugs;
+            if plugged != plugs || low(20) || low(10) || low(5) {
+                self.pop(Pop::Battery(now, plugs));
+            }
+        }
+        self.status = new;
+        self.dirty_top();
+        if let Some(p) = &mut self.popup {
+            p.sheet.dirty = true;
+        }
+    }
+
+    pub(super) fn hear_air(&mut self, new: Air) {
+        if new == self.air {
+            return;
+        }
+        let old = std::mem::replace(&mut self.air, new);
+        // The first look has nothing to compare with.
+        if std::mem::replace(&mut self.air_known, true) {
+            let name = |a: &Air| a.net().map(|n| n.name.clone());
+            let (was, is) = (name(&old), name(&self.air));
+            if was != is {
+                self.pop(Pop::Wifi(is));
+            }
+            let turned = self.air.things.iter().find(|t| old.things.iter().any(|o| o.path == t.path && o.on != t.on)).cloned();
+            if let Some(t) = turned {
+                self.pop(Pop::Blue(t.name, t.on, t.battery));
+            }
+        }
+        if let Some(p) = &mut self.popup {
+            p.sheet.dirty = true;
+        }
+    }
+
+    /// Does something slow with the radios, and says how it went.
+    pub(super) fn radio(&mut self, say: String, work: impl FnOnce() -> Result<(), String> + Send + 'static) {
+        self.say = Some(say);
+        let to = self.news.clone();
+        thread::spawn(move || to.send(News::Radio(work())));
+        if let Some(p) = &mut self.popup {
+            p.sheet.dirty = true;
+        }
+    }
+
+    pub(super) fn turn_radio(&mut self, side: Side, on: bool) {
+        // Shown at once. The next look tells the truth.
+        match side {
+            Side::Wifi => self.air.wifi = Some(on),
+            Side::Blue => self.air.blue = Some(on),
+        }
+        let say = format!("Turning {} {}", side.name(), if on { "on" } else { "off" });
+        self.radio(say, move || if side == Side::Wifi { air::set_wifi(on) } else { air::set_blue(on) });
+    }
+}

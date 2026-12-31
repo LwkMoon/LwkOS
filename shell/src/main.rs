@@ -2,16 +2,21 @@
 //!
 //! `lwkshell` draws the desktop, `lwk` changes its settings.
 
+mod air;
 mod apps;
 mod find;
 mod icons;
 mod launcher;
 mod menu;
 mod motion;
+mod music;
+mod notch;
+mod notices;
 mod pace;
 mod paint;
 mod settings;
 mod shell;
+mod signs;
 mod status;
 mod theme;
 mod top;

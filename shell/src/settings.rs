@@ -50,6 +50,12 @@ pub struct Settings {
     pub percent: bool,
     pub seconds: bool,
     pub stars: bool,
+    pub notch: bool,
+    pub wave: bool,
+    pub pops: bool,
+    pub notices: bool,
+    pub quiet: bool,
+    pub auto_hide: bool,
     /// A picture, `eclipse`, or nothing for the one LwkOS comes with.
     pub wallpaper: String,
     /// The ids of the apps that stay in the dock.
@@ -72,27 +78,47 @@ impl Default for Settings {
             percent: true,
             seconds: false,
             stars: true,
+            notch: true,
+            wave: true,
+            pops: true,
+            notices: true,
+            quiet: false,
+            auto_hide: true,
             wallpaper: String::new(),
             pinned: ["foot", "btop"].map(String::from).into(),
         }
     }
 }
 
-/// Every switch: its name in the file, and what the panel calls it.
-pub const SWITCHES: [(&str, &str); 12] = [
-    ("cursor_light", "Light under the cursor"),
-    ("halo", "Gold halo"),
-    ("swell", "Swelling icons"),
-    ("labels", "Names over the icons"),
-    ("dots", "Dots under open apps"),
-    ("clock", "Clock in the dock"),
-    ("top_bar", "Menu bar at the top"),
-    ("title", "Window title in the menu bar"),
-    ("date", "Date in the menu bar"),
-    ("percent", "Battery percentage"),
-    ("seconds", "Seconds"),
-    ("stars", "Stars around the eclipse"),
+/// The pages of the switches.
+pub const PAGES: [&str; 4] = ["Look", "Dock", "Menu bar", "Notch"];
+pub const NOTCH_PAGE: usize = 3;
+
+/// Every switch: its name in the file, what the panel calls it, and its page.
+pub const SWITCHES: [(&str, &str, usize); 18] = [
+    ("cursor_light", "Light under the cursor", 0),
+    ("halo", "Gold halo", 0),
+    ("stars", "Stars around the eclipse", 0),
+    ("swell", "Swelling icons", 1),
+    ("labels", "Names over the icons", 1),
+    ("dots", "Dots under open apps", 1),
+    ("clock", "Clock in the dock", 1),
+    ("top_bar", "Menu bar at the top", 2),
+    ("title", "Window title", 2),
+    ("date", "Date", 2),
+    ("percent", "Battery percentage", 2),
+    ("seconds", "Seconds", 2),
+    ("notch", "Notch", NOTCH_PAGE),
+    ("wave", "Moving bars with music", NOTCH_PAGE),
+    ("pops", "Pop-ups for sound, battery, Wi-Fi", NOTCH_PAGE),
+    ("notices", "Pop-ups for notifications", NOTCH_PAGE),
+    ("quiet", "Do not disturb", NOTCH_PAGE),
+    ("auto_hide", "Hide it behind windows", NOTCH_PAGE),
 ];
+
+/// What `lwk` can tell the running desktop.
+pub const WORDS: [&str; 13] =
+    ["launcher", "switches", "drive", "notch", "louder", "quieter", "mute", "mic", "brighter", "darker", "play", "next", "previous"];
 
 impl Settings {
     pub fn switch(&mut self, name: &str) -> Option<&mut bool> {
@@ -109,6 +135,12 @@ impl Settings {
             "percent" => &mut self.percent,
             "seconds" => &mut self.seconds,
             "stars" => &mut self.stars,
+            "notch" => &mut self.notch,
+            "wave" => &mut self.wave,
+            "pops" => &mut self.pops,
+            "notices" => &mut self.notices,
+            "quiet" => &mut self.quiet,
+            "auto_hide" => &mut self.auto_hide,
             _ => return None,
         })
     }
@@ -169,7 +201,7 @@ pub fn command(args: &[String]) -> i32 {
     match words[..] {
         [] | ["list"] => {
             println!("{:<14} {}", "glass", s.glass.name());
-            for (name, _) in SWITCHES {
+            for (name, ..) in SWITCHES {
                 println!("{name:<14} {}", if s.switch(name).is_some_and(|on| *on) { "on" } else { "off" });
             }
             return 0;
@@ -196,7 +228,7 @@ pub fn command(args: &[String]) -> i32 {
                 return 2;
             }
         },
-        [word @ ("launcher" | "switches" | "drive")] => {
+        [word] if WORDS.contains(&word) => {
             return crate::menu::tell(word).map_or_else(
                 |e| {
                     eprintln!("The desktop does not answer: {e}");
@@ -208,7 +240,8 @@ pub fn command(args: &[String]) -> i32 {
         ["reset"] => s = Settings::default(),
         _ => {
             eprintln!(
-                "lwk list\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk wallpaper <picture>|eclipse\nlwk launcher|switches|drive\nlwk reset"
+                "lwk list\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk wallpaper <picture>|eclipse\nlwk reset\nlwk {}",
+                WORDS.join("|")
             );
             return 2;
         }
@@ -227,7 +260,7 @@ mod tests {
 
     #[test]
     fn every_switch_exists_and_turns() {
-        for (name, _) in SWITCHES {
+        for (name, ..) in SWITCHES {
             let mut s = Settings::default();
             let on = s.switch(name).unwrap_or_else(|| panic!("no switch {name}"));
             *on = !*on;

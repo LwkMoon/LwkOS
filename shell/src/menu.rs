@@ -1,8 +1,10 @@
 //! The menus: rows with words, switches and sliders. Also `lwk`'s way in.
 
+use crate::air::{Air, Lock, MOST, Net, Thing};
 use crate::find::Act;
 use crate::paint::{Canvas, Rect, Type};
-use crate::settings::{SWITCHES, Settings};
+use crate::settings::{PAGES, SWITCHES, Settings};
+use crate::signs;
 use crate::status::{Network, Status};
 use crate::theme::*;
 use crate::top;
@@ -36,6 +38,16 @@ pub enum Order {
     /// Into the dock, or out of it.
     Pin(String),
     Close(String),
+    Join(Net),
+    /// Takes the password that was typed.
+    Send,
+    Link(Thing),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Side {
+    Wifi,
+    Blue,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -52,6 +64,19 @@ pub enum Row {
     Text(&'static str, String),
     Do(Order, String),
     Line,
+    /// Nothing, as high as a row.
+    Gap,
+    /// The pages, and which one is open.
+    Pages(usize),
+    /// Opens a list. The switch at its end turns it on and off.
+    Air(Side, String, bool),
+    /// The head of such a list, with the way back.
+    Back(Side, bool),
+    Net(Net),
+    Thing(Thing),
+    Note(String),
+    /// What is typed, and whether it can be read.
+    Field(String),
 }
 
 impl Row {
@@ -59,16 +84,40 @@ impl Row {
         if *self == Row::Line { 11.0 } else { ROW }
     }
     fn reacts(&self) -> bool {
-        !matches!(self, Row::Head(_) | Row::Line | Row::Text(..))
+        !matches!(self, Row::Head(_) | Row::Line | Row::Text(..) | Row::Gap | Row::Note(_) | Row::Field(_))
     }
 }
 
-pub fn switches(s: &Settings) -> Vec<Row> {
-    let mut rows = vec![Row::Head("LwkOS".into()), Row::Glass(s.glass.name()), Row::Wallpaper(wallpaper(&s.wallpaper))];
+/// One page of them. All pages are equally high, so nothing jumps.
+pub fn switches(s: &Settings, page: usize) -> Vec<Row> {
     let mut own = s.clone();
-    rows.extend(SWITCHES.iter().map(|(name, label)| Row::Switch(name, label, own.switch(name).is_some_and(|on| *on))));
-    rows.extend([Row::Line, Row::Do(Order::Act(Act::TestDrive), "Test drive".into())]);
+    let mut fill = |page: usize| {
+        let mut rows = Vec::new();
+        if page == 0 {
+            rows.extend([Row::Glass(s.glass.name()), Row::Wallpaper(wallpaper(&s.wallpaper))]);
+        }
+        let here = SWITCHES.iter().filter(|s| s.2 == page);
+        rows.extend(here.map(|(name, label, _)| Row::Switch(name, label, own.switch(name).is_some_and(|on| *on))));
+        if page == 0 {
+            rows.push(Row::Do(Order::Act(Act::TestDrive), "Test drive".into()));
+        }
+        rows
+    };
+    let most = (0..PAGES.len()).map(|p| fill(p).len()).max().unwrap_or(0);
+    let mut rows = vec![Row::Head("LwkOS".into()), Row::Pages(page), Row::Line];
+    rows.extend(fill(page));
+    rows.resize(most + 3, Row::Gap);
     rows
+}
+
+/// The page at a place in their row.
+pub fn page(x: f32, wide: f32) -> usize {
+    (((x - 10.0) / (wide - 20.0) * PAGES.len() as f32).max(0.0) as usize).min(PAGES.len() - 1)
+}
+
+/// Whether a place is on the switch at the end of a row.
+pub fn on_switch(x: f32, wide: f32) -> bool {
+    x > wide - SIDE - 46.0
 }
 
 fn wallpaper(path: &str) -> String {
@@ -90,7 +139,7 @@ pub fn moon() -> Vec<Row> {
     ]
 }
 
-pub fn center(s: &Status) -> Vec<Row> {
+pub fn center(s: &Status, air: &Air, quiet: bool) -> Vec<Row> {
     let mut rows = Vec::new();
     if let Some((level, muted)) = s.sound {
         rows.push(Row::Slide(Slide::Sound, level, muted));
@@ -101,19 +150,57 @@ pub fn center(s: &Status) -> Vec<Row> {
     if !rows.is_empty() {
         rows.push(Row::Line);
     }
-    let network = match s.network {
-        Network::Off => "Not connected".into(),
-        Network::Cable => "Connected by cable".into(),
-        Network::Wifi(n) => format!("Wi-Fi, signal {n}%"),
-    };
-    rows.push(Row::Text("Network", network));
+    if let Some(on) = air.wifi {
+        let name = air.net().map_or(if on { "Not connected" } else { "Off" }, |n| &n.name);
+        rows.push(Row::Air(Side::Wifi, name.into(), on));
+    }
+    if s.network == Network::Cable || air.wifi.is_none() {
+        rows.push(Row::Text("Network", if s.network == Network::Cable { "Connected by cable" } else { "Not connected" }.into()));
+    }
+    if let Some(on) = air.blue {
+        let mut names = air.things.iter().filter(|t| t.on).map(|t| t.name.as_str());
+        let name = names.next().unwrap_or(if on { "Not connected" } else { "Off" });
+        rows.push(Row::Air(Side::Blue, name.into(), on));
+    }
     if s.sound.is_none() {
         rows.push(Row::Text("Sound", "No speakers found".into()));
     }
     if let Some((percent, charging)) = s.battery {
         rows.push(Row::Text("Battery", format!("{percent}%{}", if charging { ", plugged in" } else { "" })));
     }
+    rows.push(Row::Switch("quiet", "Do not disturb", quiet));
     rows.extend([Row::Line, Row::Do(Order::Act(Act::Switches), "All switches".into())]);
+    rows
+}
+
+/// The networks around. `say`: what is going on right now.
+pub fn nets(air: &Air, say: Option<&str>) -> Vec<Row> {
+    let on = air.wifi.unwrap_or(false);
+    let mut rows = vec![Row::Back(Side::Wifi, on), Row::Line];
+    rows.extend(air.nets.iter().filter(|_| on).take(MOST).cloned().map(Row::Net));
+    let idle = if !on { "Wi-Fi is off" } else { "Looking for networks" };
+    if let Some(say) = say.or((rows.len() == 2).then_some(idle)) {
+        rows.push(Row::Note(say.into()));
+    }
+    rows
+}
+
+pub fn things(air: &Air, say: Option<&str>) -> Vec<Row> {
+    let on = air.blue.unwrap_or(false);
+    let mut rows = vec![Row::Back(Side::Blue, on), Row::Line];
+    rows.extend(air.things.iter().take(MOST).cloned().map(Row::Thing));
+    let idle = if on { "Looking for devices" } else { "Bluetooth is off" };
+    if let Some(say) = say.or((rows.len() == 2).then_some(idle)) {
+        rows.push(Row::Note(say.into()));
+    }
+    rows
+}
+
+/// Asks for the password of a network.
+pub fn key(net: &Net, typed: &str, say: Option<&str>) -> Vec<Row> {
+    let mut rows = vec![Row::Head(net.name.clone()), Row::Field(typed.into())];
+    rows.extend(say.map(|s| Row::Note(s.into())));
+    rows.extend([Row::Do(Order::Send, "Connect".into()), Row::Do(Order::Cancel, "Cancel".into())]);
     rows
 }
 
@@ -165,6 +252,27 @@ pub fn level(x: f32, wide: f32) -> f32 {
     ((x - TRACK) / (wide - TRACK - TRACK_END)).clamp(0.0, 1.0)
 }
 
+impl Side {
+    pub fn name(self) -> &'static str {
+        if self == Side::Wifi { "Wi-Fi" } else { "Bluetooth" }
+    }
+}
+
+fn sign(c: &mut Canvas, side: Side, x: f32, y: f32, on: bool) {
+    let ink = rgb(AMBER, if on { 1.0 } else { 0.45 });
+    match side {
+        Side::Wifi => top::network(c, x, y, Network::Wifi(100), ink),
+        Side::Blue => signs::blue(c, x, y, ink),
+    }
+}
+
+/// `r`: its right end.
+fn switch(c: &mut Canvas, r: f32, y: f32, on: bool) {
+    let track = Rect::new(r - 38.0, y - 10.5, 38.0, 21.0);
+    c.fill(track, 10.5, if on { rgb(GOLD, 1.0) } else { rgb(LINE, 1.0) });
+    c.dot(if on { track.x + 27.5 } else { track.x + 10.5 }, y, 7.5, rgb(if on { ON_ACCENT } else { DIM }, 1.0));
+}
+
 pub fn draw(c: &mut Canvas, font: &Type, rows: &[Row], slab: Rect, cursor: Option<(f32, f32)>) {
     let (l, r) = (slab.x + SIDE, slab.x + slab.w - SIDE);
     let hover = cursor.and_then(|(x, y)| under(rows, slab.w, x, y)).map(|h| h.1);
@@ -195,21 +303,76 @@ pub fn draw(c: &mut Canvas, font: &Type, rows: &[Row], slab: Rect, cursor: Optio
             }
             Row::Switch(_, label, on) => {
                 c.text(font, label, l, y, 14.0, rgb(if *on { CREAM } else { DIM }, 1.0));
-                let track = Rect::new(r - 38.0, y - 10.5, 38.0, 21.0);
-                c.fill(track, 10.5, if *on { rgb(GOLD, 1.0) } else { rgb(LINE, 1.0) });
-                c.dot(if *on { track.x + 27.5 } else { track.x + 10.5 }, y, 7.5, rgb(if *on { ON_ACCENT } else { DIM }, 1.0));
+                switch(c, r, y, *on);
             }
+            Row::Pages(open) => {
+                let wide = (slab.w - 20.0) / PAGES.len() as f32;
+                for (k, name) in PAGES.iter().enumerate() {
+                    let pill = Rect::new(slab.x + 10.0 + k as f32 * wide, y - 12.0, wide - 4.0, 24.0);
+                    if k == *open {
+                        c.fill(pill, 12.0, rgb(GOLD, 1.0));
+                    }
+                    c.text_mid(font, name, pill.cx(), y, 13.0, if k == *open { rgb(ON_ACCENT, 1.0) } else { rgb(CREAM, 0.8) });
+                }
+            }
+            Row::Air(side, name, on) => {
+                sign(c, *side, l + 9.0, y, *on);
+                let label = side.name();
+                c.text(font, label, l + 28.0, y, 14.0, rgb(CREAM, 1.0));
+                let from = l + 38.0 + font.width(label, 14.0);
+                let name = font.head(name, 13.0, r - 62.0 - from);
+                c.text(font, &name, r - 60.0 - font.width(&name, 13.0), y, 13.0, rgb(DIM, 1.0));
+                signs::arrow(c, r - 49.0, y, 1.0, rgb(DIM, 1.0));
+                switch(c, r, y, *on);
+            }
+            Row::Back(side, on) => {
+                signs::arrow(c, l + 4.0, y, -1.0, rgb(GOLD, 1.0));
+                c.text(font, side.name(), l + 20.0, y, 15.0, rgb(GOLD, 1.0));
+                switch(c, r, y, *on);
+            }
+            Row::Net(net) => {
+                top::network(c, l + 9.0, y, Network::Wifi(net.signal.into()), rgb(if net.on { GOLD } else { CREAM }, 1.0));
+                c.text(font, &font.head(&net.name, 14.0, r - l - 74.0), l + 28.0, y, 14.0, rgb(if net.on { GOLD } else { CREAM }, 1.0));
+                if net.on {
+                    signs::tick(c, r - 6.0, y, rgb(GOLD, 1.0));
+                } else if net.lock != Lock::Open {
+                    signs::lock(c, r - 6.0, y, rgb(DIM, if net.known { 0.5 } else { 1.0 }));
+                }
+            }
+            Row::Thing(thing) => {
+                let ink = rgb(if thing.on { GOLD } else { CREAM }, 1.0);
+                signs::blue(c, l + 9.0, y, ink);
+                let right = match (thing.on, thing.battery) {
+                    (true, Some(p)) => format!("{p}%"),
+                    (true, None) => "On".into(),
+                    _ if thing.paired => String::new(),
+                    _ => "New".into(),
+                };
+                let used = font.width(&right, 13.0);
+                c.text(font, &font.head(&thing.name, 14.0, r - l - 38.0 - used), l + 28.0, y, 14.0, ink);
+                c.text(font, &right, r - used, y, 13.0, rgb(DIM, 1.0));
+            }
+            Row::Note(text) => c.text_mid(font, &font.head(text, 13.0, r - l), slab.cx(), y, 13.0, rgb(DIM, 1.0)),
+            Row::Field(text) => {
+                let field = Rect::new(l, y - 14.0, r - l, 28.0);
+                c.fill(field, 9.0, rgb(TILE, 0.9));
+                c.outline(field.grow(-0.5), 9.0, 1.0, rgb(GOLD, 0.8));
+                let end = if text.is_empty() {
+                    c.text(font, "Password", l + 12.0, y, 14.0, rgb(DIM, 1.0));
+                    l + 10.0
+                } else {
+                    let shown = font.tail(text, 14.0, field.w - 26.0);
+                    c.text(font, shown, l + 12.0, y, 14.0, rgb(CREAM, 1.0));
+                    l + 14.0 + font.width(shown, 14.0)
+                };
+                c.fill(Rect::new(end, y - 8.0, 1.5, 16.0), 0.7, rgb(GOLD, 1.0));
+            }
+            Row::Gap => {}
             Row::Slide(kind, level, muted) => {
                 let ink = rgb(AMBER, if *muted { 0.45 } else { 1.0 });
                 match kind {
                     Slide::Sound => top::speaker(c, l + 9.0, y, if *muted { 0.0 } else { *level }, ink),
-                    Slide::Light => {
-                        c.ring(l + 9.0, y, 3.8, 1.7, ink);
-                        for k in 0..8 {
-                            let (sin, cos) = (k as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
-                            c.line(&[(l + 9.0 + 6.6 * cos, y + 6.6 * sin), (l + 9.0 + 8.2 * cos, y + 8.2 * sin)], 1.5, ink);
-                        }
-                    }
+                    Slide::Light => signs::sun(c, l + 9.0, y, ink),
                 }
                 let track = Rect::new(slab.x + TRACK, y - 3.0, slab.w - TRACK - TRACK_END, 6.0);
                 let level = level.clamp(0.0, 1.0);
@@ -265,11 +428,22 @@ mod tests {
 
     #[test]
     fn every_switch_has_a_row_and_all_menus_fit_a_small_screen() {
-        let rows = switches(&Settings::default());
-        assert_eq!(rows.iter().filter(|r| matches!(r, Row::Switch(..))).count(), SWITCHES.len());
-        assert!(height(&rows) < 768.0 - 78.0 - 32.0, "{}", height(&rows));
+        let pages: Vec<Vec<Row>> = (0..PAGES.len()).map(|p| switches(&Settings::default(), p)).collect();
+        assert_eq!(pages.iter().flatten().filter(|r| matches!(r, Row::Switch(..))).count(), SWITCHES.len());
+        assert!(pages.iter().all(|p| height(p) == height(&pages[0]) && height(p) < 768.0 - 78.0 - 32.0));
+        assert_eq!([12.0, 100.0, 180.0, 300.0].map(|x| page(x, 312.0)), [0, 1, 2, 3]);
+        let net = Net { name: "A network with a long name that never ends".into(), signal: 60, lock: Lock::Password, ..Net::default() };
+        let thing = Thing { name: "Headphones".into(), on: true, battery: Some(80), ..Thing::default() };
+        let mut air = Air { wifi: Some(true), blue: Some(true), nets: vec![net.clone(); 30], things: vec![thing; 30] };
+        air.nets[0].on = true;
+        let long = nets(&air, Some("Connecting"));
+        assert!(height(&long) < 768.0 - 78.0 - 60.0);
         let full = Status { network: Network::Cable, battery: Some((50, true)), sound: Some((0.5, false)), light: Some(1.0) };
-        for rows in [rows, moon(), center(&Status::default()), center(&full), app("a", "A", 2, true, true), ask(Act::Off)] {
+        let none = Air::default();
+        let mut all = vec![moon(), center(&Status::default(), &none, true), center(&full, &air, false), app("a", "A", 2, true, true)];
+        all.extend([ask(Act::Off), long, nets(&none, None), things(&air, None), things(&none, None), key(&net, "secret", Some("No"))]);
+        all.extend(pages);
+        for rows in all {
             let mut c = Canvas::new(400, 700, 1).unwrap();
             draw(&mut c, &Type::load(), &rows, Rect::new(0.0, 0.0, 312.0, height(&rows)), Some((40.0, 60.0)));
         }
@@ -277,7 +451,7 @@ mod tests {
 
     #[test]
     fn leaving_always_asks_first() {
-        for rows in [moon(), center(&Status::default()), app("a", "A", 1, true, false)] {
+        for rows in [moon(), center(&Status::default(), &Air::default(), false), app("a", "A", 1, true, false)] {
             assert!(!rows.iter().any(|r| matches!(r, Row::Do(Order::Leave(_), _))));
         }
         assert_eq!(wallpaper("/usr/share/backgrounds/lwkos/lwkmoon.jpg"), "lwkmoon");

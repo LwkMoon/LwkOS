@@ -1,0 +1,931 @@
+//! LwkNotch, as a part of the desktop: its shape, its springs and its tabs.
+//! The window around it is in `shell/notch.rs`.
+
+use crate::icons::Shelf;
+use crate::launcher::icon_on_tile;
+use crate::motion::Spring;
+use crate::music::Track;
+use crate::notices::Notice;
+use crate::paint::{Canvas, Rect, Type};
+use crate::signs;
+use crate::status::Network;
+use crate::theme::*;
+use crate::top::{battery, network, speaker};
+use chrono::{Datelike, Days, Local, Months, NaiveDate};
+use std::time::{Duration, Instant};
+use tiny_skia::Color;
+
+/// The room it may use on the screen.
+pub const WIDTH: u32 = 520;
+pub const HEIGHT: u32 = 300;
+/// The small notch.
+pub const SMALL: (f32, f32) = (190.0, 32.0);
+/// What it grows while there is something to show.
+const MORE: f32 = 77.0;
+const WIDE: f32 = 440.0;
+const EAR: f32 = 7.0;
+const PAD: f32 = 18.0;
+/// Where a tab begins, under the header.
+const BODY: f32 = 38.0;
+/// How many notices are kept, and how many fit.
+const KEPT: usize = 40;
+const ROWS: usize = 4;
+const ROW: f32 = 48.0;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Tab {
+    #[default]
+    Home,
+    Notices,
+    Calendar,
+    Timer,
+}
+
+impl Tab {
+    pub const ALL: [Tab; 4] = [Tab::Home, Tab::Notices, Tab::Calendar, Tab::Timer];
+
+    fn label(self) -> &'static str {
+        match self {
+            Tab::Home => "Home",
+            Tab::Notices => "Notifications",
+            Tab::Calendar => "Calendar",
+            Tab::Timer => "Focus",
+        }
+    }
+
+    fn height(self) -> f32 {
+        match self {
+            Tab::Home => 176.0,
+            Tab::Notices => BODY + ROWS as f32 * ROW + 14.0,
+            Tab::Calendar => 254.0,
+            Tab::Timer => 180.0,
+        }
+    }
+}
+
+/// Short news that drop out of the notch.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Pop {
+    /// How loud, and whether it is muted.
+    Sound(f32, bool),
+    Light(f32),
+    /// The microphone is muted.
+    Mic(bool),
+    /// Percent, and whether it is charging.
+    Battery(u8, bool),
+    /// The network it is on now.
+    Wifi(Option<String>),
+    Blue(String, bool, Option<u8>),
+    /// The time is up. True after work, false after a break.
+    Timer(bool),
+    Notice(Notice),
+}
+
+impl Pop {
+    fn size(&self) -> (f32, f32) {
+        match self {
+            Pop::Notice(n) if n.buttons().next().is_some() => (420.0, 112.0),
+            Pop::Notice(_) => (420.0, 74.0),
+            Pop::Timer(_) => (340.0, 44.0),
+            _ => (300.0, 44.0),
+        }
+    }
+
+    /// None: until somebody clicks it.
+    pub fn stays(&self) -> Option<Duration> {
+        match self {
+            Pop::Notice(n) => n.stays,
+            Pop::Timer(_) => Some(Duration::from_secs(10)),
+            Pop::Sound(..) | Pop::Light(_) => Some(Duration::from_millis(1600)),
+            _ => Some(Duration::from_millis(2600)),
+        }
+    }
+
+    /// The answer to something you just did. Quiet mode lets it through.
+    pub fn own(&self) -> bool {
+        matches!(self, Pop::Sound(..) | Pop::Light(_) | Pop::Mic(_) | Pop::Timer(_))
+    }
+
+    /// Hovering keeps it open instead of opening the notch.
+    pub fn clickable(&self) -> bool {
+        matches!(self, Pop::Notice(_) | Pop::Timer(_))
+    }
+}
+
+/// What a click in the notch does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Press {
+    Tab(Tab),
+    Quiet,
+    Switches,
+    Back,
+    Play,
+    Next,
+    /// A place in the song, 0 to 1.
+    Seek(f32),
+    /// The notice itself.
+    Notice(u32),
+    /// One of its buttons.
+    Answer(u32, String),
+    /// Puts it away.
+    Drop(u32),
+    Clear,
+    Month(i32),
+    Today,
+    Mode(bool),
+    Minutes(i64),
+    Go,
+    Reset,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Timer {
+    /// Work, or a break.
+    pub work: bool,
+    ends: Option<Instant>,
+    left: Duration,
+}
+
+impl Timer {
+    fn new(work: bool) -> Self {
+        Self { work, ends: None, left: Duration::from_secs(if work { 25 } else { 5 } * 60) }
+    }
+    pub fn runs(&self) -> bool {
+        self.ends.is_some()
+    }
+    pub fn left(&self) -> Duration {
+        self.ends.map_or(self.left, |e| e.saturating_duration_since(Instant::now()))
+    }
+    fn label(&self) -> String {
+        let s = self.left().as_millis().div_ceil(1000);
+        format!("{}:{:02}", s / 60, s % 60)
+    }
+    fn go(&mut self) {
+        self.left = self.left();
+        self.ends = if self.runs() { None } else { Some(Instant::now() + self.left) };
+    }
+    fn more(&mut self, minutes: i64) {
+        let left = (self.left().as_secs() as i64 + minutes * 60).clamp(60, 180 * 60) as u64;
+        self.left = Duration::from_secs(left);
+        self.ends = self.ends.map(|_| Instant::now() + self.left);
+    }
+}
+
+/// What it shows, from the rest of the desktop.
+pub struct Shown<'a> {
+    pub font: &'a Type,
+    pub shelf: &'a Shelf,
+    pub track: Option<&'a Track>,
+    pub time: &'a str,
+    pub quiet: bool,
+    /// Moving bars while music plays.
+    pub wave: bool,
+    pub halo: bool,
+}
+
+pub struct Notch {
+    w: Spring,
+    h: Spring,
+    /// Where its upper edge is. Negative while it is away.
+    top: Spring,
+    pub tab: Tab,
+    pub open: bool,
+    /// A window is in the way.
+    pub away: bool,
+    pub pop: Option<Pop>,
+    /// The newest first.
+    pub notices: Vec<Notice>,
+    /// How many came since somebody looked.
+    pub unread: usize,
+    scroll: usize,
+    pub timer: Timer,
+    month: i32,
+    pub cursor: Option<(f32, f32)>,
+    spots: Vec<(Rect, Press)>,
+    born: Instant,
+}
+
+impl Default for Notch {
+    fn default() -> Self {
+        Self {
+            // As fast and as soft as LwkNotch.
+            w: Spring::new(SMALL.0, 20.5, 0.78),
+            h: Spring::new(SMALL.1, 20.5, 0.82),
+            top: Spring::new(-SMALL.1 - 20.0, 17.3, 0.9),
+            tab: Tab::Home,
+            open: false,
+            away: false,
+            pop: None,
+            notices: Vec::new(),
+            unread: 0,
+            scroll: 0,
+            timer: Timer::new(true),
+            month: 0,
+            cursor: None,
+            spots: Vec::new(),
+            born: Instant::now(),
+        }
+    }
+}
+
+/// Flush with the edge of the screen: round at the bottom, with small ears
+/// where it meets the edge.
+fn outline(cx: f32, top: f32, w: f32, h: f32, r: f32) -> Vec<(f32, f32)> {
+    let (l, right, bottom) = (cx - w / 2.0, cx + w / 2.0, top + h);
+    let r = r.min(h / 2.0).min(w / 2.0).max(0.0);
+    let mut points = Vec::with_capacity(48);
+    let mut arc = |x: f32, y: f32, r: f32, from: f32, to: f32| {
+        points.extend((0..=10).map(|i| {
+            let a = (from + (to - from) * i as f32 / 10.0).to_radians();
+            (x + r * a.cos(), y + r * a.sin())
+        }));
+    };
+    arc(l - EAR, top + EAR, EAR, -90.0, 0.0);
+    arc(l + r, bottom - r, r, 180.0, 90.0);
+    arc(right - r, bottom - r, r, 90.0, 0.0);
+    arc(right + EAR, top + EAR, EAR, 180.0, 270.0);
+    points
+}
+
+fn clock(seconds: f64) -> String {
+    let s = seconds as u64;
+    if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
+}
+
+impl Notch {
+    fn goal(&self, track: bool) -> (f32, f32) {
+        match &self.pop {
+            _ if self.open => (WIDE, self.tab.height()),
+            Some(p) => p.size(),
+            None => (SMALL.0 + if track || self.timer.runs() { MORE } else { 0.0 }, SMALL.1),
+        }
+    }
+
+    /// One step of the springs. True while it moves.
+    pub fn step(&mut self, dt: f32, track: bool) -> bool {
+        let (w, h) = self.goal(track);
+        (self.w.to, self.h.to) = (w, h);
+        self.top.to = if self.away { -h.max(self.h.x) - EAR - 6.0 } else { 0.0 };
+        self.w.step(dt, 0.05);
+        self.h.step(dt, 0.05);
+        self.top.step(dt, 0.05);
+        self.w.moving() || self.h.moving() || self.top.moving()
+    }
+
+    /// Out of sight for now.
+    pub fn gone(&self) -> bool {
+        self.away && !self.top.moving()
+    }
+
+    /// The part that takes the cursor. While it is away, the edge of the screen.
+    pub fn touch(&self) -> Rect {
+        let mid = WIDTH as f32 / 2.0;
+        if self.away {
+            return Rect::new(mid - 150.0, 0.0, 300.0, 2.0);
+        }
+        Rect::new(mid - self.w.x / 2.0, 0.0, self.w.x, (self.top.x + self.h.x).max(2.0))
+    }
+
+    /// The part of the screen that changes.
+    pub fn area(&self) -> Rect {
+        let r = Rect::new((WIDTH as f32 - self.w.x) / 2.0, 0.0, self.w.x, (self.top.x + self.h.x).max(0.0));
+        Rect::new(r.x - 20.0, 0.0, r.w + 40.0, r.h + 10.0)
+    }
+
+    pub fn under(&self, x: f32, y: f32) -> Option<Press> {
+        // The last one drawn lies on top.
+        let (r, press) = self.spots.iter().rev().find(|(r, _)| r.has(x, y))?;
+        Some(if let Press::Seek(_) = press { Press::Seek(((x - r.x) / r.w).clamp(0.0, 1.0)) } else { press.clone() })
+    }
+
+    pub fn keep(&mut self, notice: Notice) {
+        let known = self.notices.iter().position(|n| n.id == notice.id);
+        if let Some(at) = known {
+            self.notices.remove(at);
+        }
+        if !notice.brief {
+            self.notices.insert(0, notice);
+            self.notices.truncate(KEPT);
+            if !(self.open && self.tab == Tab::Notices) {
+                self.unread = (self.unread + usize::from(known.is_none())).min(self.notices.len());
+            }
+        }
+    }
+
+    pub fn drop(&mut self, id: u32) {
+        self.notices.retain(|n| n.id != id);
+        self.unread = self.unread.min(self.notices.len());
+        self.scroll = self.scroll.min(self.notices.len().saturating_sub(ROWS));
+        if matches!(&self.pop, Some(Pop::Notice(n)) if n.id == id) {
+            self.pop = None;
+        }
+    }
+
+    pub fn show(&mut self, tab: Tab) {
+        self.tab = tab;
+        (self.month, self.scroll) = (0, 0);
+        if tab == Tab::Notices {
+            self.unread = 0;
+        }
+    }
+
+    /// The parts that need nothing from outside. False if it was none of them.
+    pub fn press(&mut self, press: &Press) -> bool {
+        match press {
+            Press::Tab(tab) => self.show(*tab),
+            Press::Clear => (self.notices, self.scroll, self.unread) = (Vec::new(), 0, 0),
+            Press::Month(by) => self.month = (self.month + by).clamp(-1200, 1200),
+            Press::Today => self.month = 0,
+            Press::Mode(work) => self.timer = Timer::new(*work),
+            Press::Minutes(more) => self.timer.more(*more),
+            Press::Go => {
+                self.timer.go();
+                if matches!(self.pop, Some(Pop::Timer(_))) {
+                    self.pop = None;
+                }
+            }
+            Press::Reset => self.timer = Timer::new(self.timer.work),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Down is on.
+    pub fn turn(&mut self, down: bool) {
+        match self.tab {
+            Tab::Notices if down => self.scroll = (self.scroll + 1).min(self.notices.len().saturating_sub(ROWS)),
+            Tab::Notices => self.scroll = self.scroll.saturating_sub(1),
+            Tab::Calendar => self.month = (self.month + if down { 1 } else { -1 }).clamp(-1200, 1200),
+            _ => {}
+        }
+    }
+
+    /// The timer has run out: gives the pop-up for it, once.
+    pub fn time_is_up(&mut self) -> Option<Pop> {
+        if !self.timer.runs() || !self.timer.left().is_zero() {
+            return None;
+        }
+        let work = self.timer.work;
+        // The other one is ready for a click.
+        self.timer = Timer::new(!work);
+        Some(Pop::Timer(work))
+    }
+
+    pub fn draw(&mut self, shown: &Shown, scale: u32) -> Option<Canvas> {
+        let mut c = Canvas::new(WIDTH, HEIGHT, scale)?;
+        self.spots.clear();
+        let mid = WIDTH as f32 / 2.0;
+        let (w, h, top) = (self.w.x, self.h.x, self.top.x);
+        if top + h <= 0.0 {
+            return Some(c);
+        }
+        let p = ((h - SMALL.1) / (Tab::Home.height() - SMALL.1)).clamp(0.0, 1.0);
+        let shape = outline(mid, top, w, h, 16.0 + 8.0 * p);
+        if shown.halo {
+            for i in 1..7 {
+                c.line(&shape, i as f32 * 2.4, rgb(GOLD, 0.05));
+            }
+        }
+        c.polygon(&shape, rgb(PAGE, 1.0));
+        c.line(&shape, 1.2, rgb(AMBER, 0.62));
+
+        let mut own = Canvas::new(WIDTH, HEIGHT, scale)?;
+        let mut put = |c: &mut Canvas, own: &mut Canvas, alpha: f32| {
+            c.lay(own, alpha, &shape);
+            own.map.fill(Color::TRANSPARENT);
+        };
+        if let (Some(pop), false) = (self.pop.clone(), self.open) {
+            let (tw, th) = pop.size();
+            let near = 1.0 - ((w - tw).abs() + (h - th).abs()) / 60.0;
+            self.pop(&mut own, shown, &pop, Rect::new(mid - tw / 2.0, top, tw, th));
+            put(&mut c, &mut own, near.clamp(0.0, 1.0).powf(1.5));
+            return Some(c);
+        }
+        let small = (1.0 - p * 2.5).clamp(0.0, 1.0);
+        if small > 0.0 {
+            self.small(&mut own, shown, Rect::new(mid - w / 2.0, top, w, SMALL.1));
+            put(&mut c, &mut own, small);
+        }
+        let large = ((p - 0.45) / 0.55).clamp(0.0, 1.0);
+        if large > 0.0 {
+            // Laid out at full size. The shape uncovers it.
+            let r = Rect::new(mid - WIDE / 2.0, top, WIDE, self.tab.height());
+            self.header(&mut own, shown, r);
+            match self.tab {
+                Tab::Home => self.home(&mut own, shown, r),
+                Tab::Notices => self.list(&mut own, shown, r),
+                Tab::Calendar => self.calendar(&mut own, shown, r),
+                Tab::Timer => self.focus(&mut own, shown, r),
+            }
+            put(&mut c, &mut own, large);
+        }
+        Some(c)
+    }
+
+    fn small(&self, c: &mut Canvas, shown: &Shown, r: Rect) {
+        let mut right = r.x + r.w - 10.0;
+        let mut dot = |on: bool, ink: u32| {
+            if on {
+                right -= 10.0;
+                c.dot(right + 3.5, r.cy(), 3.2, rgb(ink, 1.0));
+            }
+        };
+        dot(self.unread > 0, GOLD);
+        dot(shown.quiet, DIM);
+        let running = self.timer.runs().then(|| self.timer.label());
+        let left = r.x + 10.0;
+        let Some(track) = shown.track else {
+            if let Some(label) = running {
+                signs::clock(c, left + 8.0, r.cy(), rgb(GOLD, 1.0));
+                let what = if self.timer.work { "Focus" } else { "Break" };
+                c.text_mid(shown.font, &format!("{label}   {what}"), (left + 20.0 + right) / 2.0, r.cy(), 12.5, rgb(CREAM, 0.95));
+            }
+            return;
+        };
+        cover(c, track, Rect::new(left, r.y + 6.0, 20.0, 20.0), 5.0);
+        let x = right - 21.0;
+        let t = self.born.elapsed().as_secs_f32();
+        for i in 0..4 {
+            let i = i as f32;
+            let tall = if track.playing && shown.wave {
+                let v = 0.55 + 0.45 * ((t * (5.0 + i * 1.3) + i * 1.7).sin() * (t * 2.3 + i * 0.85).cos());
+                4.0 + v * 16.0
+            } else {
+                3.0
+            };
+            c.fill(Rect::new(x + i * 5.5, r.cy() - tall / 2.0, 3.0, tall), 1.5, rgb(GOLD, 1.0));
+        }
+        let (from, to) = (left + 28.0, x - 8.0);
+        let label = match (running, track.artist.is_empty()) {
+            (Some(label), _) => label,
+            (_, true) => track.title.clone(),
+            _ => format!("{} \u{b7} {}", track.title, track.artist),
+        };
+        if to - from > 30.0 {
+            c.text_mid(shown.font, &shown.font.head(&label, 12.0, to - from), (from + to) / 2.0, r.cy(), 12.0, rgb(CREAM, 0.85));
+        }
+    }
+
+    /// A round button. Gives the ink for its sign.
+    fn button(&mut self, c: &mut Canvas, r: Rect, press: Press, strong: f32) -> Color {
+        let hot = self.cursor.is_some_and(|(x, y)| r.has(x, y));
+        if hot {
+            c.fill(r, r.h / 2.0, rgb(GOLD, 0.2));
+        }
+        self.spots.push((r, press));
+        rgb(CREAM, if hot { 1.0 } else { strong })
+    }
+
+    fn header(&mut self, c: &mut Canvas, shown: &Shown, r: Rect) {
+        let y = r.y + 19.0;
+        let mut x = r.x + PAD - 8.0;
+        for tab in Tab::ALL {
+            let on = self.tab == tab;
+            let label = if on { shown.font.width(tab.label(), 12.5) + 9.0 } else { 0.0 };
+            let pill = Rect::new(x, y - 12.0, 30.0 + label, 24.0);
+            let ink = self.button(c, pill, Press::Tab(tab), 0.55);
+            let ink = if on { rgb(GOLD, 1.0) } else { ink };
+            if on {
+                c.fill(pill, 12.0, rgb(GOLD, 0.16));
+                c.text(shown.font, tab.label(), x + 28.0, y, 12.5, ink);
+            }
+            match tab {
+                Tab::Home => signs::house(c, x + 15.0, y, ink),
+                Tab::Notices => signs::bell(c, x + 15.0, y, false, ink),
+                Tab::Calendar => signs::calendar(c, x + 15.0, y, ink),
+                Tab::Timer => signs::clock(c, x + 15.0, y, ink),
+            }
+            if tab == Tab::Notices && self.unread > 0 {
+                c.dot(x + 21.0, y - 6.0, 2.8, rgb(GOLD, 1.0));
+            }
+            x += pill.w + 2.0;
+        }
+        let end = r.x + r.w - PAD + 6.0;
+        let ink = self.button(c, Rect::new(end - 26.0, y - 13.0, 26.0, 26.0), Press::Switches, 0.7);
+        signs::gear(c, end - 13.0, y, ink);
+        let ink = self.button(c, Rect::new(end - 54.0, y - 13.0, 26.0, 26.0), Press::Quiet, 0.7);
+        signs::bell(c, end - 41.0, y, shown.quiet, if shown.quiet { rgb(GOLD, 1.0) } else { ink });
+    }
+
+    fn home(&mut self, c: &mut Canvas, shown: &Shown, r: Rect) {
+        let top = r.y + BODY;
+        let Some(track) = shown.track else {
+            c.text_mid(shown.font, shown.time, r.cx(), top + 32.0, 46.0, rgb(CREAM, 1.0));
+            c.text_mid(shown.font, &Local::now().format("%A, %-d %B").to_string(), r.cx(), top + 74.0, 14.0, rgb(CREAM, 0.62));
+            let news = match self.unread {
+                0 => return,
+                1 => "1 new notification".to_string(),
+                n => format!("{n} new notifications"),
+            };
+            let row = Rect::new(r.cx() - 90.0, top + 94.0, 180.0, 24.0);
+            self.button(c, row, Press::Tab(Tab::Notices), 1.0);
+            c.text_mid(shown.font, &news, r.cx(), row.cy(), 13.0, rgb(GOLD, 1.0));
+            return;
+        };
+        let art = Rect::new(r.x + PAD, top + 6.0, 112.0, 112.0);
+        cover(c, track, art, 14.0);
+        c.outline(art.grow(-0.5), 14.0, 1.0, rgb(AMBER, 0.38));
+        let (x, wide) = (art.x + art.w + 16.0, r.w - 2.0 * PAD - art.w - 16.0);
+        c.text(shown.font, &shown.font.head(&track.title, 16.0, wide), x, top + 16.0, 16.0, rgb(CREAM, 1.0));
+        let by = if track.artist.is_empty() { track.app.clone() } else { format!("{}  \u{b7}  {}", track.artist, track.app) };
+        c.text(shown.font, &shown.font.head(&by, 13.0, wide), x, top + 37.0, 13.0, rgb(CREAM, 0.62));
+        if track.length > 0.5 {
+            let now = track.now();
+            let near = Rect::new(x, top + 50.0, wide, 16.0);
+            let hot = self.cursor.is_some_and(|(cx, cy)| near.has(cx, cy));
+            self.spots.push((near, Press::Seek(0.0)));
+            let tall = if hot { 6.0 } else { 4.0 };
+            let bar = Rect::new(x, top + 58.0 - tall / 2.0, wide, tall);
+            c.fill(bar, tall / 2.0, rgb(LINE, 1.0));
+            c.fill(Rect { w: (wide * (now / track.length) as f32).max(tall), ..bar }, tall / 2.0, rgb(GOLD, 1.0));
+            c.text(shown.font, &clock(now), x, top + 71.0, 11.0, rgb(DIM, 1.0));
+            let end = clock(track.length);
+            c.text(shown.font, &end, x + wide - shown.font.width(&end, 11.0), top + 71.0, 11.0, rgb(DIM, 1.0));
+        }
+        let (mid, y) = (x + wide / 2.0, top + 98.0);
+        let round = |x: f32| Rect::new(x - 19.0, y - 19.0, 38.0, 38.0);
+        let faint = |on: bool, ink: Color| if on { ink } else { rgb(CREAM, 0.3) };
+        let ink = self.button(c, round(mid - 52.0), Press::Back, 0.95);
+        signs::skip(c, mid - 52.0, y, -1.0, faint(track.back, ink));
+        let ink = self.button(c, round(mid), Press::Play, 1.0);
+        if track.playing {
+            signs::pause(c, mid, y, 1.15, ink)
+        } else {
+            signs::play(c, mid, y, 1.15, ink)
+        }
+        let ink = self.button(c, round(mid + 52.0), Press::Next, 0.95);
+        signs::skip(c, mid + 52.0, y, 1.0, faint(track.next, ink));
+    }
+
+    fn list(&mut self, c: &mut Canvas, shown: &Shown, r: Rect) {
+        let top = r.y + BODY + 2.0;
+        if self.notices.is_empty() {
+            signs::bell(c, r.cx(), top + 74.0, false, rgb(AMBER, 0.6));
+            c.text_mid(shown.font, "Nothing new", r.cx(), top + 100.0, 14.0, rgb(CREAM, 0.62));
+            return;
+        }
+        let clear = Rect::new(r.x + r.w - PAD - 132.0, r.y + 7.0, 74.0, 24.0);
+        let ink = self.button(c, clear, Press::Clear, 0.7);
+        c.text_mid(shown.font, "Clear all", clear.cx(), clear.cy(), 12.5, ink);
+        let list: Vec<Notice> = self.notices.iter().skip(self.scroll).take(ROWS).cloned().collect();
+        for (i, n) in list.iter().enumerate() {
+            let row = Rect::new(r.x + 10.0, top + i as f32 * ROW, r.w - 20.0, ROW - 2.0);
+            let hot = self.cursor.is_some_and(|(x, y)| row.has(x, y));
+            c.fill(row, 11.0, if hot { rgb(GOLD, 0.15) } else { rgb(TILE, 0.7) });
+            self.spots.push((row, Press::Notice(n.id)));
+            sender(c, shown, n, Rect::new(row.x + 8.0, row.cy() - 15.0, 30.0, 30.0));
+            let (x, end) = (row.x + 48.0, row.x + row.w - 10.0);
+            if hot {
+                let ink = self.button(c, Rect::new(end - 22.0, row.cy() - 12.0, 24.0, 24.0), Press::Drop(n.id), 0.8);
+                signs::cross(c, end - 10.0, row.cy(), ink);
+            } else {
+                c.text(shown.font, &n.time, end - shown.font.width(&n.time, 11.5), row.y + 15.0, 11.5, rgb(DIM, 1.0));
+            }
+            let title = if n.title.is_empty() { &n.app } else { &n.title };
+            let y = if n.body.is_empty() { row.cy() } else { row.y + 15.0 };
+            c.text(shown.font, &shown.font.head(title, 13.5, end - x - 44.0), x, y, 13.5, rgb(if n.urgent { RED } else { CREAM }, 1.0));
+            c.text(shown.font, &shown.font.head(&n.body, 12.5, end - x - 28.0), x, row.y + 32.0, 12.5, rgb(CREAM, 0.62));
+        }
+        // How far down it is.
+        let all = self.notices.len();
+        if all > ROWS {
+            let track = ROWS as f32 * ROW - 2.0;
+            let tall = track * ROWS as f32 / all as f32;
+            let y = top + (track - tall) * self.scroll as f32 / (all - ROWS) as f32;
+            c.fill(Rect::new(r.x + r.w - 7.0, y, 3.0, tall), 1.5, rgb(GOLD, 0.55));
+        }
+    }
+
+    fn calendar(&mut self, c: &mut Canvas, shown: &Shown, r: Rect) {
+        let today = Local::now().date_naive();
+        let Some((first, days)) = month(today, self.month) else { return };
+        let top = r.y + BODY + 14.0;
+        let (left, wide) = (r.x + PAD + 6.0, (r.w - 2.0 * PAD - 12.0) / 7.0);
+        c.text(shown.font, &first.format("%B %Y").to_string(), left + 6.0, top, 15.0, rgb(GOLD, 1.0));
+        let end = left + 7.0 * wide;
+        for (x, way) in [(end - 46.0, -1), (end - 14.0, 1)] {
+            let ink = self.button(c, Rect::new(x - 13.0, top - 13.0, 26.0, 26.0), Press::Month(way), 0.8);
+            signs::arrow(c, x, top, way as f32, ink);
+        }
+        if self.month != 0 {
+            let pill = Rect::new(end - 128.0, top - 11.0, 56.0, 22.0);
+            let ink = self.button(c, pill, Press::Today, 0.8);
+            c.text_mid(shown.font, "Today", pill.cx(), top, 12.5, ink);
+        }
+        for (i, name) in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].into_iter().enumerate() {
+            c.text_mid(shown.font, name, left + (i as f32 + 0.5) * wide, top + 26.0, 11.5, rgb(DIM, 1.0));
+        }
+        for (i, day) in days.into_iter().enumerate() {
+            let (x, y) = (left + ((i % 7) as f32 + 0.5) * wide, top + 49.0 + (i / 7) as f32 * 25.0);
+            let ink = if day == today {
+                c.dot(x, y, 12.0, rgb(GOLD, 1.0));
+                rgb(ON_ACCENT, 1.0)
+            } else if day.month() != first.month() {
+                rgb(CREAM, 0.25)
+            } else {
+                rgb(CREAM, if i % 7 > 4 { 0.66 } else { 1.0 })
+            };
+            c.text_mid(shown.font, &day.day().to_string(), x, y, 13.0, ink);
+        }
+    }
+
+    fn focus(&mut self, c: &mut Canvas, shown: &Shown, r: Rect) {
+        let top = r.y + BODY;
+        for (i, (work, name)) in [(true, "Focus"), (false, "Break")].into_iter().enumerate() {
+            let pill = Rect::new(r.cx() - 74.0 + i as f32 * 76.0, top + 4.0, 72.0, 24.0);
+            let ink = self.button(c, pill, Press::Mode(work), 0.7);
+            let on = self.timer.work == work;
+            if on {
+                c.fill(pill, 12.0, rgb(GOLD, 1.0));
+            }
+            c.text_mid(shown.font, name, pill.cx(), pill.cy(), 12.5, if on { rgb(ON_ACCENT, 1.0) } else { ink });
+        }
+        c.text_mid(shown.font, &self.timer.label(), r.cx(), top + 60.0, 46.0, rgb(CREAM, 1.0));
+        let y = top + 112.0;
+        let go = Rect::new(r.cx() - 46.0, y - 15.0, 92.0, 30.0);
+        self.spots.push((go, Press::Go));
+        let hot = self.cursor.is_some_and(|(x, y)| go.has(x, y));
+        c.fill(go, 15.0, rgb(if hot { AMBER } else { GOLD }, 1.0));
+        c.text_mid(shown.font, if self.timer.runs() { "Pause" } else { "Start" }, r.cx(), y, 13.5, rgb(ON_ACCENT, 1.0));
+        for (x, press, name) in
+            [(-128.0, Press::Minutes(-5), "-5 min"), (62.0, Press::Minutes(5), "+5 min"), (130.0, Press::Reset, "Reset")]
+        {
+            let pill = Rect::new(r.cx() + x, y - 13.0, 64.0, 26.0);
+            let ink = self.button(c, pill, press, 0.8);
+            c.text_mid(shown.font, name, pill.cx(), y, 12.5, ink);
+        }
+    }
+
+    fn pop(&mut self, c: &mut Canvas, shown: &Shown, pop: &Pop, r: Rect) {
+        let (x, y) = (r.x + 27.0, r.cy());
+        let (text, end) = (r.x + 48.0, r.x + r.w - 18.0);
+        let white = rgb(CREAM, 1.0);
+        let mut words = |left: &str, right: &str, ink: Color| {
+            let used = shown.font.width(right, 13.0);
+            c.text(shown.font, right, end - used, y, 13.0, rgb(DIM, 1.0));
+            c.text(shown.font, &shown.font.head(left, 14.0, end - used - text - 10.0), text, y, 14.0, ink);
+        };
+        match pop {
+            Pop::Sound(level, muted) => {
+                let text = if *muted { "Muted".to_string() } else { format!("{:.0}", level * 100.0) };
+                meter(c, shown.font, r, if *muted { 0.0 } else { *level }, &text);
+                speaker(c, x, y, if *muted { 0.0 } else { *level }, white);
+            }
+            Pop::Light(level) => {
+                meter(c, shown.font, r, *level, &format!("{:.0}", level * 100.0));
+                signs::sun(c, x, y, white);
+            }
+            Pop::Mic(off) => {
+                words("Microphone", if *off { "Muted" } else { "On" }, white);
+                signs::microphone(c, x, y, *off, if *off { rgb(RED, 1.0) } else { rgb(GOLD, 1.0) });
+            }
+            Pop::Battery(percent, charging) => {
+                let (what, ink) = match (charging, *percent <= 20) {
+                    (true, _) => ("Charging", rgb(GOLD, 1.0)),
+                    (_, true) => ("Battery low", rgb(RED, 1.0)),
+                    _ => ("On battery", white),
+                };
+                words(what, &format!("{percent}%"), ink);
+                battery(c, x - 11.0, y, *percent, *charging, ink);
+            }
+            Pop::Wifi(name) => {
+                words(name.as_deref().unwrap_or("Wi-Fi"), if name.is_some() { "Connected" } else { "Disconnected" }, white);
+                network(c, x, y, if name.is_some() { Network::Wifi(100) } else { Network::Off }, rgb(GOLD, 1.0));
+            }
+            Pop::Blue(name, on, charge) => {
+                let right = match (on, charge) {
+                    (true, Some(p)) => format!("{p}%"),
+                    (true, None) => "Connected".into(),
+                    _ => "Disconnected".into(),
+                };
+                words(name, &right, white);
+                signs::blue(c, x, y, rgb(GOLD, if *on { 1.0 } else { 0.45 }));
+            }
+            Pop::Timer(work) => {
+                words(if *work { "Time for a break" } else { "Back to work" }, "Click to start", white);
+                signs::clock(c, x, y, rgb(GOLD, 1.0));
+                self.spots.push((r, Press::Go));
+            }
+            Pop::Notice(n) => self.notice(c, shown, n, r),
+        }
+    }
+
+    fn notice(&mut self, c: &mut Canvas, shown: &Shown, n: &Notice, r: Rect) {
+        self.spots.push((r, Press::Notice(n.id)));
+        sender(c, shown, n, Rect::new(r.x + 16.0, r.y + 16.0, 42.0, 42.0));
+        let (x, end) = (r.x + 70.0, r.x + r.w - 16.0);
+        let ink = self.button(c, Rect::new(end - 18.0, r.y + 10.0, 24.0, 24.0), Press::Drop(n.id), 0.6);
+        signs::cross(c, end - 6.0, r.y + 22.0, ink);
+        let title = if n.title.is_empty() { &n.app } else { &n.title };
+        let ink = rgb(if n.urgent { RED } else { CREAM }, 1.0);
+        let wide = end - x - 24.0;
+        if n.body.is_empty() {
+            c.text(shown.font, &shown.font.head(title, 14.5, wide), x, r.y + 37.0, 14.5, ink);
+        } else {
+            let (one, two) = halves(shown.font, &n.body, 12.5, end - x);
+            let up = if two.is_empty() { 28.0 } else { 20.0 };
+            c.text(shown.font, &shown.font.head(title, 14.5, wide), x, r.y + up, 14.5, ink);
+            c.text(shown.font, &one, x, r.y + up + 19.0, 12.5, rgb(CREAM, 0.7));
+            c.text(shown.font, &two, x, r.y + up + 35.0, 12.5, rgb(CREAM, 0.7));
+        }
+        let mut x = x;
+        for (id, name) in n.buttons() {
+            let name = shown.font.head(name, 12.5, 90.0);
+            let pill = Rect::new(x, r.y + 76.0, shown.font.width(&name, 12.5) + 24.0, 26.0);
+            c.fill(pill, 13.0, rgb(GOLD, 0.16));
+            let ink = self.button(c, pill, Press::Answer(n.id, id.clone()), 1.0);
+            c.text_mid(shown.font, &name, pill.cx(), pill.cy(), 12.5, ink);
+            x += pill.w + 8.0;
+        }
+    }
+}
+
+/// The cover, or a note if there is none.
+fn cover(c: &mut Canvas, track: &Track, r: Rect, radius: f32) {
+    match &track.art {
+        Some(art) => c.cover(art, r, radius),
+        None => {
+            c.fill(r, radius, rgb(TILE, 1.0));
+            signs::note(c, r.cx(), r.cy(), r.w / 34.0, rgb(GOLD, 1.0));
+        }
+    }
+}
+
+/// The icon of the app that sent it.
+fn sender(c: &mut Canvas, shown: &Shown, n: &Notice, r: Rect) {
+    let app = shown.shelf.apps.iter().find(|a| (!n.desktop.is_empty() && a.owns(&n.desktop)) || a.name.eq_ignore_ascii_case(&n.app));
+    c.tile(r);
+    match app {
+        Some(app) => icon_on_tile(c, shown.font, shown.shelf, &app.id, &app.name, r),
+        None if n.app.is_empty() => signs::bell(c, r.cx(), r.cy(), false, rgb(GOLD, 1.0)),
+        None => icon_on_tile(c, shown.font, shown.shelf, "", &n.app, r),
+    }
+}
+
+fn meter(c: &mut Canvas, font: &Type, r: Rect, level: f32, text: &str) {
+    let bar = Rect::new(r.x + 50.0, r.cy() - 3.0, r.w - 50.0 - 66.0, 6.0);
+    c.fill(bar, 3.0, rgb(LINE, 1.0));
+    if level > 0.0 {
+        c.fill(Rect { w: (bar.w * level.min(1.0)).max(6.0), ..bar }, 3.0, rgb(GOLD, 1.0));
+    }
+    c.text(font, text, r.x + r.w - 18.0 - font.width(text, 13.0), r.cy(), 13.0, rgb(CREAM, 1.0));
+}
+
+/// Two lines, broken between words.
+fn halves(font: &Type, text: &str, size: f32, wide: f32) -> (String, String) {
+    if font.width(text, size) <= wide {
+        return (text.into(), String::new());
+    }
+    let mut end = 0;
+    for (i, _) in text.match_indices(' ') {
+        if font.width(&text[..i], size) > wide {
+            break;
+        }
+        end = i;
+    }
+    // One endless word.
+    if end == 0 {
+        return (font.head(text, size, wide), String::new());
+    }
+    (text[..end].into(), font.head(text[end..].trim_start(), size, wide))
+}
+
+/// The first day of a month, and the six weeks around it from a Monday on.
+fn month(today: NaiveDate, by: i32) -> Option<(NaiveDate, Vec<NaiveDate>)> {
+    let first = today.with_day(1)?;
+    let far = Months::new(by.unsigned_abs());
+    let first = if by < 0 { first.checked_sub_months(far)? } else { first.checked_add_months(far)? };
+    let start = first.checked_sub_days(Days::new(first.weekday().num_days_from_monday().into()))?;
+    Some((first, start.iter_days().take(42).collect()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::music::tests::track;
+
+    fn settled(n: &mut Notch, track: bool) {
+        for _ in 0..600 {
+            n.step(1.0 / 60.0, track);
+        }
+        assert!(!n.step(0.01, track));
+    }
+
+    fn notice(id: u32) -> Notice {
+        let actions = vec![("default".into(), "Open".into()), ("reply".into(), "Reply".into())];
+        Notice { id, app: "Chat".into(), title: "Hello".into(), body: "A few words ".repeat(20), actions, ..Notice::default() }
+    }
+
+    fn with<T>(track: Option<&Track>, f: impl FnOnce(&Shown) -> T) -> T {
+        let (font, shelf) = (Type::load(), Shelf::default());
+        f(&Shown { font: &font, shelf: &shelf, track, time: "12:34", quiet: true, wave: true, halo: true })
+    }
+
+    #[test]
+    fn everything_fits_and_is_drawn() {
+        let song = track("a", "A very long title that does not fit into the notch at all", true);
+        for playing in [false, true] {
+            with(playing.then_some(&song), |shown| {
+                let mut n = Notch::default();
+                (1..9).for_each(|i| n.keep(notice(i)));
+                for tab in Tab::ALL {
+                    n.show(tab);
+                    n.open = true;
+                    settled(&mut n, playing);
+                    let c = n.draw(shown, 1).unwrap();
+                    // Nothing reaches the end of its window.
+                    let last = HEIGHT - 1;
+                    assert!((0..WIDTH).all(|x| c.map.pixel(x, last).unwrap().alpha() == 0), "{tab:?}");
+                    assert!((0..HEIGHT).all(|y| c.map.pixel(0, y).unwrap().alpha() == 0), "{tab:?}");
+                    let touch = n.touch();
+                    assert!(
+                        n.spots.iter().all(|(r, _)| r.x >= touch.x && r.x + r.w <= touch.x + touch.w && r.y + r.h <= touch.h),
+                        "{tab:?}"
+                    );
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn it_grows_shrinks_and_hides() {
+        let mut n = Notch::default();
+        settled(&mut n, false);
+        assert_eq!((n.w.x, n.h.x, n.top.x), (SMALL.0, SMALL.1, 0.0));
+        settled(&mut n, true);
+        assert!(n.w.x > SMALL.0 && n.w.x / 2.0 + EAR < crate::top::MIDDLE);
+        n.away = true;
+        settled(&mut n, true);
+        assert!(n.gone() && n.top.x + n.h.x < 0.0);
+        assert!(n.touch().h <= 2.0);
+    }
+
+    #[test]
+    fn notices_come_and_go() {
+        let mut n = Notch::default();
+        (1..=3).for_each(|i| n.keep(notice(i)));
+        n.keep(notice(2));
+        assert_eq!(n.notices.iter().map(|n| n.id).collect::<Vec<_>>(), [2, 3, 1]);
+        assert_eq!(n.unread, 3);
+        n.pop = Some(Pop::Notice(notice(3)));
+        n.drop(3);
+        assert!(n.pop.is_none() && n.notices.len() == 2 && n.unread == 2);
+        n.keep(Notice { brief: true, ..notice(9) });
+        assert_eq!(n.notices.len(), 2);
+        assert!(n.press(&Press::Clear) && n.notices.is_empty() && n.unread == 0);
+    }
+
+    #[test]
+    fn its_buttons_answer() {
+        with(None, |shown| {
+            let mut n = Notch { pop: Some(Pop::Notice(notice(5))), ..Notch::default() };
+            settled(&mut n, false);
+            n.draw(shown, 1).unwrap();
+            let find = |n: &Notch, press: &Press| n.spots.iter().find(|s| s.1 == *press).map(|s| (s.0.cx(), s.0.cy())).unwrap();
+            for press in [Press::Drop(5), Press::Answer(5, "reply".into())] {
+                let (x, y) = find(&n, &press);
+                assert_eq!(n.under(x, y), Some(press));
+            }
+            assert_eq!(n.under(WIDTH as f32 / 2.0, 30.0), Some(Press::Notice(5)));
+            (n.open, n.tab) = (true, Tab::Timer);
+            settled(&mut n, false);
+            n.draw(shown, 1).unwrap();
+            let (x, y) = find(&n, &Press::Go);
+            assert_eq!(n.under(x, y), Some(Press::Go));
+        });
+    }
+
+    #[test]
+    fn the_timer_runs_out_once() {
+        let mut n = Notch::default();
+        assert_eq!(n.timer.label(), "25:00");
+        n.press(&Press::Minutes(5));
+        assert_eq!(n.timer.label(), "30:00");
+        n.press(&Press::Go);
+        assert!(n.timer.runs() && n.time_is_up().is_none());
+        n.timer.ends = Some(Instant::now());
+        assert_eq!(n.time_is_up(), Some(Pop::Timer(true)));
+        assert_eq!(n.time_is_up(), None);
+        assert_eq!(n.timer.label(), "5:00");
+    }
+
+    #[test]
+    fn months_start_on_a_monday() {
+        let day = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
+        let (first, days) = month(day(2026, 12, 31), 0).unwrap();
+        assert_eq!((first, days[0], days.len()), (day(2026, 12, 1), day(2026, 11, 30), 42));
+        assert_eq!(month(day(2026, 12, 31), 2).unwrap().0, day(2027, 2, 1));
+        assert_eq!(month(day(2026, 1, 31), -11).unwrap().0, day(2025, 2, 1));
+    }
+
+    #[test]
+    fn long_words_are_broken_well() {
+        let font = Type::load();
+        let text = "one two three four five six seven eight nine ten";
+        let (a, b) = halves(&font, text, 12.0, 120.0);
+        // Without a font every text fits.
+        if !b.is_empty() {
+            assert!(text.starts_with(&a) && !a.ends_with(' ') && !b.starts_with(' '));
+        }
+    }
+}
