@@ -124,7 +124,8 @@ fn parse(id: &str, text: &str, language: &str) -> Option<App> {
     describe(id, text, language, true)
 }
 
-/// The same for what starts by itself, which nobody has to see.
+/// The same for what starts by itself, which nobody has to see. LwkMonitor needs it.
+#[allow(dead_code)]
 pub fn starter(id: &str, text: &str) -> Option<App> {
     describe(id, text, &env::var("LANG").unwrap_or_default(), false)
 }
