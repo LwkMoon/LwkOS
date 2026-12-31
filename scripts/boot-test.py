@@ -924,10 +924,9 @@ elif up:
         inside(as_user("mkdir -p /home/lwk/Downloads /home/lwk/Projects/LwkDock /home/lwk/Projects/Other"))
         inside(as_user("cp /run/share/cover.png /home/lwk/Downloads/moon.png") + "; cd /home/lwk/Downloads; touch a.pdf b.deb song.mp3 notes.txt half.zip.part; chown -R lwk /home/lwk/Downloads")
         plain = shot("100-desktop")
-        rim = [x for x in range(WIDTH) if any(plain.getpixel((x, y))[0] > 110 and plain.getpixel((x, y))[0] - plain.getpixel((x, y))[2] > 35 for y in (HEIGHT - 12, HEIGHT - 11))]
-        # The clock is the last one, the downloads are before it.
-        folder_at = rim[-1] - 86 if rim else 0
-        click(folder_at, y)
+        # After the moon, the terminal and the monitor.
+        folder_at = find_moon(plain)[0] + 3 * 52
+        click(folder_at, HEIGHT - 39)
         time.sleep(2)
         check(differs(plain, shot("101-downloads"), (folder_at - 200, 280, min(folder_at + 200, WIDTH), 680)) > 15000, "the downloads open over the dock")
         keys("esc")
@@ -970,6 +969,50 @@ elif up:
         check(differs(empty, shot("106-day-clicked"), TOP) > 8000, "a click on the day opens its page in the notch")
         move(200, 500)
         time.sleep(9)
+
+        # One app in the middle, the others on the left.
+        seen = lambda: {w["title"]: w for w in listed()}
+        hidden = lambda name: seen().get(name, {}).get("hidden")
+        def start(name):
+            inside(as_user(f"env WAYLAND_DISPLAY=wayland-0 foot --app-id={name.split()[0].lower()} -o locked-title=yes -T '{name}'") + started)
+            until_true(lambda: name in seen())
+            time.sleep(1.5)
+        inside(as_user("lwk off day"))
+        inside(as_user("lwk on stage"))
+        time.sleep(1.5)
+        start("One")
+        start("Two")
+        check(until_true(lambda: hidden("One") is True and hidden("Two") is False, 6), f"Stage Manager puts the other app away: {seen()}")
+        time.sleep(1)
+        staged = shot("107-stage")
+        left = (0, 200, 156, 520)
+        check(differs(empty, staged, left) > 3000, "its picture is on the left")
+        click(78, 360)
+        check(until_true(lambda: hidden("One") is False and hidden("Two") is True, 6), "a click on it swaps them")
+        move(683, 120)
+        time.sleep(1)
+        shot("108-swapped")
+        inside(as_user("lwk off stage"))
+        check(until_true(lambda: hidden("One") is False and hidden("Two") is False, 6), "without it both are back")
+
+        # Picture in picture.
+        place = lambda name: tuple(seen()[name][k] for k in ("x", "y", "width", "height")) if name in seen() else None
+        corner = lambda at: at and abs(at[0] + at[2] - (WIDTH - 16)) < 4 and abs(at[1] + at[3] - (HEIGHT - 78 - 16)) < 4 and at[2] < 420
+        front = next((name for name, w in seen().items() if w["front"]), "One")
+        was = place(front)
+        chord("meta_l", "shift", "p")
+        check(until_true(lambda: corner(place(front)), 4), f"Command, Shift and P make a window small: {was} to {place(front)}")
+        shot("109-small")
+        chord("meta_l", "shift", "p")
+        check(until_true(lambda: near(place(front), was or ()), 4), f"and large again: {place(front)}")
+        start("Picture in picture")
+        check(until_true(lambda: corner(place("Picture in picture")), 4), f"a small video goes into the corner: {place('Picture in picture')}")
+        shot("110-video")
+        print("      " + inside("journalctl -b --no-pager | grep -iE 'lwkwindows|kwin_scripting|main.js' | tail -5"))
+        inside("pkill -x foot")
+        until_true(lambda: windows() == "0")
+        inside(as_user("lwk on day"))
+        time.sleep(1)
 
         # The page with the weather. The services may be busy, that is not our fault.
         def today(name):

@@ -528,7 +528,7 @@ mod tests {
         let pages: Vec<Vec<Row>> = (0..PAGES.len()).map(|p| switches(&Settings::default(), p)).collect();
         assert_eq!(pages.iter().flatten().filter(|r| matches!(r, Row::Switch(..))).count(), SWITCHES.len());
         assert!(pages.iter().all(|p| height(p) == height(&pages[0]) && height(p) < 768.0 - 78.0 - 32.0));
-        assert_eq!([12.0, 100.0, 180.0, 300.0].map(|x| page(x, 312.0)), [0, 1, 2, 3]);
+        assert_eq!([12.0, 90.0, 156.0, 220.0, 300.0].map(|x| page(x, 312.0)), [0, 1, 2, 3, 4]);
         let net = Net { name: "A network with a long name that never ends".into(), signal: 60, lock: Lock::Password, ..Net::default() };
         let thing = Thing { name: "Headphones".into(), on: true, battery: Some(80), ..Thing::default() };
         let mut air = Air { wifi: Some(true), blue: Some(true), nets: vec![net.clone(); 30], things: vec![thing; 30] };
