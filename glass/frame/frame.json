@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Description": "The window frame of LwkOS: round gold buttons and a thin gold rim",
+        "EnabledByDefault": true,
+        "Id": "org.lwkmoon.frame",
+        "Name": "LwkFrame"
+    },
+    "org.kde.kdecoration3": {
+        "blur": false,
+        "recommendedBorderSize": "None"
+    }
+}

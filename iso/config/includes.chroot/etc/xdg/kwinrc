@@ -13,6 +13,8 @@ Number=2
 Rows=1
 
 [org.kde.kdecoration2]
+library=org.lwkmoon.frame
+theme=
 ButtonsOnLeft=XIA
 ButtonsOnRight=
 

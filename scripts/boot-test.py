@@ -360,6 +360,11 @@ if up:
             time.sleep(1.5)
         check("true" in inside(as_user("busctl --user call org.kde.KWin /Effects org.kde.kwin.Effects isEffectLoaded s lwkviews")), "KWin has loaded LwkViews")
         plain = shot("50-two-windows")
+        # The frame of the window in front: round buttons on the left, in gold.
+        shot("50-frame")
+        log = inside("journalctl -b --no-pager | grep -iE 'decoration|frame|lwkviews|qml' | tail -15")
+        if log:
+            print("      " + log.replace("\n", "\n      "))
         chord("ctrl", "up")
         check(differs(plain, shot("51-all-windows"), (0, 30, 1366, 150)) > 9000, "Control and up show all windows")
         chord("ctrl", "up")
