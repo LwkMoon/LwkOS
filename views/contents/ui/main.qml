@@ -325,7 +325,7 @@ SceneEffect {
             height: 142
             y: -height * (1 - root.amount)
             visible: root.app === ""
-            color: "#c00b0a09"
+            color: "#e60b0a09"
             Rectangle {
                 width: parent.width
                 height: 1
