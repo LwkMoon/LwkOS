@@ -231,13 +231,20 @@ impl Settings {
             let (left, right) = if self.buttons_left { ("XIA", "") } else { ("", "IAX") };
             set("org.kde.kdecoration2", "ButtonsOnLeft", left);
             set("org.kde.kdecoration2", "ButtonsOnRight", right);
-            quiet(Command::new("dbus-send").args(["--session", "--dest=org.kde.KWin", "/KWin", "org.kde.KWin.reconfigure"]));
+            quiet(Command::new("dbus-send").args([
+                "--session",
+                "--type=method_call",
+                "--dest=org.kde.KWin",
+                "/KWin",
+                "org.kde.KWin.reconfigure",
+            ]));
         }
         set("Effect-lwkglass", "Level", &(self.glass as i32).to_string());
         set("Effect-lwkglass", "CursorLight", if self.cursor_light { "true" } else { "false" });
         set("Effect-lwkviews", "Corners", if self.corners { "true" } else { "false" });
         for effect in ["string:lwkglass", "string:lwkviews"] {
-            let call = ["--session", "--dest=org.kde.KWin", "/Effects", "org.kde.kwin.Effects.reconfigureEffect", effect];
+            let call =
+                ["--session", "--type=method_call", "--dest=org.kde.KWin", "/Effects", "org.kde.kwin.Effects.reconfigureEffect", effect];
             quiet(Command::new("dbus-send").args(call));
         }
     }
