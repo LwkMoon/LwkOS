@@ -1,19 +1,37 @@
 #!/bin/sh
 # Builds LwkShell and LwkGlass, and packs them as .deb files into out/.
 # Runs inside Debian 13.
+#
+# packages.sh [--deps] [shell] [glass]
+#
+# --deps installs what is needed first. Without a name it builds both.
 set -eu
 cd "$(dirname "$0")/.."
 export DEBIAN_FRONTEND=noninteractive
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' shell/Cargo.toml | head -1)
 mkdir -p out
 
-if [ "${1:-}" = --deps ]; then
+deps= shell= glass=
+for word in "$@"; do
+    case $word in
+        --deps) deps=1 ;;
+        shell) shell=1 ;;
+        glass) glass=1 ;;
+        *) echo "unknown: $word" >&2; exit 2 ;;
+    esac
+done
+[ -n "$shell$glass" ] || shell=1 glass=1
+
+if [ -n "$deps" ]; then
+    # The font is in contrib.
+    sed -i 's/^Components: main$/Components: main contrib/' /etc/apt/sources.list.d/debian.sources
     apt-get update -qq
-    apt-get install -y -qq --no-install-recommends \
-        build-essential ca-certificates cargo clang cmake extra-cmake-modules fonts-ibm-plex \
-        kwin-dev libdrm-dev libepoxy-dev libkdecorations3-dev libkf6config-dev libkf6coreaddons-dev \
-        libkf6windowsystem-dev libwayland-dev libxkbcommon-dev ninja-build pkg-config \
-        qt6-base-dev qt6-base-private-dev rust-clippy rustc >/dev/null
+    apt-get install -y -qq --no-install-recommends ca-certificates fonts-ibm-plex >/dev/null
+    [ -z "$shell" ] || apt-get install -y -qq --no-install-recommends \
+        build-essential cargo libxkbcommon-dev pkg-config rust-clippy rustc >/dev/null
+    [ -z "$glass" ] || apt-get install -y -qq --no-install-recommends \
+        build-essential cmake extra-cmake-modules kwin-dev libdrm-dev libepoxy-dev libkdecorations3-dev \
+        libwayland-dev ninja-build pkg-config qt6-base-private-dev >/dev/null
 fi
 
 pack() { # name, section, depends, description
@@ -35,20 +53,25 @@ END
 }
 rm -rf out/pack
 
-(
-    cd shell
-    cargo clippy --release --locked -- -D warnings
-    cargo test --release --locked
-    cargo build --release --locked
-)
-install -Dm755 shell/target/release/lwkshell out/pack/lwkshell/usr/bin/lwkshell
-ln -s lwkshell out/pack/lwkshell/usr/bin/lwk
-pack lwkshell x11 "libc6, dbus-bin, libkf6config-bin, fonts-ibm-plex" "The desktop of LwkOS" LICENSE
+if [ -n "$shell" ]; then
+    find /usr/share/fonts -name 'IBMPlexSans-Medium.*'
+    (
+        cd shell
+        cargo clippy --release --locked --all-targets -- -D warnings
+        cargo test --release --locked
+        cargo build --release --locked
+    )
+    install -Dm755 shell/target/release/lwkshell out/pack/lwkshell/usr/bin/lwkshell
+    ln -s lwkshell out/pack/lwkshell/usr/bin/lwk
+    pack lwkshell x11 "libc6, dbus-bin, libkf6config-bin, fonts-ibm-plex" "The desktop of LwkOS" LICENSE
+fi
 
-cmake -S glass -B glass/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
-cmake --build glass/build
-DESTDIR="$PWD/out/pack/lwkglass" cmake --install glass/build
-# A KWin plugin only fits the KWin it was built for.
-kwin=$(dpkg-query -W -f '${Version}' kwin-dev)
-pack lwkglass kde "kwin-wayland (= $kwin)" "Glass for KWin that bends what is behind it" glass/COPYING
-find out/pack -name '*.so' -exec ls -l {} +
+if [ -n "$glass" ]; then
+    cmake -S glass -B glass/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+    cmake --build glass/build -- -k 0
+    DESTDIR="$PWD/out/pack/lwkglass" cmake --install glass/build
+    # A KWin plugin only fits the KWin it was built for.
+    kwin=$(dpkg-query -W -f '${Version}' kwin-dev)
+    pack lwkglass kde "kwin-wayland (= $kwin)" "Glass for KWin that bends what is behind it" glass/COPYING
+fi
+find out/pack -type f -exec ls -l {} +

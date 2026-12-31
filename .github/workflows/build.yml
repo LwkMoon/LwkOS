@@ -19,12 +19,16 @@ jobs:
     runs-on: ubuntu-24.04
     container: debian:trixie
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [shell, glass]
     steps:
       - uses: actions/checkout@v7
-      - run: sh scripts/packages.sh --deps
+      - run: sh scripts/packages.sh --deps ${{ matrix.part }}
       - uses: actions/upload-artifact@v7
         with:
-          name: packages
+          name: packages-${{ matrix.part }}
           path: out/*.deb
 
   iso:
@@ -35,7 +39,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: packages
+          pattern: packages-*
+          merge-multiple: true
           path: out
       - run: docker run --rm --privileged -v "$PWD:/src" -w /src debian:trixie sh scripts/iso.sh
       - uses: actions/upload-artifact@v7
