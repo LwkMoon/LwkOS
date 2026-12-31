@@ -19,6 +19,7 @@ mod notices;
 mod pace;
 mod paint;
 mod projects;
+mod screens;
 mod settings;
 mod shell;
 mod shot;

@@ -115,6 +115,11 @@ pub fn microphone(c: &mut Canvas, x: f32, y: f32, off: bool, ink: Color) {
     }
 }
 
+pub fn screens(c: &mut Canvas, x: f32, y: f32, ink: Color) {
+    c.outline(Rect::new(x - 9.0, y - 7.0, 12.0, 9.0), 2.0, 1.5, ink);
+    c.fill(Rect::new(x - 1.0, y - 2.0, 10.0, 8.0), 2.0, ink);
+}
+
 /// A recording that runs: a click stops it.
 pub fn stop(c: &mut Canvas, x: f32, y: f32, ink: Color) {
     c.fill(Rect::new(x - 3.6, y - 3.6, 7.2, 7.2), 1.8, ink);

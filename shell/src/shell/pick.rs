@@ -52,6 +52,8 @@ enum Button {
 
 pub(super) struct Pick {
     pub(super) sheet: Sheet,
+    /// Where its screen begins.
+    corner: (f32, f32),
     bright: Pixmap,
     dark: Pixmap,
     way: Way,
@@ -297,19 +299,23 @@ impl Shell {
             return self.keep_shot(seen.picture);
         }
         self.close();
+        // Windows and recordings count from the corner of all screens together.
+        let (output, (left, top)) = self.screen_called(&seen.output);
         let mut windows: Vec<&Window> = self.windows.iter().filter(|w| w.about.shown() && w.about.on(&seen.desk)).collect();
         let place = |w: &Window| self.stack.iter().position(|id| *id == w.uuid);
         windows.sort_by_key(|w| std::cmp::Reverse(place(w)));
-        let windows = windows.iter().map(|w| w.about.at).map(|(x, y, w, h)| Rect::new(x as f32, y as f32, w as f32, h as f32)).collect();
+        let windows =
+            windows.iter().map(|w| w.about.at).map(|(x, y, w, h)| Rect::new(x as f32 - left, y as f32 - top, w as f32, h as f32)).collect();
 
         let surface = self.compositor.create_surface(&self.qh);
-        let layer = self.layers.create_layer_surface(&self.qh, surface, Layer::Overlay, Some("lwk-pick"), None);
+        let layer = self.layers.create_layer_surface(&self.qh, surface, Layer::Overlay, Some("lwk-pick"), output.as_ref());
         layer.set_anchor(Anchor::all());
         layer.set_exclusive_zone(-1);
         layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
         layer.commit();
         self.pick = Some(Pick {
             sheet: Sheet::new(layer),
+            corner: (left, top),
             dark: darker(&seen.picture),
             bright: seen.picture,
             way: if ask == Ask::Color { Way::Color } else { Way::Part },
@@ -364,7 +370,10 @@ impl Shell {
         match pick.what {
             What::Picture => self.keep_shot(picture),
             What::Text => self.read_text(picture),
-            What::Film => self.record(part, shot::small(&picture)),
+            What::Film => {
+                let part = Rect::new(part.x + pick.corner.0, part.y + pick.corner.1, part.w, part.h);
+                self.record(part, shot::small(&picture))
+            }
         }
     }
 

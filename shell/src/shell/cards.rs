@@ -18,7 +18,7 @@ impl Shell {
             self.cards = None;
         } else if self.cards.as_ref().is_none_or(|c| c.2 != right) {
             let surface = self.compositor.create_surface(&self.qh);
-            let layer = self.layers.create_layer_surface(&self.qh, surface, Layer::Bottom, Some("lwk-cards"), None);
+            let layer = self.layers.create_layer_surface(&self.qh, surface, Layer::Bottom, Some("lwk-cards"), self.main.as_ref());
             layer.set_anchor(Anchor::TOP | if right { Anchor::RIGHT } else { Anchor::LEFT });
             layer.set_size(WIDTH, HEIGHT);
             layer.set_margin(6, 8, 0, 8);

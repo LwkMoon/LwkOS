@@ -3,8 +3,11 @@
 tries=0
 [ -n "${LWK_DRIVE:-}" ] && drive=--test-drive || drive=
 while [ "$tries" -lt 20 ]; do
+    since=$(date +%s)
     lwkshell $drive
     tries=$((tries + 1))
+    # It also stops when its screen is unplugged. That may happen every day.
+    [ $(($(date +%s) - since)) -gt 30 ] && tries=0
     echo "lwkshell ended with $?, start number $((tries + 1))"
     sleep 1
 done

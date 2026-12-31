@@ -113,6 +113,8 @@ pub enum Pop {
     Text(String),
     /// A recording and a small picture of it. None if it went wrong.
     Film(Option<(PathBuf, Option<Pixmap>)>),
+    /// How the screens are arranged now.
+    Screens(&'static str),
     /// A build on GitHub is through.
     Build(Build),
     Notice(Notice),
@@ -146,7 +148,15 @@ impl Pop {
     pub fn own(&self) -> bool {
         matches!(
             self,
-            Pop::Sound(..) | Pop::Light(_) | Pop::Mic(_) | Pop::Timer(_) | Pop::Shot(..) | Pop::Color(..) | Pop::Text(_) | Pop::Film(_)
+            Pop::Sound(..)
+                | Pop::Light(_)
+                | Pop::Mic(_)
+                | Pop::Timer(_)
+                | Pop::Shot(..)
+                | Pop::Color(..)
+                | Pop::Text(_)
+                | Pop::Film(_)
+                | Pop::Screens(_)
         )
     }
 
@@ -943,6 +953,10 @@ impl Notch {
                 };
                 words(what, &format!("{percent}%"), ink);
                 battery(c, x - 11.0, y, *percent, *charging, ink);
+            }
+            Pop::Screens(way) => {
+                words("Screens", way, white);
+                signs::screens(c, x, y, rgb(GOLD, 1.0));
             }
             Pop::Wifi(name) => {
                 words(name.as_deref().unwrap_or("Wi-Fi"), if name.is_some() { "Connected" } else { "Disconnected" }, white);

@@ -3,6 +3,7 @@
 use crate::air::{Air, Lock, MOST, Net, Thing};
 use crate::find::Act;
 use crate::paint::{Canvas, Rect, Type};
+use crate::screens::Way;
 use crate::settings::{PAGES, SWITCHES, Settings};
 use crate::signs;
 use crate::status::{Network, Status};
@@ -64,6 +65,8 @@ pub enum Row {
     /// Its level.
     Glass(&'static str),
     Night(&'static str),
+    /// How several screens are arranged.
+    Screens(Way),
     /// The name of the picture.
     Wallpaper(String),
     /// Its name in the settings, what it is called, and whether it is on.
@@ -161,7 +164,7 @@ pub fn moon() -> Vec<Row> {
 /// As many apps as have their own slider.
 const VOICES: usize = 4;
 
-pub fn center(s: &Status, air: &Air, set: &Settings, streams: &Streams, camera: Option<&str>) -> Vec<Row> {
+pub fn center(s: &Status, air: &Air, set: &Settings, streams: &Streams, camera: Option<&str>, way: Option<Way>) -> Vec<Row> {
     let mut rows = Vec::new();
     if let Some((level, muted)) = s.sound {
         rows.push(Row::Slide(Slide::Sound, level, muted));
@@ -199,6 +202,7 @@ pub fn center(s: &Status, air: &Air, set: &Settings, streams: &Streams, camera: 
     if let Some(name) = camera {
         rows.push(Row::Text("Camera", name.into()));
     }
+    rows.extend(way.map(Row::Screens));
     rows.push(Row::Night(set.night.name()));
     rows.push(Row::Switch("quiet", "Do not disturb", set.quiet));
     rows.extend([Row::Line, Row::Do(Order::Act(Act::Switches), "All switches".into())]);
@@ -374,6 +378,10 @@ pub fn draw(c: &mut Canvas, font: &Type, rows: &[Row], slab: Rect, cursor: Optio
                 c.text(font, "Night light", l, y, 14.0, rgb(CREAM, 1.0));
                 pill(c, when);
             }
+            Row::Screens(way) => {
+                c.text(font, "Screens", l, y, 14.0, rgb(CREAM, 1.0));
+                pill(c, way.name());
+            }
             Row::Wallpaper(name) => {
                 c.text(font, "Wallpaper", l, y, 14.0, rgb(CREAM, 1.0));
                 pill(c, name);
@@ -532,8 +540,9 @@ mod tests {
         let set = Settings::default();
         let loud = |id| Stream { ids: vec![id], name: "A browser with a long name that never ends".into(), level: 0.4, muted: id == 1 };
         let streams = Streams { plays: (0..9).map(loud).collect(), hears: vec!["Meeting".into(), "Recorder".into()] };
-        let busy = center(&full, &air, &set, &streams, Some("Meeting"));
-        let mut all = vec![moon(), center(&Status::default(), &none, &set, &Streams::default(), None), busy, app("a", "A", 2, true, true)];
+        let busy = center(&full, &air, &set, &streams, Some("Meeting"), Some(Way::Beside));
+        let mut all =
+            vec![moon(), center(&Status::default(), &none, &set, &Streams::default(), None, None), busy, app("a", "A", 2, true, true)];
         all.extend([ask(Act::Off), long, nets(&none, None), things(&air, None), things(&none, None), key(&net, "secret", Some("No"))]);
         all.extend(pages);
         all.extend([wanted(Wanted::City, "", None), wanted(Wanted::Github, "LwkMoon", Some("No"))]);
@@ -549,7 +558,7 @@ mod tests {
 
     #[test]
     fn leaving_always_asks_first() {
-        let center = center(&Status::default(), &Air::default(), &Settings::default(), &Streams::default(), None);
+        let center = center(&Status::default(), &Air::default(), &Settings::default(), &Streams::default(), None, None);
         for rows in [moon(), center, app("a", "A", 1, true, false)] {
             assert!(!rows.iter().any(|r| matches!(r, Row::Do(Order::Leave(_), _))));
         }

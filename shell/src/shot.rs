@@ -24,6 +24,8 @@ pub struct Seen {
     pub picture: Pixmap,
     /// The desktop that was on it.
     pub desk: String,
+    /// What KWin calls this screen.
+    pub output: String,
 }
 
 /// KWin only does this for programs whose desktop file asks for it.
@@ -47,7 +49,9 @@ pub fn screen() -> Result<Seen, Box<dyn Error>> {
     let mut data = vec![0; stride * height];
     ours.read_exact(&mut data)?;
     let picture = turned(&data, number("format")?, width, height, stride).ok_or("an unknown kind of picture")?;
-    Ok(Seen { picture, desk: desk(&bus).unwrap_or_default() })
+    let name = bus.call_method(Some(KWIN), "/KWin", Some("org.kde.KWin"), "activeOutputName", &());
+    let output = name.ok().and_then(|m| m.body().deserialize().ok()).unwrap_or_default();
+    Ok(Seen { picture, desk: desk(&bus).unwrap_or_default(), output })
 }
 
 fn desk(bus: &Connection) -> Option<String> {

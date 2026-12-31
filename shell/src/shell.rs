@@ -6,6 +6,7 @@ mod files;
 mod film;
 mod notch;
 mod pick;
+mod walls;
 
 use crate::air::{self, Air, Lock, Net, Radio};
 use crate::apps::run as spawn;
@@ -24,6 +25,7 @@ use crate::notices::{Said, Voice};
 use crate::pace::Pace;
 use crate::paint::{Canvas, Rect, Type};
 use crate::projects;
+use crate::screens::{self, Way};
 use crate::settings::{MORE_PAGE, Settings, path};
 use crate::shot::Seen;
 use crate::signs;
@@ -131,6 +133,8 @@ enum News {
     /// Who sees through the camera.
     Camera(Option<String>),
     Today(Told),
+    /// The screens, and whether somebody just arranged them.
+    Screens(Vec<screens::Screen>, bool),
     /// The newest downloads.
     Stack(Vec<Held>),
     /// The city that was typed, if there is one.
@@ -325,6 +329,9 @@ pub fn run(drive: bool) -> Fallible<()> {
         emoji: None,
         downloads: Stack::default(),
         cards: None,
+        main: None,
+        walls: Vec::new(),
+        way: None,
         cursor: None,
         over: Spring::new(0.0, 22.0, 0.9),
         slide: 0.0,
@@ -583,6 +590,11 @@ struct Shell {
     /// Only while its window is open.
     emoji: Option<Picker>,
     downloads: Stack,
+    /// The screen with the dock, and the wallpaper on all others.
+    main: Option<wl_output::WlOutput>,
+    walls: Vec<walls::Wall>,
+    /// How they are arranged, if there is more than one.
+    way: Option<Way>,
     /// The cards on the desktop, and whether they are on the right.
     cards: Option<(Sheet, Widgets, bool)>,
     /// Where the cursor is on the dock.
@@ -654,6 +666,8 @@ impl Shell {
                 "record" => self.shoot(pick::Ask::Film, Duration::ZERO),
                 "text" => self.shoot(pick::Ask::Text, Duration::ZERO),
                 "emoji" => self.toggle(Kind::Emoji),
+                "screens" => self.arrange(None),
+                w if w.starts_with("screens ") => self.arrange(Way::parse(&w[8..])),
                 "windows" => {
                     if let Err(e) = windows::write(&self.windows) {
                         eprintln!("cannot tell the windows: {e}");
@@ -720,6 +734,7 @@ impl Shell {
                 self.dirty_popup();
             }
             News::Today(told) => self.hear_today(told),
+            News::Screens(all, changed) => self.hear_screens(&all, changed),
             News::Stack(files) => {
                 self.downloads.files = Some(files);
                 self.dirty_popup();
@@ -911,7 +926,8 @@ impl Shell {
         let popup = self.popup.as_mut().map(|p| &mut p.sheet);
         let pick = self.pick.as_mut().map(|p| &mut p.sheet);
         let cards = self.cards.as_mut().map(|c| &mut c.0);
-        [Some(&mut self.back), Some(&mut self.bar), cards, top, self.island.as_mut(), popup, pick].into_iter().flatten()
+        let walls = self.walls.iter_mut().map(|w| &mut w.sheet);
+        [Some(&mut self.back), Some(&mut self.bar), cards, top, self.island.as_mut(), popup, pick].into_iter().flatten().chain(walls)
     }
 
     fn redraw_all(&mut self) {
@@ -968,7 +984,7 @@ impl Shell {
             self.top = None;
         } else if self.top.is_none() {
             let surface = self.compositor.create_surface(&self.qh);
-            let layer = self.layers.create_layer_surface(&self.qh, surface, Layer::Top, Some("dock"), None);
+            let layer = self.layers.create_layer_surface(&self.qh, surface, Layer::Top, Some("dock"), self.main.as_ref());
             layer.set_anchor(Anchor::TOP | Anchor::LEFT | Anchor::RIGHT);
             layer.set_size(0, top::HEIGHT as u32);
             // The notch has to be made after it.
@@ -987,7 +1003,7 @@ impl Shell {
             Kind::Launcher | Kind::Emoji | Kind::Stack => Vec::new(),
             Kind::Switches(page) => menu::switches(&self.settings, *page),
             Kind::Moon => menu::moon(),
-            Kind::Center => menu::center(&self.status, &self.air, &self.settings, &self.streams, self.camera.as_deref()),
+            Kind::Center => menu::center(&self.status, &self.air, &self.settings, &self.streams, self.camera.as_deref(), self.way),
             Kind::Nets => menu::nets(&self.air, self.say.as_deref()),
             Kind::Things => menu::things(&self.air, self.say.as_deref()),
             Kind::Key(net) => menu::key(net, &self.typed, self.say.as_deref()),
@@ -1052,7 +1068,7 @@ impl Shell {
             _ => (Anchor::BOTTOM, 0.0),
         };
         let surface = self.compositor.create_surface(&self.qh);
-        let layer = self.layers.create_layer_surface(&self.qh, surface, Layer::Top, Some("lwk-panel"), None);
+        let layer = self.layers.create_layer_surface(&self.qh, surface, Layer::Top, Some("lwk-panel"), self.main.as_ref());
         layer.set_anchor(anchor);
         layer.set_size(w, h);
         layer.set_margin(if anchor.contains(Anchor::TOP) { -8 } else { 0 }, 0, 0, left as i32);
@@ -1335,6 +1351,7 @@ impl Shell {
         let busy = self.say.as_deref().is_some_and(|s| s.starts_with("Connecting") || s.starts_with("Leaving"));
         match row {
             Row::Glass(_) => self.settings.glass = self.settings.glass.next(),
+            Row::Screens(way) => return self.arrange(Some(way.next())),
             Row::Night(_) => self.settings.night = self.settings.night.next(),
             Row::Wallpaper(_) => return self.next_wallpaper(),
             Row::Switch(name, ..) => {
@@ -1540,7 +1557,12 @@ impl Shell {
 
     /// Draws whatever changed.
     fn show(&mut self) {
-        let result = self.show_back().and_then(|_| self.show_cards()).and_then(|_| self.show_dock()).and_then(|_| self.show_top());
+        let result = self
+            .show_back()
+            .and_then(|_| self.show_walls())
+            .and_then(|_| self.show_cards())
+            .and_then(|_| self.show_dock())
+            .and_then(|_| self.show_top());
         let result = result.and_then(|_| self.show_notch()).and_then(|_| self.show_popup()).and_then(|_| self.show_pick());
         if let Err(e) = result {
             eprintln!("lwkshell could not draw: {e}");
@@ -1561,21 +1583,7 @@ impl Shell {
             return Ok(());
         }
         self.wall = wall;
-        let picture = match self.settings.wallpaper.as_str() {
-            "eclipse" => None,
-            "" => icons::wallpapers().into_iter().next(),
-            path => Some(path.into()),
-        };
-        let (buffer, out) = self.pool.create_buffer(w as i32, h as i32, w as i32 * 4, wl_shm::Format::Argb8888)?;
-        if !picture.is_some_and(|p| icons::cover(&p, out, w, h)) {
-            wallpaper::eclipse(out, w as usize, h as usize, self.settings.stars);
-        }
-        let surface = sheet.layer.wl_surface();
-        surface.set_buffer_scale(sheet.scale as i32);
-        surface.damage_buffer(0, 0, w as i32, h as i32);
-        buffer.attach_to(surface)?;
-        sheet.layer.commit();
-        Ok(())
+        walls::paint_wall(&mut self.pool, &self.back, &self.settings)
     }
 
     fn show_dock(&mut self) -> Fallible<()> {
@@ -1850,7 +1858,11 @@ impl CompositorHandler for Shell {
         self.show();
     }
 
-    fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
+    fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &wl_surface::WlSurface, output: &wl_output::WlOutput) {
+        if self.bar.is(surface) {
+            self.settle(output);
+        }
+    }
     fn surface_leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
 }
 
@@ -1860,6 +1872,8 @@ impl LayerShellHandler for Shell {
             self.close();
         } else if self.pick.as_ref().is_some_and(|p| p.sheet.is(layer.wl_surface())) {
             self.pick = None;
+        } else if self.walls.iter().any(|w| w.sheet.is(layer.wl_surface())) {
+            self.walls.retain(|w| !w.sheet.is(layer.wl_surface()));
         } else {
             // The screen is gone. The session starts the shell again.
             self.signal.stop();
@@ -2158,9 +2172,16 @@ impl OutputHandler for Shell {
     fn output_state(&mut self) -> &mut OutputState {
         &mut self.outputs
     }
-    fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+    fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {
+        self.fit_walls();
+        self.look_at_screens();
+    }
     fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
-    fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+    fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, gone: wl_output::WlOutput) {
+        // It is still in the list while this is told.
+        self.walls.retain(|w| !w.on(&gone));
+        self.look_at_screens();
+    }
 }
 
 impl ShmHandler for Shell {

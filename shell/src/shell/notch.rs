@@ -37,7 +37,7 @@ impl Shell {
         }
         if self.island.is_none() {
             let surface = self.compositor.create_surface(&self.qh);
-            let layer = self.layers.create_layer_surface(&self.qh, surface, Layer::Top, Some("dock"), None);
+            let layer = self.layers.create_layer_surface(&self.qh, surface, Layer::Top, Some("dock"), self.main.as_ref());
             layer.set_anchor(Anchor::TOP);
             layer.set_size(WIDTH, HEIGHT);
             layer.set_exclusive_zone(-1);

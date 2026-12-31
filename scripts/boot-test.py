@@ -1,23 +1,26 @@
 #!/usr/bin/env python3
 """Starts the ISO in a virtual machine, uses the desktop and takes pictures.
 
-boot-test.py <iso> bios|uefi|direct <folder>
+boot-test.py <iso> bios|uefi|direct|screens <folder>
 
 "direct" skips the start menu, writes the log to serial.log and runs the test
 drive. It fails if the bar never shows up or the screen ignores clicks.
+"screens" is a computer with a TV beside it.
 """
 import base64, json, math, os, re, shutil, socket, struct, subprocess, sys, time, wave
 from PIL import Image, ImageChops
 
 iso, mode, out = sys.argv[1:4]
 os.makedirs(out, exist_ok=True)
+# These boot without the start menu and can be asked from inside.
+INNER = mode in ("direct", "screens")
 out = os.path.abspath(out)
 WIDTH, HEIGHT = 1366, 768
 qmp_path = f"/tmp/lwk-{mode}.sock"
 serial = f"{out}/serial.log"
 
 cmd = ["qemu-system-x86_64", "-machine", "q35", "-m", "3072", "-smp", "3", "-display", "none",
-       "-device", f"virtio-vga,xres={WIDTH},yres={HEIGHT}", "-device", "qemu-xhci", "-device", "usb-tablet",
+       "-device", f"virtio-vga,id=screen,xres={WIDTH},yres={HEIGHT}", "-device", "qemu-xhci", "-device", "usb-tablet",
        "-serial", f"file:{serial}", "-qmp", f"unix:{qmp_path},server,nowait", "-nic", "user"]
 kvm = os.access("/dev/kvm", os.W_OK)
 cmd += ["-enable-kvm", "-cpu", "host"] if kvm else ["-cpu", "max"]
@@ -25,7 +28,7 @@ if mode == "uefi":
     shutil.copy("/usr/share/OVMF/OVMF_VARS_4M.fd", "/tmp/vars.fd")
     cmd += ["-drive", "if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd",
             "-drive", "if=pflash,format=raw,file=/tmp/vars.fd"]
-if mode == "direct":
+if INNER:
     listing = subprocess.check_output(["xorriso", "-indev", iso, "-find", "/live", "-type", "f"], text=True, stderr=subprocess.DEVNULL)
     names = [n.strip("'") for n in listing.split()]
     pick = lambda start: min(n for n in names if n.startswith(start))
@@ -35,10 +38,12 @@ if mode == "direct":
             # The way into the running system, so tests need nothing in the ISO.
             "systemd.wants=lwktest.service boot=live components username=lwk hostname=lwkos console=ttyS0 systemd.journald.forward_to_console=1 lwk.drive"]
 cmd += ["-cdrom", iso]
+if mode == "screens":
+    cmd += ["-device", "virtio-gpu-pci,id=tv,xres=1280,yres=720"]
 # A sound card, or there would only be a speaker that is not there.
 cmd += ["-audiodev", "none,id=sound", "-device", "ich9-intel-hda", "-device", "hda-duplex,audiodev=sound"]
 share = "/tmp/lwk-share"
-if mode == "direct":
+if INNER:
     shutil.rmtree(share, ignore_errors=True)
     os.makedirs(share)
     shutil.copy(os.path.join(os.path.dirname(os.path.abspath(iso)), "test/player"), share)
@@ -116,9 +121,9 @@ def until_true(what, seconds=10):
         time.sleep(0.3)
     return False
 
-def shot(name):
+def shot(name, screen="screen"):
     path = f"/tmp/{mode}-shot.png"
-    qmp("screendump", filename=path, format="png")
+    qmp("screendump", filename=path, format="png", device=screen)
     image = Image.open(path).convert("RGB")
     # Small enough to fetch over a slow line. The checks use the exact picture.
     image.save(f"{out}/{name}.jpg", quality=88)
@@ -196,11 +201,42 @@ while time.time() - begun < limit and vm.poll() is None:
         up = time.time() - begun
         break
     # The start menu waits for a key.
-    if mode != "direct" and 6 < time.time() - begun < 20:
+    if not INNER and 6 < time.time() - begun < 20:
         qmp("send-key", keys=[{"type": "qcode", "data": "ret"}])
 check(up is not None, f"the bar shows up ({up:.0f} s)" if up else "the bar shows up")
 
-if up:
+def screens():
+    """A TV: side by side, the same picture, and alone."""
+    time.sleep(6)
+    # Something is on it, not only black.
+    alive = lambda image: sum(1 for p in image.convert("L").resize((160, 90)).getdata() if p > 24)
+    dock = lambda image: gold(image, (image.width // 2 - 200, image.height - 75, image.width // 2 + 200, image.height))
+    print("      " + inside("ls /sys/class/drm; " + as_user("kscreen-doctor -o") + " | sed 's/\\x1b\\[[0-9;]*m//g' | grep -E 'Output|Geometry|enabled'").replace("\n", " | ")[:900])
+    first, tv = shot("1-first"), shot("1-tv", "tv")
+    check(alive(tv) > 150, f"the wallpaper is on the TV as well: {alive(tv)}")
+    check((dock(first) > 150) != (dock(tv) > 150), f"only one of them has the dock: {dock(first)} {dock(tv)}")
+    inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot") + " > /dev/null 2>&1 &")
+    time.sleep(3)
+    print("      " + inside(as_user("lwk windows"))[:300])
+    for way, both in (("same", True), ("own", False), ("other", False), ("beside", True)):
+        print("      " + inside(as_user(f"lwk screens {way}")))
+        time.sleep(9)
+        first, tv = shot(f"2-{way}-first"), shot(f"2-{way}-tv", "tv")
+        a, b = dock(first) > 150, dock(tv) > 150
+        print(f"      {way}: dock {dock(first)} {dock(tv)}, something on it {alive(first)} {alive(tv)}, {first.size} {tv.size}")
+        if way == "same":
+            check(a and b, "the same picture is on both")
+        elif way == "beside":
+            check(a != b and alive(first) > 150 and alive(tv) > 150, "side by side again, with one dock")
+        else:
+            check(a != b, f"only one of them is used: {way}")
+    check(inside("pgrep -c -x foot || true") == "1", "the window has survived all of it")
+    for line in inside("journalctl -b --no-pager | grep -iE 'lwkshell|screens' | tail -12").splitlines():
+        print("      " + line[-170:])
+
+if up and mode == "screens":
+    screens()
+elif up:
     if mode == "direct":
         moving = []
         for i in range(3):
