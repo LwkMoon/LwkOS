@@ -197,7 +197,7 @@ fn tidied(old: &str, new: &[String]) -> Option<String> {
     let new: Vec<String> = new.iter().map(clean).filter(|f| !f.is_empty()).collect();
     // Losing more than half would be forgetting, not tidying.
     let fine = before >= TIDY_FROM && new.len() * 2 >= before && new.len() <= before;
-    fine.then(|| new.iter().map(|f| format!("- {}\n", f.trim_start_matches("- "))).collect())
+    fine.then(|| new.iter().flat_map(|f| ["- ", f.trim_start_matches("- "), "\n"]).collect())
 }
 
 /// Swaps in the tidied memory, and keeps the old one next to it.
@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn tidying_never_forgets_too_much() {
-        let old: String = (0..30).map(|i| format!("- fact {i}\n")).collect();
+        let old: String = (0..30).flat_map(|i| ["- fact ".to_string(), i.to_string(), "\n".into()]).collect();
         let some = |n: usize| (0..n).map(|i| format!("- fact {i}")).collect::<Vec<_>>();
         assert!(tidied(&old, &some(24)).unwrap().starts_with("- fact 0\n- fact 1\n"));
         assert!([9, 31].iter().all(|n| tidied(&old, &some(*n)).is_none()));
