@@ -76,8 +76,11 @@ if [ -n "$glass" ]; then
     cmake -S glass -B glass/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
     cmake --build glass/build -- -k 0
     DESTDIR="$PWD/out/pack/lwkglass" cmake --install glass/build
+    # All windows at a glance.
+    mkdir -p out/pack/lwkglass/usr/share/kwin/effects
+    cp -r views out/pack/lwkglass/usr/share/kwin/effects/lwkviews
     # A KWin plugin only fits the KWin it was built for.
     kwin=$(dpkg-query -W -f '${Version}' kwin-dev)
-    pack lwkglass kde "kwin-wayland (= $kwin)" "Glass for KWin that bends what is behind it" glass/COPYING
+    pack lwkglass kde "kwin-wayland (= $kwin), qml6-module-qtquick" "Glass for KWin that bends what is behind it" glass/COPYING
 fi
 find out/pack -type f -exec ls -l {} +

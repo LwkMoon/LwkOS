@@ -105,6 +105,13 @@ impl Radio {
     }
 
     fn objects(&self, service: &str, path: &str) -> Option<Objects> {
+        // Asking one that is not running would wait for it to start. Without
+        // a Bluetooth card that never happens.
+        let bus = "org.freedesktop.DBus";
+        let there = self.conn.call_method(Some(bus), "/org/freedesktop/DBus", Some(bus), "NameHasOwner", &(service,));
+        if !there.ok()?.body().deserialize::<bool>().ok()? {
+            return None;
+        }
         let ask = self.conn.call_method(Some(service), path, Some("org.freedesktop.DBus.ObjectManager"), "GetManagedObjects", &());
         ask.ok()?.body().deserialize().ok()
     }

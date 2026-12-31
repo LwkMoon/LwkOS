@@ -24,3 +24,9 @@ kconfig_add_kcfg_files(SOURCES src/glassconfig.kcfgc)
 kcoreaddons_add_plugin(lwkglass SOURCES ${SOURCES} INSTALL_NAMESPACE "kwin/effects/plugins")
 target_include_directories(lwkglass PRIVATE src)
 target_link_libraries(lwkglass PRIVATE KWin::kwin KF6::ConfigCore KF6::ConfigGui KF6::CoreAddons KDecoration3::KDecoration PkgConfig::epoxy)
+
+# The frame of the windows. It is loaded by its file name.
+add_library(lwkframe MODULE frame/frame.cpp frame/frame.h)
+set_target_properties(lwkframe PROPERTIES PREFIX "" OUTPUT_NAME org.lwkmoon.frame)
+target_link_libraries(lwkframe PRIVATE Qt6::Core Qt6::Gui KF6::CoreAddons KDecoration3::KDecoration)
+install(TARGETS lwkframe DESTINATION ${KDE_INSTALL_PLUGINDIR}/org.kde.kdecoration3)

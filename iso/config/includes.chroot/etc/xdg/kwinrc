@@ -2,10 +2,21 @@
 blurEnabled=false
 contrastEnabled=false
 lwkglassEnabled=true
+lwkviewsEnabled=true
 # These need parts of Plasma that are not here.
 overviewEnabled=false
 tileseditorEnabled=false
 windowviewEnabled=false
+
+[Desktops]
+Number=2
+Rows=1
+
+[org.kde.kdecoration2]
+library=org.lwkmoon.frame
+theme=
+ButtonsOnLeft=XIA
+ButtonsOnRight=
 
 [Windows]
 Placement=Centered

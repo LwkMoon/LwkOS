@@ -92,8 +92,8 @@ fn volume(text: &str) -> Option<(f32, bool)> {
 }
 
 pub fn set_sound(level: f32) {
-    quiet("wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", "0"]);
     quiet("wpctl", &["set-volume", "@DEFAULT_AUDIO_SINK@", &format!("{:.2}", level.clamp(0.0, 1.0))]);
+    quiet("wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", "0"]);
 }
 
 pub fn mute() {

@@ -32,11 +32,15 @@ fonts-jetbrains-mono
 xkb-data
 hicolor-icon-theme
 
+# Keys like on a Mac
+keyd
+
 # Sound
 pipewire
 pipewire-pulse
 pipewire-alsa
 wireplumber
+rtkit
 libspa-0.2-bluetooth
 
 # Networks

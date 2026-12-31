@@ -43,6 +43,8 @@ if mode == "direct":
     os.chmod(f"{share}/player", 0o755)
     shutil.copy(shutil.which("busybox") or "/bin/busybox", f"{share}/busybox")
     Image.radial_gradient("L").resize((300, 300)).convert("RGB").save(f"{share}/cover.png")
+    swipe = os.path.join(os.path.dirname(os.path.abspath(__file__)), "swipe.c")
+    subprocess.run(["gcc", "-O1", "-static", "-o", f"{share}/swipe", swipe], check=True)
     with open(f"{share}/serve.sh", "w") as f:
         f.write("""cd /run/share
 while :; do
@@ -291,7 +293,7 @@ if up:
         shot("23-next-track")
         keys("audioplay")
         check(until_true(lambda: "playing true" in file_says("player.txt")), "the play key plays")
-        for x, name in ((563, "24-notices-empty"), (639, "25-calendar"), (645, "26-focus")):
+        for x, name in ((555, "24-notices-empty"), (617, "25-calendar"), (488, "25-home"), (619, "26-focus")):
             click(x, 19)
             time.sleep(1.2)
             shot(name)
@@ -314,13 +316,73 @@ if up:
         move(200, 400)
         time.sleep(1.5)
 
-        volume = lambda: inside(as_user("wpctl get-volume @DEFAULT_AUDIO_SINK@"))
+        volume = lambda: (re.findall(r"Volume: ([\d.]+)", inside(as_user("wpctl get-volume @DEFAULT_AUDIO_SINK@"))) or ["none"])[0]
         before = volume()
         keys("volumedown")
         time.sleep(0.9)
         check(differs(small, shot("29-volume"), TOP) > 2000, "the volume key shows up in the notch")
+        until_true(lambda: volume() != before, 5)
         after = volume()
-        check(after != before, f"and changes the sound: {before} to {after}")
+        check(after not in (before, "none"), f"and changes the sound: {before} to {after}")
+
+        # Keys like on a Mac. The Windows key is Command.
+        keys("esc")
+        def chord(*names):
+            qmp("send-key", keys=[{"type": "qcode", "data": n} for n in names])
+            time.sleep(1.2)
+        windows = lambda: inside("pgrep -c -x foot || true")
+        chord("meta_l", "spc")
+        check(gold(shot("40-command-space"), (440, 170, 930, 680)) > 300, "Command and space open the launcher")
+        keys("esc")
+        time.sleep(0.6)
+        inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot") + " > /dev/null 2>&1 &")
+        until_true(lambda: windows() == "1")
+        time.sleep(1.5)
+        # Command and C copy in a terminal, Control and C stop the program.
+        keys(*"cat", "ret")
+        chord("meta_l", "c")
+        check(inside("pgrep -c -x cat || true") == "1", "Command and C leave the program in a terminal alone")
+        chord("ctrl", "c")
+        check(inside("pgrep -c -x cat || true") == "0", "Control and C still stop it")
+        shot("41-terminal")
+        chord("meta_l", "h")
+        shot("42-hidden")
+        check(windows() == "1", "Command and H only hide the app")
+        click(683, 730)
+        time.sleep(1)
+        chord("meta_l", "q")
+        check(until_true(lambda: windows() == "0"), "Command and Q quit it")
+
+        # All windows at a glance, by keys and by fingers on a touchpad that is not there.
+        desktop = lambda: inside(as_user("busctl --user get-property org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager current"))
+        for _ in range(2):
+            inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot") + " > /dev/null 2>&1 &")
+            time.sleep(1.5)
+        check("true" in inside(as_user("busctl --user call org.kde.KWin /Effects org.kde.kwin.Effects isEffectLoaded s lwkviews")), "KWin has loaded LwkViews")
+        plain = shot("50-two-windows")
+        # The frame of the window in front: round buttons on the left, in gold.
+        shot("50-frame")
+        log = inside("journalctl -b --no-pager | grep -iE 'decoration|frame|lwkviews|qml' | tail -15")
+        if log:
+            print("      " + log.replace("\n", "\n      "))
+        chord("ctrl", "up")
+        check(differs(plain, shot("51-all-windows"), (0, 30, 1366, 150)) > 9000, "Control and up show all windows")
+        chord("ctrl", "up")
+        check(differs(plain, shot("52-back"), (0, 30, 1366, 150)) < 300, "and put them back")
+        inside("modprobe uinput; /run/share/swipe 3 up")
+        time.sleep(0.8)
+        check(differs(plain, shot("53-three-fingers-up"), (0, 30, 1366, 150)) > 9000, "three fingers up show all windows")
+        inside("/run/share/swipe 3 down")
+        time.sleep(0.8)
+        check(differs(plain, shot("54-three-fingers-down"), (0, 30, 1366, 150)) < 300, "three fingers down put them back")
+        here = desktop()
+        said = inside("/run/share/swipe 3 left")
+        time.sleep(0.8)
+        shot("55-next-desktop")
+        check(desktop() != here, f"three fingers sideways change the desktop {said}")
+        inside("/run/share/swipe 3 right; pkill -x foot")
+        check(desktop() == here, "and back")
+        time.sleep(1)
 
         # An app puts its icon into the menu bar, left of the arrow.
         bare = shot("29-no-icon")
@@ -350,7 +412,8 @@ touch /tmp/leases; /run/share/busybox udhcpd /tmp/udhcpd.conf; sleep 3; nmcli de
         print("      " + said.replace("\n", "\n      "))
         state = lambda: inside("nmcli -g GENERAL.STATE dev show wlan0")
         inside(as_user("lwk wifi"))
-        time.sleep(8)
+        until_true(lambda: "LwkMoon" in inside("nmcli -g SSID dev wifi list ifname wlan0"), 30)
+        time.sleep(4)
         shot("30-networks")
         click(1200, 109)
         time.sleep(1.5)

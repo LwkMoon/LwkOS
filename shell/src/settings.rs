@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::{env, fs, io};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,6 +52,10 @@ pub struct Settings {
     pub seconds: bool,
     /// Icons of apps in the menu bar.
     pub tray: bool,
+    /// The Windows key works as Command.
+    pub mac_keys: bool,
+    /// Close, minimise and maximise are on the left of a window.
+    pub buttons_left: bool,
     pub stars: bool,
     pub notch: bool,
     pub wave: bool,
@@ -80,6 +85,8 @@ impl Default for Settings {
             percent: true,
             seconds: false,
             tray: true,
+            mac_keys: true,
+            buttons_left: true,
             stars: true,
             notch: true,
             wave: true,
@@ -98,10 +105,12 @@ pub const PAGES: [&str; 4] = ["Look", "Dock", "Menu bar", "Notch"];
 pub const NOTCH_PAGE: usize = 3;
 
 /// Every switch: its name in the file, what the panel calls it, and its page.
-pub const SWITCHES: [(&str, &str, usize); 19] = [
+pub const SWITCHES: [(&str, &str, usize); 21] = [
     ("cursor_light", "Light under the cursor", 0),
     ("halo", "Gold halo", 0),
     ("stars", "Stars around the eclipse", 0),
+    ("mac_keys", "Keys like on a Mac", 0),
+    ("buttons_left", "Window buttons on the left", 0),
     ("swell", "Swelling icons", 1),
     ("labels", "Names over the icons", 1),
     ("dots", "Dots under open apps", 1),
@@ -121,8 +130,9 @@ pub const SWITCHES: [(&str, &str, usize); 19] = [
 ];
 
 /// What `lwk` can tell the running desktop.
-pub const WORDS: [&str; 14] = [
+pub const WORDS: [&str; 16] = [
     "launcher", "switches", "drive", "notch", "louder", "quieter", "mute", "mic", "brighter", "darker", "play", "next", "previous", "wifi",
+    "quit", "hide",
 ];
 
 impl Settings {
@@ -140,6 +150,8 @@ impl Settings {
             "percent" => &mut self.percent,
             "seconds" => &mut self.seconds,
             "tray" => &mut self.tray,
+            "mac_keys" => &mut self.mac_keys,
+            "buttons_left" => &mut self.buttons_left,
             "stars" => &mut self.stars,
             "notch" => &mut self.notch,
             "wave" => &mut self.wave,
@@ -166,13 +178,21 @@ impl Settings {
         fs::rename(new, path)
     }
 
-    /// Hands the glass settings to KWin.
+    /// Hands the glass and the frames of the windows to KWin.
     pub fn apply(&self) {
-        let set = |key: &str, value: &str| {
-            quiet(Command::new("kwriteconfig6").args(["--file", "kwinrc", "--group", "Effect-lwkglass", "--key", key, value]));
+        let set = |group: &str, key: &str, value: &str| {
+            quiet(Command::new("kwriteconfig6").args(["--file", "kwinrc", "--group", group, "--key", key, value]));
         };
-        set("Level", &(self.glass as i32).to_string());
-        set("CursorLight", if self.cursor_light { "true" } else { "false" });
+        // Only when it has changed: this makes KWin read everything again.
+        static LEFT: AtomicU8 = AtomicU8::new(2);
+        if LEFT.swap(self.buttons_left.into(), Ordering::Relaxed) != u8::from(self.buttons_left) {
+            let (left, right) = if self.buttons_left { ("XIA", "") } else { ("", "IAX") };
+            set("org.kde.kdecoration2", "ButtonsOnLeft", left);
+            set("org.kde.kdecoration2", "ButtonsOnRight", right);
+            quiet(Command::new("dbus-send").args(["--session", "--dest=org.kde.KWin", "/KWin", "org.kde.KWin.reconfigure"]));
+        }
+        set("Effect-lwkglass", "Level", &(self.glass as i32).to_string());
+        set("Effect-lwkglass", "CursorLight", if self.cursor_light { "true" } else { "false" });
         quiet(Command::new("dbus-send").args([
             "--session",
             "--dest=org.kde.KWin",

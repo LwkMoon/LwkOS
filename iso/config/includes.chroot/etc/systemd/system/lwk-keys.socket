@@ -1,0 +1,11 @@
+[Unit]
+Description=Picks the layout of the keys
+
+[Socket]
+ListenStream=/run/lwk-keys.sock
+SocketMode=0666
+Accept=yes
+MaxConnections=8
+
+[Install]
+WantedBy=sockets.target
