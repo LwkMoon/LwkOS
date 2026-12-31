@@ -807,6 +807,34 @@ if up:
         time.sleep(2)
         check(differs(dark, shot("88-gone"), (1000, 0, 1200, 30)) < 60, "and goes out afterwards")
 
+        # Emoji go right into the window in front.
+        inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot") + started)
+        until_true(lambda: windows() == "1")
+        time.sleep(1.5)
+        write("echo ")
+        chord("ctrl", "meta_l", "spc")
+        time.sleep(1)
+        shot("89-emoji")
+        write("lol")
+        time.sleep(0.6)
+        shot("90-lol")
+        keys("ret")
+        time.sleep(1.2)
+        write(" >/tmp/emoji\n")
+        until_true(lambda: inside("cat /tmp/emoji"), 5)
+        said = inside("cat /tmp/emoji")
+        check(len(said) in (1, 2) and ord(said[0]) > 0x1F000, f"an emoji is found by a word and lands in the window: {said}")
+        chord("ctrl", "meta_l", "spc")
+        time.sleep(0.6)
+        for _ in range(9):
+            keys("tab")
+        time.sleep(1)
+        shot("91-flags")
+        keys("esc")
+        time.sleep(0.6)
+        inside("pkill -x foot")
+        until_true(lambda: windows() == "0")
+
         # Two Wi-Fi cards that only exist in the machine: one makes a network, the other joins it.
         said = inside("""modprobe mac80211_hwsim radios=2; sleep 4
 nmcli con add type wifi ifname wlan1 con-name ap autoconnect no ssid LwkMoon mode ap wifi-sec.key-mgmt wpa-psk wifi-sec.psk lwkmoon123 ipv4.method manual ipv4.addresses 10.9.0.1/24 ipv6.method disabled

@@ -273,6 +273,11 @@ impl Type {
         Self(font)
     }
 
+    /// Whether it knows a letter.
+    pub fn has(&self, letter: char) -> bool {
+        self.0.as_ref().is_some_and(|f| f.glyph_id(letter).0 != 0)
+    }
+
     pub fn width(&self, text: &str, size: f32) -> f32 {
         let Some(face) = &self.0 else { return 0.0 };
         let face = face.as_scaled(PxScale::from(size));

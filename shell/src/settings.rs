@@ -205,7 +205,7 @@ pub const SWITCHES: [(&str, &str, usize); 28] = [
 ];
 
 /// What `lwk` can tell the running desktop.
-pub const WORDS: [&str; 20] = [
+pub const WORDS: [&str; 21] = [
     "launcher",
     "switches",
     "drive",
@@ -226,6 +226,7 @@ pub const WORDS: [&str; 20] = [
     "snip",
     "capture",
     "color",
+    "emoji",
 ];
 
 impl Settings {
@@ -285,7 +286,7 @@ impl Settings {
         };
         // Only when it has changed: this makes KWin read everything again.
         static LAST: AtomicU8 = AtomicU8::new(u8::MAX);
-        let now = u8::from(self.buttons_left) | u8::from(self.snap) << 1;
+        let now = u8::from(self.buttons_left) + 2 * u8::from(self.snap);
         if LAST.swap(now, Ordering::Relaxed) != now {
             let snap = if self.snap { "true" } else { "false" };
             set("Windows", "ElectricBorderTiling", snap);
@@ -315,22 +316,27 @@ impl Settings {
 
 impl Settings {
     fn apply_night(&self) {
-        let night = (self.night, clock(&self.night_from), clock(&self.night_to), self.night_warmth.clamp(1000, 6500));
-        static LAST: Mutex<Option<(Night, Option<String>, Option<String>, u32)>> = Mutex::new(None);
+        let from = clock(&self.night_from).unwrap_or_else(|| "1900".into());
+        let to = clock(&self.night_to).unwrap_or_else(|| "0600".into());
+        let wanted = [
+            ("NightTemperature", self.night_warmth.clamp(1000, 6500).to_string()),
+            ("EveningBeginFixed", from),
+            ("MorningBeginFixed", to),
+            ("Mode", if self.night == Night::Always { "Constant" } else { "Times" }.into()),
+            ("Active", (self.night != Night::Off).to_string()),
+        ];
+        static LAST: Mutex<String> = Mutex::new(String::new());
         let Ok(mut last) = LAST.lock() else { return };
-        if last.as_ref() == Some(&night) {
+        let now = format!("{wanted:?}");
+        if *last == now {
             return;
         }
         let set = |key: &str, value: &str| {
             // With `--notify` KWin hears about it by itself.
             quiet(Command::new("kwriteconfig6").args(["--notify", "--file", "kwinrc", "--group", "NightColor", "--key", key, value]));
         };
-        set("NightTemperature", &night.3.to_string());
-        set("EveningBeginFixed", night.1.as_deref().unwrap_or("1900"));
-        set("MorningBeginFixed", night.2.as_deref().unwrap_or("0600"));
-        set("Mode", if self.night == Night::Always { "Constant" } else { "Times" });
-        set("Active", if self.night == Night::Off { "false" } else { "true" });
-        *last = Some(night);
+        wanted.iter().for_each(|(key, value)| set(key, value));
+        *last = now;
     }
 }
 

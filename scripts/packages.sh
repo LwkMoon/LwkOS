@@ -28,7 +28,7 @@ if [ -n "$deps" ]; then
     apt-get update -qq
     apt-get install -y -qq --no-install-recommends ca-certificates fonts-ibm-plex >/dev/null
     [ -z "$shell" ] || apt-get install -y -qq --no-install-recommends \
-        build-essential cargo libxkbcommon-dev pkg-config rust-clippy rustc >/dev/null
+        build-essential cargo libxkbcommon-dev pkg-config rust-clippy rustc unicode-cldr-core unicode-data >/dev/null
     [ -z "$glass" ] || apt-get install -y -qq --no-install-recommends \
         build-essential cmake extra-cmake-modules kwin-dev libdrm-dev libepoxy-dev libkdecorations3-dev \
         libwayland-dev ninja-build pkg-config qt6-base-private-dev >/dev/null
@@ -69,7 +69,14 @@ if [ -n "$shell" ]; then
         install -Dm644 shell/data/lwk-$keys.desktop out/pack/lwkshell/usr/share/kglobalaccel/lwk-$keys.desktop
     done
     install -Dm755 shell/target/release/examples/player out/test/player
-    pack lwkshell x11 "libc6, libxkbcommon0, dbus-bin, libkf6config-bin, fonts-ibm-plex, wl-clipboard, curl, xdg-utils, pipewire-bin, wireplumber" "The desktop of LwkOS" LICENSE
+    # Unicode's names and search words for the emoji picker.
+    mkdir -p out/pack/lwkshell/usr/share/lwkos
+    LC_ALL=C awk -f scripts/emoji.awk /usr/share/unicode/cldr/common/annotations/en.xml /usr/share/unicode/emoji/emoji-test.txt \
+        > out/pack/lwkshell/usr/share/lwkos/emoji.txt
+    chmod 644 out/pack/lwkshell/usr/share/lwkos/emoji.txt
+    grep -c . out/pack/lwkshell/usr/share/lwkos/emoji.txt
+    grep -m3 -E 'tears of joy|Pakistan|red heart' out/pack/lwkshell/usr/share/lwkos/emoji.txt
+    pack lwkshell x11 "libc6, libxkbcommon0, dbus-bin, libkf6config-bin, fonts-ibm-plex, wl-clipboard, curl, xdg-utils, fonts-noto-color-emoji, pipewire-bin, wireplumber" "The desktop of LwkOS" LICENSE
 fi
 
 if [ -n "$glass" ]; then

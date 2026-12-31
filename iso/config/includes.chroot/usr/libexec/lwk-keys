@@ -1,5 +1,5 @@
 #!/bin/sh
-# Picks one of the three layouts. Whoever can talk to keyd itself owns the
+# Picks one of the three layouts, or pastes. Whoever can talk to keyd itself owns the
 # whole system, so the desktop may only say one of these words.
 read -r word
 # Debian gives it another name, because a different program is called keyd.
@@ -9,4 +9,6 @@ case $word in
     mac) exec "$keyd" bind 'leftmeta = overload(cmd, leftmeta)' "$option" ;;
     terminal) exec "$keyd" bind 'leftmeta = overload(terminal, leftmeta)' "$option" ;;
     windows) exec "$keyd" bind reset ;;
+    paste) exec "$keyd" do C-v ;;
+    paste-terminal) exec "$keyd" do C-S-v ;;
 esac

@@ -8,6 +8,7 @@ mod pick;
 use crate::air::{self, Air, Lock, Net, Radio};
 use crate::apps::run as spawn;
 use crate::clips::{Clip, keep as keep_clip};
+use crate::emoji::{self, Picker};
 use crate::files::{self as shelf_files, Held};
 use crate::find::{Act, Hit, Used};
 use crate::icons::{self, Shelf};
@@ -296,6 +297,7 @@ pub fn run(drive: bool) -> Fallible<()> {
         voice: voice.ok(),
         keys: "",
         launcher: Launcher::default(),
+        emoji: None,
         cursor: None,
         over: Spring::new(0.0, 22.0, 0.9),
         slide: 0.0,
@@ -326,6 +328,14 @@ pub fn run(drive: bool) -> Fallible<()> {
     })?;
     events.run(None, &mut shell, |_| {})?;
     Ok(())
+}
+
+/// Tells the keyboard a word. It knows only a few.
+fn tell_keys(word: &str) {
+    let sent = UnixStream::connect("/run/lwk-keys.sock").and_then(|mut s| writeln!(s, "{word}"));
+    if let Err(e) = sent {
+        eprintln!("cannot reach the keys: {e}");
+    }
 }
 
 /// Takes single words from `lwk`. Only this user can reach the socket.
@@ -389,6 +399,7 @@ impl Drop for Sheet {
 #[derive(Clone, PartialEq)]
 enum Kind {
     Launcher,
+    Emoji,
     /// One of their pages.
     Switches(usize),
     /// Hangs from the moon in the menu bar.
@@ -414,7 +425,7 @@ impl Kind {
     }
     /// Takes the keyboard.
     fn types(&self) -> bool {
-        matches!(self, Kind::Launcher | Kind::Key(_))
+        matches!(self, Kind::Launcher | Kind::Emoji | Kind::Key(_))
     }
 }
 
@@ -522,6 +533,8 @@ struct Shell {
     /// The layout of the keys that was picked last.
     keys: &'static str,
     launcher: Launcher,
+    /// Only while its window is open.
+    emoji: Option<Picker>,
     /// Where the cursor is on the dock.
     cursor: Option<(f32, f32)>,
     over: Spring,
@@ -586,6 +599,7 @@ impl Shell {
                 "screenshot" => self.shoot(pick::Ask::Nothing, Duration::ZERO),
                 "snip" => self.shoot(pick::Ask::Part, Duration::ZERO),
                 "capture" => self.shoot(pick::Ask::Buttons, Duration::ZERO),
+                "emoji" => self.toggle(Kind::Emoji),
                 "color" => self.shoot(pick::Ask::Color, Duration::ZERO),
                 other => {
                     if let Some(file) = other.strip_prefix("shelf ").filter(|_| self.settings.files) {
@@ -725,7 +739,7 @@ impl Shell {
     fn front_changed(&mut self) {
         self.fit_keys();
         // The launcher itself takes the keyboard, but it is no app.
-        if self.popup.as_ref().is_none_or(|p| p.kind != Kind::Launcher) {
+        if self.popup.as_ref().is_none_or(|p| !matches!(p.kind, Kind::Launcher | Kind::Emoji)) {
             let front = self.windows.iter().find(|w| w.about.shown() && w.about.active()).map(|w| w.about.clone());
             self.front = front.map_or_else(|| ("Desktop".into(), String::new()), |w| (self.name(&self.key(&w)), w.title));
         }
@@ -744,21 +758,38 @@ impl Shell {
         self.windows.iter().find(|w| w.about.shown() && w.about.active()).map(|w| self.key(&w.about))
     }
 
+    fn in_terminal(&self) -> bool {
+        self.front_key().is_some_and(|k| TERMINALS.iter().any(|t| k.to_lowercase().contains(t)))
+    }
+
     /// In a terminal, Command and C must not stop the program.
     fn fit_keys(&mut self) {
-        let terminal = || self.front_key().is_some_and(|k| TERMINALS.iter().any(|t| k.to_lowercase().contains(t)));
         let keys = match self.settings.mac_keys {
             false => "windows",
-            true if terminal() => "terminal",
+            true if self.in_terminal() => "terminal",
             true => "mac",
         };
         if keys != self.keys {
             self.keys = keys;
-            let sent = UnixStream::connect("/run/lwk-keys.sock").and_then(|mut s| writeln!(s, "{keys}"));
-            if let Err(e) = sent {
-                eprintln!("cannot pick the keys: {e}");
-            }
+            tell_keys(keys);
         }
+    }
+
+    /// Copies something and lets the keyboard paste it into the window in front.
+    fn insert(&mut self, text: String) {
+        let word = if self.emoji.as_ref().is_some_and(|e| e.terminal) { "paste-terminal" } else { "paste" };
+        self.close();
+        let somebody = self.front_key().is_some();
+        thread::spawn(move || {
+            if let Err(e) = Clip::Text(text).copy() {
+                return eprintln!("cannot copy it: {e}");
+            }
+            // The window has to get the keyboard back first.
+            thread::sleep(Duration::from_millis(250));
+            if somebody {
+                tell_keys(word);
+            }
+        });
     }
 
     fn dirty_popup(&mut self) {
@@ -867,7 +898,7 @@ impl Shell {
 
     fn rows(&self, kind: &Kind) -> Vec<Row> {
         match kind {
-            Kind::Launcher => Vec::new(),
+            Kind::Launcher | Kind::Emoji => Vec::new(),
             Kind::Switches(page) => menu::switches(&self.settings, *page),
             Kind::Moon => menu::moon(),
             Kind::Center => menu::center(&self.status, &self.air, &self.settings, &self.streams, self.camera.as_deref()),
@@ -888,6 +919,7 @@ impl Shell {
     fn measure(&self, kind: &Kind) -> (f32, f32) {
         match kind {
             Kind::Launcher => (launcher::WIDTH, launcher::HEIGHT),
+            Kind::Emoji => (emoji::WIDTH, emoji::HEIGHT),
             kind => (menu::width(matches!(kind, Kind::Switches(_)) || kind.hangs()), menu::height(&self.rows(kind))),
         }
     }
@@ -898,6 +930,9 @@ impl Shell {
 
     fn open(&mut self, kind: Kind) {
         self.close();
+        if kind == Kind::Emoji {
+            self.emoji = Some(Picker::open(self.in_terminal(), &self.font));
+        }
         let (w, h) = self.measure(&kind);
         let (w, h) = ((w + 2.0 * EDGE) as u32, (h + 2.0 * EDGE) as u32);
         let screen = self.bar.size.0 as f32;
@@ -949,6 +984,7 @@ impl Shell {
 
     fn close(&mut self) {
         self.popup = None;
+        self.emoji = None;
         self.wide.store(false, Ordering::Relaxed);
         self.typed.clear();
         self.grip = None;
@@ -975,6 +1011,7 @@ impl Shell {
                 // The menu has to be gone from the screen.
                 self.shoot(pick::Ask::Buttons, Duration::from_millis(350));
             }
+            Act::Emoji => self.open(Kind::Emoji),
             Act::Color => {
                 self.close();
                 self.shoot(pick::Ask::Color, Duration::from_millis(350));
@@ -1130,6 +1167,11 @@ impl Shell {
     fn click_popup(&mut self, x: f32, y: f32) {
         let Some(kind) = self.popup.as_ref().map(|p| p.kind.clone()) else { return };
         let (x, y) = (x - EDGE, y - EDGE);
+        if kind == Kind::Emoji {
+            let picked = self.emoji.as_mut().and_then(|e| e.click(x, y));
+            self.dirty_popup();
+            return picked.into_iter().for_each(|e| self.insert(e));
+        }
         if kind == Kind::Launcher {
             if let Some(act) = Launcher::button(x, y) {
                 return self.act(act);
@@ -1262,6 +1304,41 @@ impl Shell {
         self.dirty_popup();
     }
 
+    fn press_emoji(&mut self, event: &KeyEvent) {
+        let Some(picker) = &mut self.emoji else { return };
+        match event.keysym {
+            Keysym::Escape if picker.query.is_empty() => return self.close(),
+            Keysym::Escape => picker.write(String::new()),
+            Keysym::Return | Keysym::KP_Enter => {
+                if let Some(picked) = picker.take() {
+                    self.insert(picked);
+                }
+                return;
+            }
+            Keysym::Tab => picker.next(false),
+            Keysym::ISO_Left_Tab => picker.next(true),
+            Keysym::Left => picker.step(Step::Left),
+            Keysym::Right => picker.step(Step::Right),
+            Keysym::Up => picker.step(Step::Up),
+            Keysym::Down => picker.step(Step::Down),
+            Keysym::BackSpace => {
+                let mut query = std::mem::take(&mut picker.query);
+                query.pop();
+                picker.write(query);
+            }
+            _ if self.modifiers.ctrl || self.modifiers.alt || self.modifiers.logo => return,
+            _ => {
+                let new: String = event.utf8.iter().flat_map(|t| t.chars()).filter(|c| !c.is_control()).collect();
+                if new.is_empty() || picker.query.len() > 60 {
+                    return;
+                }
+                let query = format!("{}{new}", picker.query);
+                picker.write(query);
+            }
+        }
+        self.dirty_popup();
+    }
+
     fn press(&mut self, event: &KeyEvent) {
         if self.pick.is_some() {
             self.press_pick(event);
@@ -1269,6 +1346,10 @@ impl Shell {
         }
         if self.popup.as_ref().is_some_and(|p| matches!(p.kind, Kind::Key(_))) {
             self.press_key_for_net(event);
+            return self.show();
+        }
+        if self.popup.as_ref().is_some_and(|p| p.kind == Kind::Emoji) {
+            self.press_emoji(event);
             return self.show();
         }
         if self.popup.as_ref().is_none_or(|p| p.kind != Kind::Launcher) {
@@ -1510,6 +1591,9 @@ impl Shell {
             c.fill(slab.grow(-1.0), RADIUS - 1.0, rgb(PAGE, 0.35));
             let plan = self.launcher.plan(&self.shelf, &self.used, &self.settings.pinned);
             self.launcher.draw(&mut c, &self.font, &self.shelf, &plan, slab);
+        } else if let (Kind::Emoji, Some(picker)) = (&p.kind, &mut self.emoji) {
+            c.fill(slab.grow(-1.0), RADIUS - 1.0, rgb(PAGE, 0.35));
+            picker.draw(&mut c, &self.font, slab);
         } else {
             c.fill(slab.grow(-1.0), RADIUS - 1.0, rgb(PAGE, 0.25));
             let cursor = p.cursor.map(|(x, y)| (x - EDGE, y - EDGE));
@@ -1739,6 +1823,11 @@ impl Shell {
             let Some(at) = self.launcher.at(&plan, x - EDGE, y - EDGE).filter(|at| *at != self.launcher.chosen) else { return };
             self.launcher.chosen = at;
         }
+        if let Some(picker) = self.emoji.as_mut().filter(|_| p.kind == Kind::Emoji) {
+            if !picker.point(x - EDGE, y - EDGE) {
+                return;
+            }
+        }
         p.sheet.dirty = true;
     }
 
@@ -1751,6 +1840,10 @@ impl Shell {
         if let Some(p) = self.popup.as_mut().filter(|p| popup && p.kind == Kind::Launcher) {
             let plan = self.launcher.plan(&self.shelf, &self.used, &self.settings.pinned);
             self.launcher.turn(&plan, turned > 0.0);
+            p.sheet.dirty = true;
+        }
+        if let (Some(p), Some(picker), true) = (&mut self.popup, &mut self.emoji, popup) {
+            picker.turn(turned > 0.0);
             p.sheet.dirty = true;
         }
     }

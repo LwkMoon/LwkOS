@@ -5,6 +5,7 @@
 mod air;
 mod apps;
 mod clips;
+mod emoji;
 mod files;
 mod find;
 mod icons;

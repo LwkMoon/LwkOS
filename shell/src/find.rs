@@ -81,6 +81,7 @@ pub enum Act {
     Off,
     Shot,
     Color,
+    Emoji,
 }
 
 struct Page {
@@ -90,7 +91,7 @@ struct Page {
     act: Act,
 }
 
-const PAGES: [Page; 8] = [
+const PAGES: [Page; 9] = [
     Page { name: "Switches", also: "settings options preferences glass halo clock stars dock", act: Act::Switches },
     Page { name: "Next wallpaper", also: "background desktop picture", act: Act::Wallpaper },
     Page { name: "Test drive", also: "fps speed smooth benchmark", act: Act::TestDrive },
@@ -99,6 +100,7 @@ const PAGES: [Page; 8] = [
     Page { name: "Shut down", also: "power off poweroff", act: Act::Off },
     Page { name: "Take a screenshot", also: "snip capture picture screen print", act: Act::Shot },
     Page { name: "Pick a color", also: "colour picker hex pipette dropper", act: Act::Color },
+    Page { name: "Emoji and symbols", also: "smiley character sign special", act: Act::Emoji },
 ];
 
 impl Act {
