@@ -6,7 +6,7 @@ boot-test.py <iso> bios|uefi|direct <folder>
 "direct" skips the start menu, writes the log to serial.log and runs the test
 drive. It fails if the bar never shows up or the screen ignores clicks.
 """
-import json, os, re, shutil, socket, subprocess, sys, time
+import base64, json, os, re, shutil, socket, subprocess, sys, time
 from PIL import Image, ImageChops
 
 iso, mode, out = sys.argv[1:4]
@@ -32,8 +32,34 @@ if mode == "direct":
     subprocess.check_call(["xorriso", "-osirrox", "on", "-indev", iso, "-extract", pick("/live/vmlinuz"), "/tmp/vmlinuz",
                            "-extract", pick("/live/initrd"), "/tmp/initrd"], stderr=subprocess.DEVNULL)
     cmd += ["-kernel", "/tmp/vmlinuz", "-initrd", "/tmp/initrd", "-append",
-            "boot=live components username=lwk hostname=lwkos console=ttyS0 systemd.journald.forward_to_console=1 lwk.drive"]
+            # The way into the running system, so tests need nothing in the ISO.
+            "systemd.wants=lwktest.service boot=live components username=lwk hostname=lwkos console=ttyS0 systemd.journald.forward_to_console=1 lwk.drive"]
 cmd += ["-cdrom", iso]
+share = "/tmp/lwk-share"
+if mode == "direct":
+    shutil.rmtree(share, ignore_errors=True)
+    os.makedirs(share)
+    shutil.copy(os.path.join(os.path.dirname(os.path.abspath(iso)), "test/player"), share)
+    os.chmod(f"{share}/player", 0o755)
+    shutil.copy(shutil.which("busybox") or "/bin/busybox", f"{share}/busybox")
+    Image.radial_gradient("L").resize((300, 300)).convert("RGB").save(f"{share}/cover.png")
+    with open(f"{share}/serve.sh", "w") as f:
+        f.write("""cd /run/share
+while :; do
+    for f in do-*; do
+        [ -f $f ] || continue
+        mv $f run-$f
+        sh ./run-$f > new-$f 2>&1
+        mv new-$f out-$f
+    done
+    sleep 0.2
+done
+""")
+    unit = """[Service]
+ExecStart=/bin/sh -c 'mkdir -p /run/share; modprobe -a 9p 9pnet_virtio; mount -t 9p -o trans=virtio,version=9p2000.L,cache=none share /run/share && exec sh /run/share/serve.sh'
+"""
+    cmd += ["-virtfs", f"local,path={share},mount_tag=share,security_model=none",
+            "-smbios", "type=11,value=io.systemd.credential.binary:systemd.extra-unit.lwktest.service=" + base64.b64encode(unit.encode()).decode()]
 print("kvm" if kvm else "no kvm, this will be slow", flush=True)
 vm = subprocess.Popen(cmd)
 
@@ -55,6 +81,32 @@ def qmp(name, **args):
             raise RuntimeError(reply["error"])
         if "return" in reply:
             return reply["return"]
+
+asked = 0
+def inside(what, wait=30):
+    """Runs something in the virtual machine as root. Gives what it said."""
+    global asked
+    asked += 1
+    with open(f"{share}/new", "w") as f:
+        f.write(what)
+    os.rename(f"{share}/new", f"{share}/do-{asked}")
+    waits(lambda: os.path.exists(f"{share}/out-do-{asked}"), wait)
+    return told(f"out-do-{asked}").strip()
+
+def as_user(what):
+    return "runuser -u lwk -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus " + what
+
+def told(name):
+    path = f"{share}/{name}"
+    return open(path, errors="replace").read() if os.path.exists(path) else ""
+
+def waits(until, seconds=10):
+    end = time.time() + seconds
+    while time.time() < end:
+        if until():
+            return True
+        time.sleep(0.3)
+    return False
 
 def shot(name):
     path = f"/tmp/{mode}-shot.png"
@@ -214,9 +266,91 @@ if up:
     keys("esc")
     time.sleep(1)
     check(differs(still, shot("14-end"), MIDDLE) < 3000, "Escape closes it")
+    TOP = (400, 0, 966, 300)
     if mode == "direct":
+        check(inside("id -u") == "0", "the tests reach the inside")
+        small = shot("20-notch")
+        # The player starts, and the small notch grows.
+        inside(as_user("/run/share/player play /run/share/cover.png") + " > /run/share/player.txt 2>&1 &")
+        waits(lambda: "ready" in told("player.txt"))
+        time.sleep(2)
+        playing = shot("21-music")
+        check(differs(small, playing, (540, 0, 826, 34)) > 300, "music shows up in the notch")
+        time.sleep(0.4)
+        check(differs(playing, shot("21-music-later"), (760, 0, 826, 34)) > 8, "its bars move")
+        move(683, 12)
+        time.sleep(1.5)
+        opened = shot("22-notch-open")
+        check(differs(small, opened, TOP) > 15000, "the notch opens under the cursor")
+        # The buttons of the player are around the middle of the right part.
+        click(747, 136)
+        check(waits(lambda: "playing false" in told("player.txt")), "its button pauses the music")
+        click(799, 136)
+        check(waits(lambda: "track 1" in told("player.txt")), "its button plays the next track")
+        time.sleep(1)
+        shot("23-next-track")
+        keys("audioplay")
+        check(waits(lambda: "playing true" in told("player.txt")), "the play key plays")
+        for x, name in ((563, "24-notices-empty"), (639, "25-calendar"), (645, "26-focus")):
+            click(x, 19)
+            time.sleep(1.2)
+            shot(name)
+        move(200, 400)
+        time.sleep(1.5)
+        check(differs(small, shot("27-notch-shut"), (420, 60, 946, 300)) < 200, "it closes when the cursor leaves")
+
+        inside(as_user("/run/share/player notify") + " > /run/share/notify.txt 2>&1 &")
+        waits(lambda: "sent" in told("notify.txt"))
+        time.sleep(1.2)
+        check(differs(small, shot("28-notification"), TOP) > 8000, "a notification drops out of the notch")
+        click(640, 40)
+        check(waits(lambda: "action default" in told("notify.txt")), "a click on it reaches the app")
+        inside(as_user("/run/share/player notify") + " > /run/share/notify2.txt 2>&1 &")
+        waits(lambda: "sent" in told("notify2.txt"))
+        time.sleep(1)
+        # Its button "Later".
+        click(565, 89)
+        check(waits(lambda: "action later" in told("notify2.txt")), "its button works as well")
+        move(200, 400)
+        time.sleep(1.5)
+
+        volume = lambda: inside(as_user("wpctl get-volume @DEFAULT_AUDIO_SINK@"))
+        before = volume()
+        keys("volumedown")
+        time.sleep(0.9)
+        check(differs(small, shot("29-volume"), TOP) > 2000, "the volume key shows up in the notch")
+        after = volume()
+        check(after != before, f"and changes the sound: {before} to {after}")
+
+        # Two Wi-Fi cards that only exist in the machine: one makes a network, the other joins it.
+        said = inside("""modprobe mac80211_hwsim radios=2; sleep 4
+nmcli con add type wifi ifname wlan1 con-name ap autoconnect no ssid LwkMoon mode ap wifi-sec.key-mgmt wpa-psk wifi-sec.psk lwkmoon123 ipv4.method manual ipv4.addresses 10.9.0.1/24 ipv6.method disabled
+nmcli con up ap
+printf 'start 10.9.0.10\\nend 10.9.0.20\\ninterface wlan1\\nlease_file /tmp/leases\\noption subnet 255.255.255.0\\n' > /tmp/udhcpd.conf
+touch /tmp/leases; /run/share/busybox udhcpd /tmp/udhcpd.conf; sleep 3; nmcli dev; nmcli dev wifi""", 60)
+        print("      " + said.replace("\n", "\n      "))
+        state = lambda: inside("nmcli -g GENERAL.STATE dev show wlan0")
+        inside(as_user("lwk wifi"))
+        time.sleep(8)
+        shot("30-networks")
+        click(1200, 109)
+        time.sleep(1.5)
+        keys(*"wrongone1", "ret")
+        time.sleep(1)
+        shot("31-connecting")
+        time.sleep(45)
+        shot("32-wrong-password")
+        check("LwkMoon" not in inside("nmcli -g NAME con").split("\n"), "a wrong password is not kept")
+        keys(*"lwkmoon123")
+        shot("33-password")
+        keys("ret")
+        joined = waits(lambda: state().startswith("100"), 40)
+        check(joined, f"it joins a Wi-Fi network: {state()}")
+        time.sleep(3)
+        shot("34-joined")
         log = open(serial, errors="replace").read()
         check(re.search(r"Welcome to (\x1b\[[0-9;]*m)*LwkOS", log), "the system calls itself LwkOS")
+        check("takes notifications" in log, "notifications come here")
         check("open windows from the window manager: yes" in log, "KWin shares its window list")
         check(log.count("lwkshell ended") == 0, "the shell never stopped")
 qmp("quit")

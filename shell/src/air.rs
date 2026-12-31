@@ -161,8 +161,8 @@ const WIRELESS: &str = "org.freedesktop.NetworkManager.Device.Wireless";
 fn card(all: &Objects) -> Option<(&OwnedObjectPath, (&Facts, Vec<OwnedObjectPath>))> {
     let mut cards: Vec<_> =
         all.iter().filter_map(|(p, o)| Some((p, o.get(WIRELESS)?, o.get("org.freedesktop.NetworkManager.Device")?))).collect();
-    // The one that is connected as a client, or else the first.
-    cards.sort_by_key(|(p, w, d)| (number(d, "State") != 100 || number(w, "Mode") == 3, p.as_str().to_string()));
+    // The one that is connected, or else the first. One that makes its own network comes last.
+    cards.sort_by_key(|(p, w, d)| (number(w, "Mode") == 3, number(d, "State") != 100, p.as_str().to_string()));
     cards.first().map(|(p, w, d)| (*p, (*w, paths(d, "AvailableConnections"))))
 }
 

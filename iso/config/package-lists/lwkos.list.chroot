@@ -37,6 +37,13 @@ pipewire
 pipewire-pulse
 pipewire-alsa
 wireplumber
+libspa-0.2-bluetooth
+
+# Networks
+network-manager
+wpasupplicant
+bluez
+ca-certificates
 
 # Something to look at through the glass
 foot

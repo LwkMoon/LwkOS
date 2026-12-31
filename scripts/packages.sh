@@ -59,12 +59,16 @@ if [ -n "$shell" ]; then
         cd shell
         cargo clippy --release --locked --all-targets -- -D warnings
         cargo test --release --locked
-        cargo build --release --locked
+        # The stand-in for apps, which only the tests need.
+        cargo build --release --locked --bins --examples
     )
     install -Dm755 shell/target/release/lwkshell out/pack/lwkshell/usr/bin/lwkshell
     ln -s lwkshell out/pack/lwkshell/usr/bin/lwk
     install -Dm644 shell/data/lwkshell.desktop out/pack/lwkshell/usr/share/applications/lwkshell.desktop
-    install -Dm644 shell/data/lwk-launcher.desktop out/pack/lwkshell/usr/share/kglobalaccel/lwk-launcher.desktop
+    for keys in launcher keys; do
+        install -Dm644 shell/data/lwk-$keys.desktop out/pack/lwkshell/usr/share/kglobalaccel/lwk-$keys.desktop
+    done
+    install -Dm755 shell/target/release/examples/player out/test/player
     pack lwkshell x11 "libc6, libxkbcommon0, dbus-bin, libkf6config-bin, fonts-ibm-plex" "The desktop of LwkOS" LICENSE
 fi
 

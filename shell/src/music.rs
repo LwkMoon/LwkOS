@@ -157,12 +157,12 @@ pub fn watch(tell: impl Fn(Option<Track>) -> bool) -> zbus::Result<()> {
     bus.add_match_rule(format!("type='signal',path='{PATH}'").as_str().try_into()?)?;
     let names = "type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0namespace='org.mpris.MediaPlayer2'";
     bus.add_match_rule(names.try_into()?)?;
-    let mut signals = MessageIterator::from(&ears);
+    let signals = MessageIterator::from(&ears);
     let mut last = read(&conn, None)?;
     if !tell(last.clone()) {
         return Ok(());
     }
-    while let Some(message) = signals.next() {
+    for message in signals {
         let message = message?;
         let from_player = message.header().path().is_some_and(|p| p.as_str() == PATH);
         let new_name = message.header().member().is_some_and(|m| m.as_str() == "NameOwnerChanged");

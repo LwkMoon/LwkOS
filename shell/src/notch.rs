@@ -272,11 +272,6 @@ impl Notch {
         self.w.moving() || self.h.moving() || self.top.moving()
     }
 
-    /// Out of sight for now.
-    pub fn gone(&self) -> bool {
-        self.away && !self.top.moving()
-    }
-
     /// The part that takes the cursor. While it is away, the edge of the screen.
     pub fn touch(&self) -> Rect {
         let mid = WIDTH as f32 / 2.0;
@@ -390,7 +385,7 @@ impl Notch {
         c.line(&shape, 1.2, rgb(AMBER, 0.62));
 
         let mut own = Canvas::new(WIDTH, HEIGHT, scale)?;
-        let mut put = |c: &mut Canvas, own: &mut Canvas, alpha: f32| {
+        let put = |c: &mut Canvas, own: &mut Canvas, alpha: f32| {
             c.lay(own, alpha, &shape);
             own.map.fill(Color::TRANSPARENT);
         };
@@ -856,7 +851,7 @@ mod tests {
         assert!(n.w.x > SMALL.0 && n.w.x / 2.0 + EAR < crate::top::MIDDLE);
         n.away = true;
         settled(&mut n, true);
-        assert!(n.gone() && n.top.x + n.h.x < 0.0);
+        assert!(n.top.x + n.h.x < 0.0);
         assert!(n.touch().h <= 2.0);
     }
 

@@ -117,8 +117,9 @@ pub const SWITCHES: [(&str, &str, usize); 18] = [
 ];
 
 /// What `lwk` can tell the running desktop.
-pub const WORDS: [&str; 13] =
-    ["launcher", "switches", "drive", "notch", "louder", "quieter", "mute", "mic", "brighter", "darker", "play", "next", "previous"];
+pub const WORDS: [&str; 14] = [
+    "launcher", "switches", "drive", "notch", "louder", "quieter", "mute", "mic", "brighter", "darker", "play", "next", "previous", "wifi",
+];
 
 impl Settings {
     pub fn switch(&mut self, name: &str) -> Option<&mut bool> {

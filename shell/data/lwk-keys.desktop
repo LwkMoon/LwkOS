@@ -1,0 +1,58 @@
+[Desktop Entry]
+Type=Application
+Name=LwkOS keys
+Exec=/usr/bin/lwk
+StartupNotify=false
+X-KDE-StartupNotify=false
+X-KDE-GlobalShortcutType=Service
+Actions=louder;quieter;mute;mic;brighter;darker;play;next;previous;notch;
+
+[Desktop Action louder]
+Name=Louder
+Exec=/usr/bin/lwk louder
+X-KDE-Shortcuts=Volume Up
+
+[Desktop Action quieter]
+Name=Quieter
+Exec=/usr/bin/lwk quieter
+X-KDE-Shortcuts=Volume Down
+
+[Desktop Action mute]
+Name=Mute
+Exec=/usr/bin/lwk mute
+X-KDE-Shortcuts=Volume Mute
+
+[Desktop Action mic]
+Name=Mute the microphone
+Exec=/usr/bin/lwk mic
+X-KDE-Shortcuts=Microphone Mute
+
+[Desktop Action brighter]
+Name=Brighter
+Exec=/usr/bin/lwk brighter
+X-KDE-Shortcuts=Monitor Brightness Up
+
+[Desktop Action darker]
+Name=Darker
+Exec=/usr/bin/lwk darker
+X-KDE-Shortcuts=Monitor Brightness Down
+
+[Desktop Action play]
+Name=Play or pause
+Exec=/usr/bin/lwk play
+X-KDE-Shortcuts=Media Play,Toggle Media Play/Pause,Media Pause
+
+[Desktop Action next]
+Name=Next track
+Exec=/usr/bin/lwk next
+X-KDE-Shortcuts=Media Next
+
+[Desktop Action previous]
+Name=Previous track
+Exec=/usr/bin/lwk previous
+X-KDE-Shortcuts=Media Previous
+
+[Desktop Action notch]
+Name=Open the notch
+Exec=/usr/bin/lwk notch
+X-KDE-Shortcuts=Meta+N

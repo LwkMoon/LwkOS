@@ -471,6 +471,7 @@ impl Shell {
                 "switches" => self.toggle(Kind::Switches(0)),
                 "drive" if self.drive.is_none() => self.start_drive(),
                 "notch" => self.toggle_notch(),
+                "wifi" => self.toggle(Kind::Nets),
                 "louder" => self.nudge(Slide::Sound, 0.05),
                 "quieter" => self.nudge(Slide::Sound, -0.05),
                 "brighter" => self.nudge(Slide::Light, 0.05),
