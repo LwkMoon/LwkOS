@@ -1,6 +1,6 @@
 //! The bar, the panel with the switches, and the wallpaper.
 
-use crate::motion::{Placed, Slot, Spring, Wave, row};
+use crate::motion::{HOP, Placed, Slot, Spring, Wave, hop, row};
 use crate::pace::Pace;
 use crate::paint::{Canvas, Rect, Type};
 use crate::settings::{SWITCHES, Settings, path};
@@ -115,6 +115,7 @@ pub fn run(drive: bool) -> Fallible<()> {
         time: String::new(),
         drawn: Instant::now(),
         leaves: None,
+        hops: None,
     };
     if drive {
         // After the first pictures, which are always slow.
@@ -209,6 +210,8 @@ struct Shell {
     drawn: Instant,
     /// When the panel goes away by itself.
     leaves: Option<Instant>,
+    /// When the terminal was started: its icon hops twice.
+    hops: Option<Instant>,
 }
 
 fn changed() -> Option<SystemTime> {
@@ -312,7 +315,10 @@ impl Shell {
         match hit {
             Some(Item::Moon) if self.panel.is_some() => self.close_panel(),
             Some(Item::Moon) => self.open_panel(),
-            Some(Item::Terminal) => start("foot", &[]),
+            Some(Item::Terminal) => {
+                start("foot", &[]);
+                self.hops = Some(Instant::now());
+            }
             Some(Item::Drive) if self.drive.is_none() => self.start_drive(),
             _ => {}
         }
@@ -322,7 +328,7 @@ impl Shell {
 
     /// Rows: name, glass, the switches, power.
     fn click_panel(&mut self, x: f32, y: f32) {
-        if x < EDGE || x > EDGE + PANEL || y < EDGE + PAD {
+        if !(EDGE..=EDGE + PANEL).contains(&x) || y < EDGE + PAD {
             return;
         }
         let at = ((y - EDGE - PAD) / ROW) as usize;
@@ -367,7 +373,7 @@ impl Shell {
     }
 
     fn show_bar(&mut self) -> Fallible<()> {
-        if !self.bar.ready() || self.bar.waiting || !(self.bar.dirty || self.over.moving() || self.drive.is_some()) {
+        if !self.bar.ready() || self.bar.waiting || !(self.bar.dirty || self.over.moving() || self.drive.is_some() || self.hops.is_some()) {
             return Ok(());
         }
         let dt = self.drawn.elapsed().as_secs_f32().min(0.05);
@@ -408,10 +414,13 @@ impl Shell {
         if self.glass.is_none() {
             plain(&mut c, self.slab);
         }
+        self.hops = self.hops.filter(|t| t.elapsed().as_secs_f32() < 2.0 * HOP);
+        let lift = self.hops.map_or(0.0, |t| 12.0 * hop(t.elapsed().as_secs_f32()));
         for (item, p) in &self.placed {
             let side = ICON * p.scale;
             // Icons grow upwards, out of the glass.
-            let r = Rect::new(p.x + (p.w - side) / 2.0, self.slab.y + (SLAB + ICON) / 2.0 - side, side, side);
+            let up = if *item == Item::Terminal { lift } else { 0.0 };
+            let r = Rect::new(p.x + (p.w - side) / 2.0, self.slab.y + (SLAB + ICON) / 2.0 - side - up, side, side);
             match item {
                 Item::Moon => {
                     tile(&mut c, r, p.scale);

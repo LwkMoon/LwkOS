@@ -3,7 +3,7 @@
 use tiny_skia::Color;
 
 pub fn rgb(hex: u32, a: f32) -> Color {
-    let part = |shift: u32| (hex >> shift & 255) as f32 / 255.0;
+    let part = |shift: u32| ((hex >> shift) & 255) as f32 / 255.0;
     Color::from_rgba(part(16), part(8), part(0), a.clamp(0.0, 1.0)).unwrap_or(Color::BLACK)
 }
 
