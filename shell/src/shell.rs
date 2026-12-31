@@ -323,7 +323,7 @@ pub fn run(drive: bool) -> Fallible<()> {
         keys: "",
         launcher: Launcher::default(),
         emoji: None,
-        stack: Stack::default(),
+        downloads: Stack::default(),
         cards: None,
         cursor: None,
         over: Spring::new(0.0, 22.0, 0.9),
@@ -582,7 +582,7 @@ struct Shell {
     launcher: Launcher,
     /// Only while its window is open.
     emoji: Option<Picker>,
-    stack: Stack,
+    downloads: Stack,
     /// The cards on the desktop, and whether they are on the right.
     cards: Option<(Sheet, Widgets, bool)>,
     /// Where the cursor is on the dock.
@@ -721,7 +721,7 @@ impl Shell {
             }
             News::Today(told) => self.hear_today(told),
             News::Stack(files) => {
-                self.stack.files = Some(files);
+                self.downloads.files = Some(files);
                 self.dirty_popup();
             }
             News::Place(Some(place)) => {
@@ -1302,7 +1302,7 @@ impl Shell {
         let Some(kind) = self.popup.as_ref().map(|p| p.kind.clone()) else { return };
         let (x, y) = (x - EDGE, y - EDGE);
         if kind == Kind::Stack {
-            match self.stack.click(&self.font, x, y) {
+            match self.downloads.click(&self.font, x, y) {
                 Some(stack::Press::File(path)) => {
                     self.close();
                     spawn(Command::new("xdg-open").arg(path));
@@ -1751,7 +1751,7 @@ impl Shell {
             self.launcher.draw(&mut c, &self.font, &self.shelf, &plan, slab);
         } else if p.kind == Kind::Stack {
             c.fill(slab.grow(-1.0), RADIUS - 1.0, rgb(PAGE, 0.35));
-            self.stack.draw(&mut c, &self.font, slab);
+            self.downloads.draw(&mut c, &self.font, slab);
         } else if let (Kind::Emoji, Some(picker)) = (&p.kind, &mut self.emoji) {
             c.fill(slab.grow(-1.0), RADIUS - 1.0, rgb(PAGE, 0.35));
             picker.draw(&mut c, &self.font, slab);
@@ -1990,7 +1990,7 @@ impl Shell {
             self.launcher.chosen = at;
         }
         if p.kind == Kind::Stack {
-            self.stack.point(x - EDGE, y - EDGE);
+            self.downloads.point(x - EDGE, y - EDGE);
         }
         if let Some(picker) = self.emoji.as_mut().filter(|_| p.kind == Kind::Emoji) {
             if !picker.point(x - EDGE, y - EDGE) {
@@ -2012,7 +2012,7 @@ impl Shell {
             p.sheet.dirty = true;
         }
         if let Some(p) = self.popup.as_mut().filter(|p| popup && p.kind == Kind::Stack) {
-            self.stack.turn(turned > 0.0);
+            self.downloads.turn(turned > 0.0);
             p.sheet.dirty = true;
         }
         if let (Some(p), Some(picker), true) = (&mut self.popup, &mut self.emoji, popup) {

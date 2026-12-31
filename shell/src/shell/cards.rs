@@ -84,7 +84,7 @@ impl Shell {
 
     /// Looks into the folder again, because something may be new.
     pub(super) fn look_at_downloads(&mut self) {
-        self.stack = Stack::default();
+        self.downloads = Stack::default();
         let to = self.news.clone();
         thread::spawn(move || to.send(News::Stack(stack::read(&stack::folder()))));
     }
