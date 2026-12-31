@@ -2,7 +2,7 @@
 
 A Linux desktop in black and gold, where the dock, the notch and the buddy are the system itself and not apps on top of it.
 
-**Status: step 0, a proof.** There is no release yet, and nothing here should go on a computer you need.
+**Status: the desktop runs, live from a USB stick.** There is no installer and no release yet, and nothing here should go on a computer you need.
 
 LwkOS is built on Debian 13. The kernel, the drivers and the packages come from Debian, the windows are managed by KWin. The desktop on top is LwkOS's own.
 
@@ -10,12 +10,34 @@ LwkOS is built on Debian 13. The kernel, the drivers and the packages come from 
 
 | Folder | What |
 |---|---|
-| `shell/` | **LwkShell**, the desktop, in Rust: the bar, the panel with the switches, the wallpaper |
+| `shell/` | **LwkShell**, the desktop, in Rust: the dock, the menu bar, the notch, the launcher, screenshots, the wallpaper |
 | `glass/` | **LwkGlass**, an effect for KWin: glass that bends and blurs what is behind it, with a light that follows the cursor |
+| `views/` | **LwkViews**, an effect for KWin: all windows and desktops at a glance |
+| `switcher/` | **LwkSwitcher**: the open apps in a row while you hold the keys |
 | `iso/` | The recipe for the ISO |
 | `scripts/` | Builds the packages and the ISO, and tests it in a virtual machine |
 
-Step 0 answers one question: does glass that bends run smoothly on an old laptop? Click the play button in the bar for a test drive. The bar moves for twelve seconds and then tells you how even it was.
+## What it does
+
+- **Dock and menu bar**: apps, open windows, the icons of apps, Wi-Fi, Bluetooth, sound, a control centre
+- **Notch**: music with covers, notifications, a calendar, a focus timer, what you copied, a shelf for files, and pop-ups for sound, light and battery
+- **All windows at a glance**: three fingers up, or Control and the up arrow. Three fingers sideways change the desktop
+- **Screenshots**: everything, a part or one window, saved and copied
+
+The Windows key is Command, like on a Mac. Nothing needs Alt.
+
+| Keys | What |
+|---|---|
+| Windows + Space | Launcher |
+| Windows + Tab | The other apps |
+| Windows + ` | The other windows of this app |
+| Windows + C, V, X, Z | Copy, paste, cut, undo |
+| Windows + W, Q | Close the window, quit the app |
+| Windows + M, H | Put the window away, hide the app |
+| Windows + Shift + 3, 4, 5 | Screenshot of everything, of a part, or with buttons |
+| Control + Windows + F | Fill the screen |
+
+In a terminal, Control and C still stops a program. `lwk off mac_keys` gives the normal keys back.
 
 ## Everything has a switch
 
@@ -24,7 +46,7 @@ Click the moon, or use the terminal:
 ```
 lwk list
 lwk off halo
-lwk on seconds
+lwk on corners      # the lower corners show all windows
 lwk glass frost     # bend, frost or solid
 lwk reset
 ```
