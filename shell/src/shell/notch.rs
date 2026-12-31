@@ -318,6 +318,10 @@ impl Shell {
                 self.notch.open = false;
                 self.open(Kind::Wanted(what));
             }
+            Press::Show(path) => {
+                (self.notch.open, self.notch.pop) = (false, None);
+                super::spawn(Command::new("xdg-open").arg(path));
+            }
             Press::Web(url) => {
                 (self.notch.open, self.notch.pop) = (false, None);
                 super::spawn(Command::new("xdg-open").arg(url));

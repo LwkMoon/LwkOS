@@ -5,7 +5,7 @@ Exec=/usr/bin/lwk
 StartupNotify=false
 X-KDE-StartupNotify=false
 X-KDE-GlobalShortcutType=Service
-Actions=louder;quieter;mute;mic;brighter;darker;play;next;previous;notch;quit;hide;screenshot;snip;capture;color;emoji;
+Actions=louder;quieter;mute;mic;brighter;darker;play;next;previous;notch;quit;hide;screenshot;snip;capture;color;emoji;text;
 
 [Desktop Action louder]
 Name=Louder
@@ -91,3 +91,8 @@ X-KDE-Shortcuts=Meta+Shift+6,Meta+^
 Name=Emoji and symbols
 Exec=/usr/bin/lwk emoji
 X-KDE-Shortcuts=Meta+Ctrl+Space,Meta+.
+
+[Desktop Action text]
+Name=Copy text from the screen
+Exec=/usr/bin/lwk text
+X-KDE-Shortcuts=Meta+Shift+7,Meta+&

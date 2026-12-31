@@ -82,6 +82,8 @@ pub enum Act {
     Shot,
     Color,
     Emoji,
+    Record,
+    Text,
 }
 
 struct Page {
@@ -91,7 +93,7 @@ struct Page {
     act: Act,
 }
 
-const PAGES: [Page; 9] = [
+const PAGES: [Page; 11] = [
     Page { name: "Switches", also: "settings options preferences glass halo clock stars dock", act: Act::Switches },
     Page { name: "Next wallpaper", also: "background desktop picture", act: Act::Wallpaper },
     Page { name: "Test drive", also: "fps speed smooth benchmark", act: Act::TestDrive },
@@ -101,6 +103,8 @@ const PAGES: [Page; 9] = [
     Page { name: "Take a screenshot", also: "snip capture picture screen print", act: Act::Shot },
     Page { name: "Pick a color", also: "colour picker hex pipette dropper", act: Act::Color },
     Page { name: "Emoji and symbols", also: "smiley character sign special", act: Act::Emoji },
+    Page { name: "Record the screen", also: "film video recording capture screencast", act: Act::Record },
+    Page { name: "Copy text from the screen", also: "ocr read picture image recognize", act: Act::Text },
 ];
 
 impl Act {

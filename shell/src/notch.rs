@@ -16,6 +16,7 @@ use crate::theme::*;
 use crate::today::{Build, Part, Sky, State, Weather};
 use crate::top::{battery, network, speaker};
 use chrono::{Datelike, Days, Local, Months, NaiveDate};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tiny_skia::{Color, Pixmap};
 
@@ -108,6 +109,10 @@ pub enum Pop {
     Shot(Option<Pixmap>, bool),
     /// The name of a color that was copied, and the color.
     Color(String, [u8; 3]),
+    /// The text that was copied from the screen. Empty if there was none.
+    Text(String),
+    /// A recording and a small picture of it. None if it went wrong.
+    Film(Option<(PathBuf, Option<Pixmap>)>),
     /// A build on GitHub is through.
     Build(Build),
     Notice(Notice),
@@ -120,7 +125,8 @@ impl Pop {
             Pop::Notice(_) => (420.0, 74.0),
             Pop::Timer(_) => (340.0, 44.0),
             Pop::Shot(Some(_), _) => (340.0, 80.0),
-            Pop::Build(_) => (380.0, 44.0),
+            Pop::Film(Some(_)) => (340.0, 80.0),
+            Pop::Build(_) | Pop::Text(_) => (380.0, 44.0),
             _ => (300.0, 44.0),
         }
     }
@@ -130,7 +136,7 @@ impl Pop {
         match self {
             Pop::Notice(n) => n.stays,
             Pop::Timer(_) => Some(Duration::from_secs(10)),
-            Pop::Shot(..) | Pop::Build(_) => Some(Duration::from_secs(4)),
+            Pop::Shot(..) | Pop::Build(_) | Pop::Film(_) => Some(Duration::from_secs(4)),
             Pop::Sound(..) | Pop::Light(_) => Some(Duration::from_millis(1600)),
             _ => Some(Duration::from_millis(2600)),
         }
@@ -138,12 +144,15 @@ impl Pop {
 
     /// The answer to something you just did. Quiet mode lets it through.
     pub fn own(&self) -> bool {
-        matches!(self, Pop::Sound(..) | Pop::Light(_) | Pop::Mic(_) | Pop::Timer(_) | Pop::Shot(..) | Pop::Color(..))
+        matches!(
+            self,
+            Pop::Sound(..) | Pop::Light(_) | Pop::Mic(_) | Pop::Timer(_) | Pop::Shot(..) | Pop::Color(..) | Pop::Text(_) | Pop::Film(_)
+        )
     }
 
     /// Hovering keeps it open instead of opening the notch.
     pub fn clickable(&self) -> bool {
-        matches!(self, Pop::Notice(_) | Pop::Timer(_) | Pop::Build(_))
+        matches!(self, Pop::Notice(_) | Pop::Timer(_) | Pop::Build(_) | Pop::Film(Some(_)))
     }
 }
 
@@ -184,6 +193,8 @@ pub enum Press {
     Snip,
     /// Asks for the city, or for the name on GitHub.
     Tell(Wanted),
+    /// A file that was made.
+    Show(PathBuf),
     /// A page in the browser.
     Web(String),
 }
@@ -959,6 +970,33 @@ impl Notch {
                 c.text(shown.font, if *copied { "Saved and copied" } else { "Screenshot saved" }, x, r.cy() - 10.0, 14.0, white);
                 c.text(shown.font, "Pictures, Screenshots", x, r.cy() + 11.0, 12.5, rgb(DIM, 1.0));
             }
+            Pop::Film(Some((path, small))) => {
+                let picture = Rect::new(r.x + 14.0, r.y + 12.0, 100.0, r.h - 24.0);
+                match small {
+                    Some(small) => c.cover(small, picture, 8.0),
+                    None => c.fill(picture, 8.0, rgb(TILE, 1.0)),
+                }
+                c.outline(picture.grow(-0.5), 8.0, 1.0, rgb(AMBER, 0.5));
+                c.dot(picture.cx(), picture.cy(), 14.0, rgb(PAGE, 0.8));
+                signs::play(c, picture.cx(), picture.cy(), 0.8, rgb(GOLD, 1.0));
+                let x = r.x + 128.0;
+                c.text(shown.font, "Recording saved", x, r.cy() - 10.0, 14.0, white);
+                c.text(shown.font, "Videos, Recordings", x, r.cy() + 11.0, 12.5, rgb(DIM, 1.0));
+                self.spots.push((r, Press::Show(path.clone())));
+            }
+            Pop::Film(None) => {
+                words("No recording", "Something went wrong", rgb(RED, 1.0));
+                signs::cross(c, x, y, rgb(RED, 1.0));
+            }
+            Pop::Text(text) if text.is_empty() => {
+                words("No text there", "Try a larger part", white);
+                signs::cross(c, x, y, rgb(AMBER, 1.0));
+            }
+            Pop::Text(text) => {
+                let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                words(&shown.font.head(&line, 14.0, 230.0), "Copied", white);
+                signs::clipboard(c, x, y, rgb(GOLD, 1.0));
+            }
             Pop::Shot(None, _) => {
                 words("No screenshot", "Something went wrong", rgb(RED, 1.0));
                 signs::cross(c, x, y, rgb(RED, 1.0));
@@ -1228,7 +1266,7 @@ mod tests {
         assert_eq!(n.scroll, 1);
         assert!(!n.press(&Press::File(0)) && n.press(&Press::Unshelve(10)) && n.scroll == 0);
         assert!(n.press(&Press::UnshelveAll) && n.files.is_empty());
-        assert!(!Tab::Files.exists(true, false) && Tab::Files.exists(false, true) && Tab::Home.exists(false, false));
+        assert!(!Tab::Files.exists(true, false, true) && Tab::Files.exists(false, true, false) && Tab::Home.exists(false, false, false));
     }
 
     #[test]

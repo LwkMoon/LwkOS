@@ -26,6 +26,28 @@ pub(super) enum Ask {
     Buttons,
     /// A spot, for its color.
     Color,
+    /// A part with text to copy.
+    Text,
+    /// With buttons, for a recording.
+    Film,
+}
+
+/// What happens with the chosen part.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum What {
+    Picture,
+    Text,
+    Film,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Button {
+    What(What),
+    Way(Way),
+    /// What the recording hears.
+    Sound,
+    Mic,
+    Leave,
 }
 
 pub(super) struct Pick {
@@ -33,14 +55,16 @@ pub(super) struct Pick {
     bright: Pixmap,
     dark: Pixmap,
     way: Way,
+    what: What,
+    /// Whether a recording has the sound of the apps, and the microphone.
+    hears: (bool, bool),
     buttons: bool,
     /// Where the button of the mouse went down.
     from: Option<(f32, f32)>,
     at: Option<(f32, f32)>,
     /// The windows on this desktop, the top one first.
     windows: Vec<Rect>,
-    /// None is the button that leaves.
-    spots: Vec<(Rect, Option<Way>)>,
+    spots: Vec<(Rect, Button)>,
 }
 
 /// The part between two corners. None if it is too small to be meant.
@@ -195,18 +219,50 @@ impl Pick {
     /// The buttons and what the keys do.
     fn foot(&mut self, c: &mut Canvas, font: &Type, w: f32, h: f32) {
         self.spots.clear();
-        hint(c, font, "Drag over a part     Space: a window     Return: everything     Esc: cancel", w, h);
+        let does = match self.what {
+            What::Picture => "Drag over a part",
+            What::Text => "Drag over the text to copy it",
+            What::Film => "Drag over the part to record",
+        };
+        hint(c, font, &format!("{does}     Space: a window     Return: everything     Esc: cancel"), w, h);
         if !self.buttons {
             return;
         }
-        let ways = [("Part", Some(Way::Part)), ("Window", Some(Way::Window)), ("Everything", Some(Way::All)), ("Cancel", None)];
-        let slab = Rect::new(w / 2.0 - 220.0, h - 124.0, 440.0, 56.0);
+        let mut all = vec![
+            ("Picture", Button::What(What::Picture)),
+            ("Text", Button::What(What::Text)),
+            ("Record", Button::What(What::Film)),
+            ("Part", Button::Way(Way::Part)),
+            ("Window", Button::Way(Way::Window)),
+            ("Everything", Button::Way(Way::All)),
+        ];
+        if self.what == What::Film {
+            all.extend([("Sound", Button::Sound), ("Microphone", Button::Mic)]);
+        }
+        all.push(("Cancel", Button::Leave));
+        let wide = |name: &str| font.width(name, 13.5) + 30.0;
+        // A line before each new kind.
+        let parts = |b: &Button| matches!(b, Button::Way(Way::Part) | Button::Sound | Button::Leave);
+        let space: f32 = all.iter().map(|(name, b)| wide(name) + if parts(b) { 17.0 } else { 0.0 }).sum();
+        let slab = Rect::new((w - space) / 2.0 - 10.0, h - 124.0, space + 20.0, 56.0);
         c.halo(slab, 18.0);
         c.fill(slab, 18.0, rgb(PAGE, 0.95));
         c.outline(slab.grow(-0.5), 18.0, 1.0, rgb(AMBER, 0.7));
-        for (i, (name, way)) in ways.into_iter().enumerate() {
-            let r = Rect::new(slab.x + 10.0 + i as f32 * 105.0, slab.y + 11.0, 105.0, 34.0);
-            let on = way == Some(self.way);
+        let mut x = slab.x + 10.0;
+        for (name, button) in all {
+            if parts(&button) {
+                c.fill(Rect::new(x + 8.0, slab.y + 16.0, 1.0, 24.0), 0.0, rgb(AMBER, 0.3));
+                x += 17.0;
+            }
+            let r = Rect::new(x, slab.y + 11.0, wide(name), 34.0);
+            x += r.w;
+            let on = match button {
+                Button::What(what) => what == self.what,
+                Button::Way(way) => way == self.way,
+                Button::Sound => self.hears.0,
+                Button::Mic => self.hears.1,
+                Button::Leave => false,
+            };
             let hot = self.at.is_some_and(|(x, y)| r.has(x, y));
             if on {
                 c.fill(r.grow(-1.0), 11.0, rgb(GOLD, 1.0));
@@ -214,7 +270,7 @@ impl Pick {
                 c.fill(r.grow(-1.0), 11.0, rgb(AMBER, 0.14));
             }
             c.text_mid(font, name, r.cx(), r.cy(), 13.5, rgb(if on { ON_ACCENT } else { CREAM }, 1.0));
-            self.spots.push((r, way));
+            self.spots.push((r, button));
         }
     }
 }
@@ -257,7 +313,13 @@ impl Shell {
             dark: darker(&seen.picture),
             bright: seen.picture,
             way: if ask == Ask::Color { Way::Color } else { Way::Part },
-            buttons: ask == Ask::Buttons,
+            what: match ask {
+                Ask::Text => What::Text,
+                Ask::Film => What::Film,
+                _ => What::Picture,
+            },
+            hears: (self.settings.record_sound, self.settings.record_mic),
+            buttons: matches!(ask, Ask::Buttons | Ask::Film),
             from: None,
             at: None,
             windows,
@@ -297,8 +359,12 @@ impl Shell {
         if all {
             pick.way = Way::All;
         }
-        if let Some(picture) = pick.chosen().and_then(|r| pick.part(r)) {
-            self.keep_shot(picture);
+        let Some(part) = pick.chosen() else { return };
+        let Some(picture) = pick.part(part) else { return };
+        match pick.what {
+            What::Picture => self.keep_shot(picture),
+            What::Text => self.read_text(picture),
+            What::Film => self.record(part, shot::small(&picture)),
         }
     }
 
@@ -319,9 +385,16 @@ impl Shell {
                     return self.take_color();
                 }
                 match pick.spots.iter().find(|(r, _)| r.has(x, y)).map(|s| s.1) {
-                    Some(Some(Way::All)) => self.take(true),
-                    Some(Some(way)) => pick.way = way,
-                    Some(None) => self.pick = None,
+                    Some(Button::Way(Way::All)) => self.take(true),
+                    Some(Button::Way(way)) => pick.way = way,
+                    Some(Button::What(what)) => pick.what = what,
+                    Some(button @ (Button::Sound | Button::Mic)) => {
+                        let on = if button == Button::Sound { &mut pick.hears.0 } else { &mut pick.hears.1 };
+                        *on = !*on;
+                        (self.settings.record_sound, self.settings.record_mic) = pick.hears;
+                        self.save();
+                    }
+                    Some(Button::Leave) => self.pick = None,
                     None => pick.from = Some((x, y)),
                 }
             }

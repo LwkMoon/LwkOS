@@ -104,6 +104,9 @@ pub struct Settings {
     pub buttons_left: bool,
     /// Screenshots go to the clipboard too, not only to the folder.
     pub shot_copy: bool,
+    /// What a recording hears.
+    pub record_sound: bool,
+    pub record_mic: bool,
     /// The lower corners of the screen show all windows, or those of one app.
     pub corners: bool,
     /// A window that is dragged to an edge fills half of the screen.
@@ -158,6 +161,8 @@ impl Default for Settings {
             mac_keys: true,
             buttons_left: true,
             shot_copy: true,
+            record_sound: true,
+            record_mic: false,
             corners: false,
             snap: true,
             covers: true,
@@ -219,7 +224,7 @@ pub const SWITCHES: [(&str, &str, usize); 30] = [
 ];
 
 /// What `lwk` can tell the running desktop.
-pub const WORDS: [&str; 21] = [
+pub const WORDS: [&str; 23] = [
     "launcher",
     "switches",
     "drive",
@@ -241,6 +246,8 @@ pub const WORDS: [&str; 21] = [
     "capture",
     "color",
     "emoji",
+    "record",
+    "text",
 ];
 
 impl Settings {
@@ -262,6 +269,8 @@ impl Settings {
             "mac_keys" => &mut self.mac_keys,
             "buttons_left" => &mut self.buttons_left,
             "shot_copy" => &mut self.shot_copy,
+            "record_sound" => &mut self.record_sound,
+            "record_mic" => &mut self.record_mic,
             "stars" => &mut self.stars,
             "today" => &mut self.today,
             "fahrenheit" => &mut self.fahrenheit,

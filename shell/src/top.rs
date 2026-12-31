@@ -23,6 +23,8 @@ pub enum Spot {
     Center,
     /// Lights up while an app hears or sees.
     Watch,
+    /// A recording runs. A click stops it.
+    Film,
     Network,
     Sound,
     Battery,
@@ -39,6 +41,8 @@ pub struct Shown<'a> {
     pub tray: &'a [Item],
     /// An app hears the microphone, or sees through the camera.
     pub watched: (bool, bool),
+    /// How long a recording has been running.
+    pub film: Option<String>,
     /// The control centre is open.
     pub open: bool,
 }
@@ -69,6 +73,9 @@ fn lay_out(font: &Type, shown: &Shown, width: f32) -> Vec<(Spot, Rect)> {
     add(Spot::Center, 28.0);
     if shown.watched.0 || shown.watched.1 {
         add(Spot::Watch, if shown.watched.0 && shown.watched.1 { 50.0 } else { 32.0 });
+    }
+    if let Some(film) = &shown.film {
+        add(Spot::Film, font.width(film, 12.5) + 38.0);
     }
     // As many as fit beside the notch.
     let mut left = x;
@@ -129,6 +136,11 @@ impl Top {
                     if shown.watched.1 {
                         signs::camera(c, x + apart, y, dark);
                     }
+                }
+                Spot::Film => {
+                    c.fill(Rect::new(r.x + 3.0, y - 9.5, r.w - 6.0, 19.0), 9.5, rgb(GOLD, 1.0));
+                    signs::stop(c, r.x + 15.0, y, rgb(ON_ACCENT, 1.0));
+                    c.text(font, shown.film.as_deref().unwrap_or_default(), r.x + 25.0, y, 12.5, rgb(ON_ACCENT, 1.0));
                 }
                 Spot::Network => network(c, x, y, shown.status.network, ink),
                 Spot::Sound => {
@@ -229,6 +241,7 @@ mod tests {
                 clock: "Wed 31 Dec   23:59:59".into(),
                 tray: &tray,
                 watched: (true, true),
+                film: Some("100:59".into()),
                 open: false,
             };
             let mut top = Top::default();
@@ -257,6 +270,7 @@ mod tests {
             clock: "12:00".into(),
             tray: &[],
             watched: (false, false),
+            film: None,
             open: true,
         };
         let mut c = Canvas::new(1366, HEIGHT as u32, 1).unwrap();

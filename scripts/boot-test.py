@@ -835,6 +835,62 @@ if up:
         inside("pkill -x foot")
         until_true(lambda: windows() == "0")
 
+        # Text from the screen.
+        inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot sh -c 'echo; echo The gold moon rises over 27 hills; sleep 300'") + started)
+        until_true(lambda: windows() == "1")
+        time.sleep(1.5)
+        at = where()
+        if isinstance(at, tuple):
+            chord("meta_l", "shift", "7")
+            time.sleep(1.2)
+            drag((at[0] + 4, at[1] + 30), (at[0] + 420, at[1] + 90))
+            time.sleep(0.3)
+            shot("95-text")
+            button("left", False, "btn")
+            read = lambda: inside(as_user("env WAYLAND_DISPLAY=wayland-0 wl-paste -n"))
+            check(until_true(lambda: "gold moon rises over 27 hills" in read(), 15), f"text is copied from the screen: {read()}")
+            shot("96-text-copied")
+        inside("pkill -x foot")
+        until_true(lambda: windows() == "0")
+        time.sleep(3)
+
+        # A recording with sound.
+        inside(as_user("pw-play /run/share/tone.wav") + started)
+        time.sleep(1)
+        inside(as_user("lwk record"))
+        time.sleep(1.5)
+        shot("97-record")
+        keys("ret")
+        runs = until_true(lambda: inside("pgrep -c gst-launch || true") == "1", 8)
+        check(runs, "Return begins to record everything")
+        for i in range(12):
+            move(300 + 60 * i, 300)
+            time.sleep(0.5)
+        shot("98-recording")
+        chord("meta_l", "shift", "5")
+        films = "/home/lwk/Videos/Recordings"
+        check(until_true(lambda: inside("pgrep -c gst-launch || true") == "0", 20), "the same keys end it")
+        time.sleep(1)
+        shot("99-recorded")
+        inside(f'cp {films}/*.mp4 /run/share/film.mp4; chmod 644 /run/share/film.mp4')
+        film = open(f"{share}/film.mp4", "rb").read() if os.path.exists(f"{share}/film.mp4") else b""
+        at = film.find(b"mvhd")
+        # Version 0: the scale and the length come after four numbers.
+        scale, length = struct.unpack(">II", film[at + 16:at + 24]) if at > 0 else (1, 0)
+        check(4 < length / scale < 12, f"the film is as long as it took: {length / scale:.1f} s, {len(film) // 1024} KB")
+        check(b"avc1" in film and b"mp4a" in film, "it has a picture and sound")
+        inside("pkill -x pw-play")
+        said = inside(f"cd /tmp; gst-launch-1.0 -q filesrc location=/run/share/film.mp4 ! qtdemux name=d d.video_0 ! queue ! avdec_h264 ! videoconvert ! pngenc snapshot=true ! filesink location=/run/share/film.png 2>&1 | tail -3; chmod 644 /run/share/film.png", 40)
+        if os.path.exists(f"{share}/film.png") and os.path.getsize(f"{share}/film.png"):
+            picture = Image.open(f"{share}/film.png").convert("RGB")
+            picture.save(f"{out}/99-film.jpg", quality=88)
+            check(picture.size == (WIDTH, HEIGHT) and gold(picture, BAR) > 150, f"the desktop is in it: {picture.size}")
+        else:
+            check(False, f"the film can be opened: {said}")
+        for line in inside("journalctl -b --no-pager | grep -iE 'record|gst|screencast' | tail -8").splitlines():
+            print("      " + line[-180:])
+        time.sleep(3)
+
         # The page with the weather. The services may be busy, that is not our fault.
         def today(name):
             inside(as_user("lwk notch"))

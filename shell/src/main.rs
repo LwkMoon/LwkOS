@@ -7,6 +7,7 @@ mod apps;
 mod clips;
 mod emoji;
 mod files;
+mod film;
 mod find;
 mod icons;
 mod launcher;

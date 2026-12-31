@@ -103,10 +103,17 @@ pub fn keep(picture: &Pixmap, copy: bool) -> Result<Pixmap, Box<dyn Error>> {
             eprintln!("cannot copy the screenshot: {e}");
         }
     }
+    small(picture).ok_or_else(|| "no small picture".into())
+}
+
+/// Small enough for the notch.
+pub fn small(picture: &Pixmap) -> Option<Pixmap> {
+    let flat = picture.data().chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+    let image = RgbImage::from_raw(picture.width(), picture.height(), flat)?;
     let scale = (192.0 / picture.width() as f32).max(108.0 / picture.height() as f32).min(1.0);
-    let small = |side: u32| ((side as f32 * scale) as u32).max(1);
-    let small = imageops::thumbnail(&image, small(picture.width()), small(picture.height()));
-    icons::premultiplied(&small.into()).ok_or_else(|| "no small picture".into())
+    let side = |side: u32| ((side as f32 * scale) as u32).max(1);
+    let small = imageops::thumbnail(&image, side(picture.width()), side(picture.height()));
+    icons::premultiplied(&small.into())
 }
 
 /// It stays in the background and hands the picture out.

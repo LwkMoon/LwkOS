@@ -2,6 +2,7 @@
 
 mod clips;
 mod files;
+mod film;
 mod notch;
 mod pick;
 
@@ -61,6 +62,7 @@ use std::error::Error;
 use std::io::Read;
 use std::io::Write;
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -125,6 +127,10 @@ enum News {
     Today(Told),
     /// The city that was typed, if there is one.
     Place(Option<Place>),
+    /// The file with the recording and a small picture of it.
+    Film(Result<(PathBuf, Option<Pixmap>), String>),
+    /// What was read from the screen.
+    Read(Result<String, String>),
     /// A small one of what was saved.
     Kept(Result<Pixmap, String>),
     /// Something was copied.
@@ -301,6 +307,7 @@ pub fn run(drive: bool) -> Fallible<()> {
         track: None,
         cover: (String::new(), None),
         ears: clips::Ears::new(&globals, &qh),
+        reels: film::Reels::new(&globals, &qh),
         hands: files::Hands::new(&globals, &qh),
         tray: Vec::new(),
         menu: tray::Menu::default(),
@@ -541,6 +548,8 @@ struct Shell {
     /// The address of the last cover from the net, and what was there.
     cover: (String, Option<Arc<Pixmap>>),
     ears: clips::Ears,
+    /// The recording of the screen.
+    reels: film::Reels,
     hands: files::Hands,
     /// The apps with an icon in the menu bar.
     tray: Vec<tray::Item>,
@@ -615,7 +624,11 @@ impl Shell {
                 "previous" => self.play("Previous"),
                 "screenshot" => self.shoot(pick::Ask::Nothing, Duration::ZERO),
                 "snip" => self.shoot(pick::Ask::Part, Duration::ZERO),
+                // The same keys end a recording.
+                "capture" | "record" if self.reels.on() => self.stop_film(),
                 "capture" => self.shoot(pick::Ask::Buttons, Duration::ZERO),
+                "record" => self.shoot(pick::Ask::Film, Duration::ZERO),
+                "text" => self.shoot(pick::Ask::Text, Duration::ZERO),
                 "emoji" => self.toggle(Kind::Emoji),
                 "color" => self.shoot(pick::Ask::Color, Duration::ZERO),
                 other => {
@@ -692,6 +705,8 @@ impl Shell {
             News::Mic(off) => self.pop(Pop::Mic(off)),
             News::Shot(seen, ask) => self.hear_shot(seen, ask),
             News::Kept(result) => self.shot_done(result),
+            News::Film(result) => self.film_done(result),
+            News::Read(result) => self.text_done(result),
             News::Clip(clip) => {
                 keep_clip(&mut self.notch.clips, clip);
                 self.dirty_notch();
@@ -836,6 +851,7 @@ impl Shell {
             self.dirty_notch();
         }
         self.tick_notch();
+        self.tick_film();
         // `lwk` may have changed the file.
         let now = changed();
         if now != self.read_at {
@@ -1047,6 +1063,11 @@ impl Shell {
                 self.shoot(pick::Ask::Buttons, Duration::from_millis(350));
             }
             Act::Emoji => self.open(Kind::Emoji),
+            Act::Record | Act::Text => {
+                self.close();
+                let ask = if act == Act::Record { pick::Ask::Film } else { pick::Ask::Text };
+                self.shoot(ask, Duration::from_millis(350));
+            }
             Act::Color => {
                 self.close();
                 self.shoot(pick::Ask::Color, Duration::from_millis(350));
@@ -1205,6 +1226,7 @@ impl Shell {
             Some(Spot::Tray(i)) => self.click_tray(i, x, button == RIGHT_BUTTON),
             _ if button == RIGHT_BUTTON => self.toggle(Kind::Moon),
             Some(Spot::Moon) => self.toggle(Kind::Moon),
+            Some(Spot::Film) => self.stop_film(),
             Some(Spot::Network) if self.air.wifi.is_some() => self.toggle(Kind::Nets),
             Some(_) => self.toggle(Kind::Center),
             None => self.close(),
@@ -1609,6 +1631,7 @@ impl Shell {
             clock: if self.settings.date { format!("{date}   {}", self.time) } else { self.time.clone() },
             tray: if self.settings.tray { &self.tray } else { &[] },
             watched: (self.settings.watch && !self.streams.hears.is_empty(), self.settings.watch && self.camera.is_some()),
+            film: self.reels.length(),
             open: self.popup.as_ref().is_some_and(|p| p.kind == Kind::Center),
         };
         let all = Rect::new(0.0, 0.0, sheet.size.0 as f32, sheet.size.1 as f32);
