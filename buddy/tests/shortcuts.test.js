@@ -38,10 +38,10 @@ test('by the clock: once a day, and never hours late', () => {
 });
 
 test('show him once', () => {
-  const before = { switches: { quiet: false, stage: false }, glass: 'bend', night: 'off', volume: 60, apps: ['terminal'] };
-  const after = { switches: { quiet: true, stage: false }, glass: 'solid', night: 'evening', volume: 30, apps: ['terminal', 'terminal', 'spotify'], called: Object.fromEntries(Object.entries(NAMES).map(([id, n]) => [id, n[0]])) };
+  const before = { switches: { quiet: false, stage: false }, glass: 'bend', night: 'off', power: 'normal', volume: 60, apps: ['terminal'] };
+  const after = { switches: { quiet: true, stage: false }, glass: 'solid', night: 'evening', power: 'quiet', volume: 30, apps: ['terminal', 'terminal', 'spotify'], called: Object.fromEntries(Object.entries(NAMES).map(([id, n]) => [id, n[0]])) };
   const steps = learned(before, after);
-  assert.deepEqual(steps, ['turn on do not disturb', 'glass solid', 'night light in the evening', 'volume 30', 'open terminal', 'open spotify']);
+  assert.deepEqual(steps, ['turn on do not disturb', 'glass solid', 'night light in the evening', 'battery saver', 'volume 30', 'open terminal', 'open spotify']);
   assert.deepEqual(unclear(steps.join('\n')), []);
   assert.deepEqual(learned(before, { ...before }), []);
   // Whatever he writes down he also understands.

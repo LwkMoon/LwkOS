@@ -70,6 +70,7 @@ lwk off halo
 lwk on corners      # the lower corners show all windows
 lwk glass frost     # bend, frost or solid
 lwk on stage        # one app in the middle
+lwk power quiet     # quiet, normal or fast
 lwk weather Karachi
 lwk screens same    # beside, same, other or own
 lwk reset

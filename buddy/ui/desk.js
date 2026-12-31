@@ -60,6 +60,9 @@ export function deskWant(t) {
     const id = SWITCH.get(name), on = state === 'on' || state === 'enable';
     return id ? { ...act(on ? 'switchOn' : 'switchOff', on ? 'on' : 'off', id), name } : null;
   }
+  if (/^(?:turn on |start )?(?:the )?(?:battery saver|power saver|power saving|low power)(?: mode)?(?: on)?$|^save (?:my |the )?(?:battery|power)$/.test(t)) return act('powerQuiet', 'power', 'quiet');
+  if (/^(?:turn on |start )?(?:the )?(?:performance|full power|high performance)(?: mode)?(?: on)?$|^full power$/.test(t)) return act('powerFast', 'power', 'fast');
+  if (/^(?:turn off (?:the )?(?:battery saver|power saver|performance)(?: mode)?|normal power(?: mode)?)$/.test(t)) return act('powerNormal', 'power', 'normal');
   if (/^(?:do not|don't) disturb(?: me)?$/.test(t)) return { ...act('switchOn', 'on', 'quiet'), name: 'do not disturb' };
   if ((m = t.match(/^(?:make |set )?(?:the )?(?:screen |brightness )?(brighter|darker|dimmer)$/) ?? t.match(/^(?:turn )?(?:the )?brightness (up|down)$/))) return act('lit', /brighter|up/.test(m[1]) ? 'brighter' : 'darker');
   if (/^(?:record|film)(?: my| the)? screen$|^(?:start a |start )?(?:screen )?recording$/.test(t)) return act('deskRecord', 'record');

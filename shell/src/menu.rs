@@ -65,6 +65,7 @@ pub enum Row {
     /// Its level.
     Glass(&'static str),
     Night(&'static str),
+    Power(&'static str),
     /// How several screens are arranged.
     Screens(Way),
     /// The name of the picture.
@@ -116,7 +117,12 @@ pub fn switches(s: &Settings, page: usize) -> Vec<Row> {
     let mut fill = |page: usize| {
         let mut rows = Vec::new();
         if page == 0 {
-            rows.extend([Row::Glass(s.glass.name()), Row::Night(s.night.name()), Row::Wallpaper(wallpaper(&s.wallpaper))]);
+            rows.extend([
+                Row::Glass(s.glass.name()),
+                Row::Night(s.night.name()),
+                Row::Power(s.power.name()),
+                Row::Wallpaper(wallpaper(&s.wallpaper)),
+            ]);
         }
         let here = SWITCHES.iter().filter(|s| s.2 == page);
         rows.extend(here.map(|(name, label, _)| Row::Switch(name, label, own.switch(name).is_some_and(|on| *on))));
@@ -203,7 +209,7 @@ pub fn center(s: &Status, air: &Air, set: &Settings, streams: &Streams, camera: 
         rows.push(Row::Text("Camera", name.into()));
     }
     rows.extend(way.map(Row::Screens));
-    rows.push(Row::Night(set.night.name()));
+    rows.extend([Row::Night(set.night.name()), Row::Power(set.power.name())]);
     rows.push(Row::Switch("quiet", "Do not disturb", set.quiet));
     rows.extend([Row::Line, Row::Do(Order::Act(Act::Switches), "All switches".into())]);
     rows
@@ -373,6 +379,10 @@ pub fn draw(c: &mut Canvas, font: &Type, rows: &[Row], slab: Rect, cursor: Optio
             Row::Glass(level) => {
                 c.text(font, "Glass", l, y, 14.0, rgb(CREAM, 1.0));
                 pill(c, level);
+            }
+            Row::Power(how) => {
+                c.text(font, "Power", l, y, 14.0, rgb(CREAM, 1.0));
+                pill(c, how);
             }
             Row::Night(when) => {
                 c.text(font, "Night light", l, y, 14.0, rgb(CREAM, 1.0));

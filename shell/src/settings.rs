@@ -46,6 +46,49 @@ pub enum Night {
     Always,
 }
 
+/// How much the PC may use. The names are ours, the work is done by power-profiles-daemon.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Power {
+    Quiet,
+    #[default]
+    Normal,
+    Fast,
+}
+
+impl Power {
+    const ALL: [(Power, &str, &str); 3] =
+        [(Power::Quiet, "quiet", "power-saver"), (Power::Normal, "normal", "balanced"), (Power::Fast, "fast", "performance")];
+
+    pub fn name(self) -> &'static str {
+        Self::ALL[self as usize].1
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.iter().find(|p| p.1 == s).map(|p| p.0)
+    }
+    pub fn next(self) -> Self {
+        Self::ALL[(self as usize + 1) % 3].0
+    }
+    fn apply(self) {
+        static LAST: Mutex<Option<Power>> = Mutex::new(None);
+        let Ok(mut last) = LAST.lock() else { return };
+        // Untouched, it is left as it is.
+        if *last == Some(self) || (last.is_none() && self == Power::Normal) {
+            return;
+        }
+        const AT: [&str; 6] = [
+            "set-property",
+            "org.freedesktop.UPower.PowerProfiles",
+            "/org/freedesktop/UPower/PowerProfiles",
+            "org.freedesktop.UPower.PowerProfiles",
+            "ActiveProfile",
+            "s",
+        ];
+        quiet(Command::new("busctl").args(AT).arg(Self::ALL[self as usize].2));
+        *last = Some(self);
+    }
+}
+
 impl Night {
     pub fn name(self) -> &'static str {
         match self {
@@ -79,6 +122,7 @@ fn clock(text: &str) -> Option<String> {
 pub struct Settings {
     pub glass: Glass,
     pub night: Night,
+    pub power: Power,
     /// When the evening begins, and when it is over.
     pub night_from: String,
     pub night_to: String,
@@ -160,6 +204,7 @@ impl Default for Settings {
         Self {
             glass: Glass::Bend,
             night: Night::Off,
+            power: Power::Normal,
             night_from: "19:00".into(),
             night_to: "06:00".into(),
             night_warmth: 4000,
@@ -389,6 +434,7 @@ impl Settings {
             ]));
         }
         self.apply_night();
+        self.power.apply();
         set("Effect-lwkglass", "Level", &(self.glass as i32).to_string());
         set("Effect-lwkglass", "CursorLight", if self.cursor_light { "true" } else { "false" });
         set("Effect-lwkviews", "Corners", if self.corners { "true" } else { "false" });
@@ -480,6 +526,7 @@ pub fn command(args: &[String]) -> i32 {
         [] | ["list"] => {
             println!("{:<14} {}", "glass", s.glass.name());
             println!("{:<14} {}, {} to {}, {}", "night", s.night.name(), s.night_from, s.night_to, s.night_warmth);
+            println!("{:<14} {}", "power", s.power.name());
             for (name, ..) in SWITCHES {
                 println!("{name:<14} {}", if s.switch(name).is_some_and(|on| *on) { "on" } else { "off" });
             }
@@ -511,6 +558,13 @@ pub fn command(args: &[String]) -> i32 {
             (_, Ok(warmth @ 1000..=6500)) => s.night_warmth = warmth,
             _ => {
                 eprintln!("Night light can be off, evening or always, or a number from 1000 (warm) to 6500.");
+                return 2;
+            }
+        },
+        ["power", word] => match Power::parse(word) {
+            Some(p) => s.power = p,
+            None => {
+                eprintln!("Power can be quiet, normal or fast.");
                 return 2;
             }
         },
@@ -552,7 +606,7 @@ pub fn command(args: &[String]) -> i32 {
         ["reset"] => s = Settings::default(),
         _ => {
             eprintln!(
-                "lwk list\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk weather <city>|off\nlwk github <name>|off\nlwk projects <folder> ...\nlwk screens beside|same|other|own\nlwk stage\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
+                "lwk list\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk power quiet|normal|fast\nlwk weather <city>|off\nlwk github <name>|off\nlwk projects <folder> ...\nlwk screens beside|same|other|own\nlwk stage\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
                 WORDS.join("|")
             );
             return 2;
@@ -587,6 +641,16 @@ mod tests {
         assert_eq!(s, Settings { glass: Glass::Frost, ..Settings::default() });
         let text = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<Settings>(&text).unwrap(), s);
+    }
+
+    #[test]
+    fn powers() {
+        let mut p = Power::default();
+        for _ in 0..3 {
+            assert_eq!(Power::parse(p.name()), Some(p));
+            p = p.next();
+        }
+        assert_eq!((p, Power::parse("turbo")), (Power::Normal, None));
     }
 
     #[test]

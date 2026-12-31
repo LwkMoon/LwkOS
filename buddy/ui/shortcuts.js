@@ -69,6 +69,7 @@ export function learned(before, after) {
   for (const [name, on] of Object.entries(after.switches ?? {})) if (before.switches?.[name] !== undefined && before.switches[name] !== on) steps.push(`turn ${on ? 'on' : 'off'} ${after.called?.[name] ?? name}`);
   if (after.glass !== before.glass) steps.push(`glass ${after.glass}`);
   if (after.night !== before.night) steps.push(after.night === 'evening' ? 'night light in the evening' : `night light ${after.night === 'always' ? 'on' : 'off'}`);
+  if (after.power !== before.power) steps.push({ quiet: 'battery saver', normal: 'normal power', fast: 'full power' }[after.power]);
   if (after.volume != null && before.volume != null && Math.abs(after.volume - before.volume) > 2) steps.push(`volume ${after.volume}`);
   const had = [...before.apps ?? []];
   for (const app of after.apps ?? []) { const i = had.indexOf(app); if (i >= 0) had.splice(i, 1); else if (!steps.includes(`open ${app}`)) steps.push(`open ${app}`); }

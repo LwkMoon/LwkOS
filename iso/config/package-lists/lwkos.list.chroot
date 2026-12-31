@@ -53,6 +53,16 @@ wpasupplicant
 bluez
 ca-certificates
 
+# Quiet, normal and fast
+power-profiles-daemon
+upower
+
+# More room in the memory, by compressing what is not used right now
+systemd-zram-generator
+
+# Nobody from outside gets in
+nftables
+
 # Something to look at through the glass
 foot
 pciutils

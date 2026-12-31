@@ -198,6 +198,7 @@ fn fitting(words: &[&str]) -> bool {
         ["on" | "off", name] => name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'),
         ["glass", "bend" | "frost" | "solid"]
         | ["night", "off" | "evening" | "always"]
+        | ["power", "quiet" | "normal" | "fast"]
         | ["screens", "beside" | "same" | "other" | "own"] => true,
         ["weather", city] => city.chars().count() <= 60 && !city.starts_with('-'),
         [word] => ["record", "color", "text", "emoji", "switches", "launcher", "mic", "brighter", "darker"].contains(word),
