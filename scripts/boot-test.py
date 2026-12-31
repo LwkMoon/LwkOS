@@ -143,6 +143,17 @@ def gold(image, box):
 def differs(a, b, box):
     return sum(1 for p in ImageChops.difference(a.crop(box), b.crop(box)).convert("L").getdata() if p > 12)
 
+def find_buttons(image, order):
+    """The middle of the first of three round window buttons, told by their colours."""
+    px = image.load()
+    colours = {"X": (233, 162, 61), "I": (244, 200, 119), "A": (255, 227, 176)}
+    like = lambda x, y, c: all(abs(a - b) < 14 for a, b in zip(px[x, y], colours[c]))
+    for y in range(36, HEIGHT - 120):
+        for x in range(8, WIDTH - 60):
+            if all(like(x + 22 * i + dx, y + dy, c) for i, c in enumerate(order) for dx, dy in ((0, 0), (-5, 0), (5, 0), (0, -5), (0, 5))):
+                return x, y
+    return None
+
 def find_moon(image):
     """The middle of the moon in the dock: the densest spot of its colour below the upper rim."""
     px = image.load()
@@ -361,9 +372,54 @@ if up:
             inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot") + " > /dev/null 2>&1 &")
             time.sleep(1.5)
         check("true" in inside(as_user("busctl --user call org.kde.KWin /Effects org.kde.kwin.Effects isEffectLoaded s lwkviews")), "KWin has loaded LwkViews")
+        # The frame of a third window: round buttons on the left, in gold.
+        before = windows()
+        inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot") + " > /dev/null 2>&1 &")
+        check(until_true(lambda: windows() not in ("", before)), "a third window opens")
+        move(683, 60)
+        time.sleep(1.5)
+        calm = shot("43-frame")
+        spot = find_buttons(calm, "XIA")
+        check(spot is not None, f"a window has round gold buttons on the left: {spot}")
+        if spot:
+            x, y = spot
+            move(x, y)
+            time.sleep(0.8)
+            signs = shot("44-signs")
+            marks = [differs(calm, signs, (x + d - 4, y - 4, x + d + 5, y + 5)) for d in (0, 22, 44)]
+            check(min(marks) >= 5, f"under the cursor all three show their signs: {marks}")
+            click(x + 44, y)
+            time.sleep(1.5)
+            move(683, 400)
+            time.sleep(1)
+            large = find_buttons(shot("45-maximised"), "XIA")
+            check(large is not None and large[0] < 30 and large[1] < 60, f"the third one fills the screen: {large}")
+            if large:
+                click(large[0] + 44, large[1])
+                time.sleep(1.5)
+                move(683, 60)
+                time.sleep(1)
+            check(find_buttons(shot("46-restored"), "XIA") == spot, "and puts the window back")
+        inside(as_user("lwk off buttons_left"))
+        time.sleep(2)
+        right = find_buttons(shot("47-buttons-right"), "IAX")
+        check(right is not None and spot is not None and right[0] > spot[0] + 200, f"a switch moves them to the right: {right}")
+        inside(as_user("lwk on buttons_left"))
+        time.sleep(2)
+        check(spot is not None and find_buttons(shot("48-buttons-left"), "XIA") == spot, "and back to the left")
+        if spot:
+            click(x + 22, y)
+            time.sleep(1.5)
+            check(find_buttons(shot("49-minimised"), "XIA") != spot and windows() != before, "the second one only puts the window away")
+            click(683, 730)
+            time.sleep(1.5)
+        spot = find_buttons(shot("49-again"), "XIA")
+        if spot:
+            click(*spot)
+        check(until_true(lambda: windows() == before), "the first one closes the window")
+        move(683, 60)
+        time.sleep(1.5)
         plain = shot("50-two-windows")
-        # The frame of the window in front: round buttons on the left, in gold.
-        shot("50-frame")
         log = inside("journalctl -b --no-pager | grep -iE 'decoration|frame|lwkviews|qml' | tail -15")
         if log:
             print("      " + log.replace("\n", "\n      "))
