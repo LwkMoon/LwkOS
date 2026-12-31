@@ -7,6 +7,7 @@ use crate::music;
 use crate::notch::{HEIGHT, Press, Shown, WIDTH};
 use crate::notices::{Notice, Said};
 use crate::settings::NOTCH_PAGE;
+use crate::today::{self, Told, Wish};
 
 /// How long the cursor rests on it before it opens.
 const HOVER: Duration = Duration::from_millis(120);
@@ -31,7 +32,7 @@ impl Shell {
         if !self.settings.clipboard {
             self.notch.clips.clear();
         }
-        if !self.notch.tab.exists(self.settings.clipboard, self.settings.files) {
+        if !self.notch.tab.exists(self.settings.clipboard, self.settings.files, self.settings.today) {
             self.notch.show(Tab::Home);
         }
         if self.island.is_none() {
@@ -127,6 +128,11 @@ impl Shell {
             halo: self.settings.halo,
             clipboard: self.settings.clipboard,
             files: self.settings.files,
+            today: self.settings.today,
+            weather: self.weather.as_ref(),
+            github: &self.settings.github,
+            builds: self.builds.as_deref(),
+            city: self.settings.place.is_some(),
         };
         let c = self.notch.draw(&shown, sheet.scale).ok_or("no room for the notch")?;
         // What was there has to go as well.
@@ -308,6 +314,14 @@ impl Shell {
                 // It has to be gone from the picture.
                 self.shoot(super::pick::Ask::Part, Duration::from_millis(450));
             }
+            Press::Tell(what) => {
+                self.notch.open = false;
+                self.open(Kind::Wanted(what));
+            }
+            Press::Web(url) => {
+                (self.notch.open, self.notch.pop) = (false, None);
+                super::spawn(Command::new("xdg-open").arg(url));
+            }
             Press::Copy(i) => {
                 if let Some(clip) = self.notch.clips.get(i).cloned() {
                     thread::spawn(move || clip.copy().unwrap_or_else(|e| eprintln!("cannot copy: {e}")));
@@ -343,6 +357,30 @@ impl Shell {
         if let Some(track) = &self.track {
             music::order(track, what);
         }
+    }
+
+    pub(super) fn hear_today(&mut self, told: Told) {
+        match told {
+            Told::Weather(weather) => self.weather = weather,
+            Told::Builds(new) => {
+                let over = self.builds.as_deref().zip(new.as_deref()).and_then(|(old, new)| today::finished(old, new));
+                self.builds = new;
+                if let Some(build) = over {
+                    self.pop(Pop::Build(build));
+                }
+            }
+        }
+        self.dirty_notch();
+    }
+
+    /// Says what the page with the weather should know.
+    pub(super) fn wish(&mut self) {
+        let s = &self.settings;
+        let wish = match s.today && s.notch {
+            true => Wish { place: s.place.clone(), fahrenheit: s.fahrenheit, github: s.github.clone() },
+            false => Wish::default(),
+        };
+        let _ = self.wishes.send(wish);
     }
 
     pub(super) fn hear_notice(&mut self, said: Said) {

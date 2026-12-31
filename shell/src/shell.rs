@@ -14,7 +14,7 @@ use crate::find::{Act, Hit, Used};
 use crate::icons::{self, Shelf};
 use crate::launcher::leave_tiles;
 use crate::launcher::{self, Launcher, Step, icon_on_tile};
-use crate::menu::{self, Order, Row, Side, Slide};
+use crate::menu::{self, Order, Row, Side, Slide, Wanted};
 use crate::motion::{HOP, Placed, Slot, Spring, Wave, hop, row};
 use crate::music::{self, Track};
 use crate::notch::{Notch, Pop, Tab};
@@ -26,6 +26,7 @@ use crate::shot::Seen;
 use crate::status::{self, Network, Status};
 use crate::streams::{self, Streams};
 use crate::theme::*;
+use crate::today::{self, Build, Place, Told, Weather, Wish};
 use crate::top::{self, Spot, Top};
 use crate::tray;
 use crate::wallpaper;
@@ -121,6 +122,9 @@ enum News {
     Streams(Streams),
     /// Who sees through the camera.
     Camera(Option<String>),
+    Today(Told),
+    /// The city that was typed, if there is one.
+    Place(Option<Place>),
     /// A small one of what was saved.
     Kept(Result<Pixmap, String>),
     /// Something was copied.
@@ -216,6 +220,9 @@ pub fn run(drive: bool) -> Fallible<()> {
             eprintln!("lwkshell cannot take the icons of apps: {e}");
         }
     });
+    let (wishes, wished) = mpsc::channel::<Wish>();
+    let to = news.clone();
+    thread::spawn(move || today::watch(&wished, |told| to.send(News::Today(told)).is_ok()));
     let (wake, woken) = mpsc::channel::<()>();
     let wide = Arc::new(AtomicBool::new(false));
     let (to, list_is_open) = (news.clone(), wide.clone());
@@ -273,6 +280,9 @@ pub fn run(drive: bool) -> Fallible<()> {
         status: Status::default(),
         streams: Streams::default(),
         camera: None,
+        wishes,
+        weather: None,
+        builds: Some(Vec::new()),
         air: Air::default(),
         air_known: false,
         say: None,
@@ -314,6 +324,7 @@ pub fn run(drive: bool) -> Fallible<()> {
     shell.look_for_apps();
     shell.shelve(false, shelf_files::load);
     shell.fit_top();
+    shell.wish();
     if drive {
         // After the first pictures, which are always slow.
         let start = Timer::from_duration(Duration::from_secs(3));
@@ -412,6 +423,8 @@ enum Kind {
     Tray(String),
     /// Asks for the password of a network.
     Key(Net),
+    /// Asks for a city or a name.
+    Wanted(Wanted),
     /// Stands on an icon in the dock.
     App(String),
     /// Asks before the PC goes down.
@@ -425,7 +438,7 @@ impl Kind {
     }
     /// Takes the keyboard.
     fn types(&self) -> bool {
-        matches!(self, Kind::Launcher | Kind::Emoji | Kind::Key(_))
+        matches!(self, Kind::Launcher | Kind::Emoji | Kind::Key(_) | Kind::Wanted(_))
     }
 }
 
@@ -496,6 +509,10 @@ struct Shell {
     streams: Streams,
     /// The app that sees through the camera.
     camera: Option<String>,
+    /// What the page with the weather should know.
+    wishes: mpsc::Sender<Wish>,
+    weather: Option<Weather>,
+    builds: Option<Vec<Build>>,
     air: Air,
     /// The radios have been looked at once.
     air_known: bool,
@@ -660,6 +677,18 @@ impl Shell {
                 self.dirty_top();
                 self.dirty_popup();
             }
+            News::Today(told) => self.hear_today(told),
+            News::Place(Some(place)) => {
+                self.settings.place = Some(place);
+                self.close();
+                self.save();
+                self.notch.show(Tab::Today);
+                self.toggle_notch();
+            }
+            News::Place(None) => {
+                self.say = Some("No such city, or no internet".into());
+                self.dirty_popup();
+            }
             News::Mic(off) => self.pop(Pop::Mic(off)),
             News::Shot(seen, ask) => self.hear_shot(seen, ask),
             News::Kept(result) => self.shot_done(result),
@@ -814,6 +843,7 @@ impl Shell {
             self.settings = Settings::load();
             self.dress_track();
             self.fit_top();
+            self.wish();
             self.redraw_all();
         }
         if self.popup.as_ref().is_some_and(|p| p.leaves.is_some_and(|t| t <= Instant::now())) {
@@ -905,6 +935,7 @@ impl Shell {
             Kind::Nets => menu::nets(&self.air, self.say.as_deref()),
             Kind::Things => menu::things(&self.air, self.say.as_deref()),
             Kind::Key(net) => menu::key(net, &self.typed, self.say.as_deref()),
+            Kind::Wanted(what) => menu::wanted(*what, &self.typed, self.say.as_deref()),
             Kind::App(key) => {
                 let windows = self.windows_of(key).len();
                 let installed = self.shelf.apps.iter().any(|a| a.id == *key);
@@ -952,6 +983,7 @@ impl Shell {
                 let at = self.placed.iter().find(|(i, _)| matches!(i, Item::App(k) if k == key)).map(|(_, p)| p.x + p.w / 2.0);
                 (Anchor::BOTTOM | Anchor::LEFT, at.map_or(0.0, |x| x - w as f32 / 2.0).max(0.0))
             }
+            Kind::Wanted(_) => (Anchor::TOP, 0.0),
             _ => (Anchor::BOTTOM, 0.0),
         };
         let surface = self.compositor.create_surface(&self.qh);
@@ -968,6 +1000,9 @@ impl Shell {
             if self.shelf_at.elapsed() > Duration::from_secs(5) {
                 self.look_for_apps();
             }
+        }
+        if matches!(kind, Kind::Wanted(_)) {
+            self.say = None;
         }
         if kind.hangs() {
             let list = matches!(kind, Kind::Nets | Kind::Things);
@@ -1067,6 +1102,28 @@ impl Shell {
                     self.radio(format!("Connecting to {}", net.name), move || air::join(&net.name, lock, None));
                 }
             },
+            Order::Save => {
+                let Some(Kind::Wanted(what)) = self.popup.as_ref().map(|p| p.kind.clone()) else { return };
+                let typed = self.typed.trim().to_string();
+                match what {
+                    Wanted::City if typed.is_empty() => self.settings.place = None,
+                    Wanted::City => {
+                        self.say = Some("Looking for it".into());
+                        let to = self.news.clone();
+                        thread::spawn(move || to.send(News::Place(today::find(&typed))));
+                        return self.dirty_popup();
+                    }
+                    Wanted::Github if typed.is_empty() || today::is_name(&typed) => self.settings.github = typed,
+                    Wanted::Github => {
+                        self.say = Some("GitHub knows no such names".into());
+                        return self.dirty_popup();
+                    }
+                }
+                self.close();
+                self.save();
+                self.notch.show(Tab::Today);
+                self.toggle_notch();
+            }
             Order::Send => {
                 let Some(Kind::Key(net)) = self.popup.as_ref().map(|p| p.kind.clone()) else { return };
                 if self.typed.chars().count() < 5 {
@@ -1292,10 +1349,12 @@ impl Shell {
     }
 
     /// Types into the field for the password.
-    fn press_key_for_net(&mut self, event: &KeyEvent) {
+    fn press_key_in_field(&mut self, event: &KeyEvent) {
+        let wanted = self.popup.as_ref().is_some_and(|p| matches!(p.kind, Kind::Wanted(_)));
         match event.keysym {
+            Keysym::Escape if wanted => return self.close(),
             Keysym::Escape => return self.open(Kind::Nets),
-            Keysym::Return | Keysym::KP_Enter => return self.order(Order::Send),
+            Keysym::Return | Keysym::KP_Enter => return self.order(if wanted { Order::Save } else { Order::Send }),
             Keysym::BackSpace => drop(self.typed.pop()),
             _ if self.modifiers.ctrl || self.modifiers.alt || self.modifiers.logo => return,
             _ if self.typed.len() < 100 => self.typed.extend(event.utf8.iter().flat_map(|t| t.chars()).filter(|c| !c.is_control())),
@@ -1344,8 +1403,8 @@ impl Shell {
             self.press_pick(event);
             return self.show();
         }
-        if self.popup.as_ref().is_some_and(|p| matches!(p.kind, Kind::Key(_))) {
-            self.press_key_for_net(event);
+        if self.popup.as_ref().is_some_and(|p| matches!(p.kind, Kind::Key(_) | Kind::Wanted(_))) {
+            self.press_key_in_field(event);
             return self.show();
         }
         if self.popup.as_ref().is_some_and(|p| p.kind == Kind::Emoji) {

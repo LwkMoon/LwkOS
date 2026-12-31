@@ -24,6 +24,7 @@ mod signs;
 mod status;
 mod streams;
 mod theme;
+mod today;
 mod top;
 mod tray;
 mod wallpaper;

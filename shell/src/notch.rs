@@ -5,6 +5,7 @@ use crate::clips::Clip;
 use crate::files::Held;
 use crate::icons::Shelf;
 use crate::launcher::icon_on_tile;
+use crate::menu::Wanted;
 use crate::motion::Spring;
 use crate::music::Track;
 use crate::notices::Notice;
@@ -12,6 +13,7 @@ use crate::paint::{Canvas, Rect, Type};
 use crate::signs;
 use crate::status::Network;
 use crate::theme::*;
+use crate::today::{Build, Part, Sky, State, Weather};
 use crate::top::{battery, network, speaker};
 use chrono::{Datelike, Days, Local, Months, NaiveDate};
 use std::time::{Duration, Instant};
@@ -47,10 +49,11 @@ pub enum Tab {
     Timer,
     Clips,
     Files,
+    Today,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 6] = [Tab::Home, Tab::Notices, Tab::Calendar, Tab::Timer, Tab::Clips, Tab::Files];
+    pub const ALL: [Tab; 7] = [Tab::Home, Tab::Notices, Tab::Calendar, Tab::Timer, Tab::Clips, Tab::Files, Tab::Today];
 
     fn label(self) -> &'static str {
         match self {
@@ -60,14 +63,16 @@ impl Tab {
             Tab::Timer => "Focus",
             Tab::Clips => "Clipboard",
             Tab::Files => "Shelf",
+            Tab::Today => "Today",
         }
     }
 
     /// Some can be switched off.
-    pub fn exists(self, clipboard: bool, files: bool) -> bool {
+    pub fn exists(self, clipboard: bool, files: bool, today: bool) -> bool {
         match self {
             Tab::Clips => clipboard,
             Tab::Files => files,
+            Tab::Today => today,
             _ => true,
         }
     }
@@ -77,6 +82,7 @@ impl Tab {
             Tab::Home => 176.0,
             Tab::Notices | Tab::Clips => BODY + ROWS as f32 * ROW + 14.0,
             Tab::Calendar => 254.0,
+            Tab::Today => 284.0,
             Tab::Files => BODY + LINES as f32 * CELL.1 + 46.0,
             Tab::Timer => 180.0,
         }
@@ -102,6 +108,8 @@ pub enum Pop {
     Shot(Option<Pixmap>, bool),
     /// The name of a color that was copied, and the color.
     Color(String, [u8; 3]),
+    /// A build on GitHub is through.
+    Build(Build),
     Notice(Notice),
 }
 
@@ -112,6 +120,7 @@ impl Pop {
             Pop::Notice(_) => (420.0, 74.0),
             Pop::Timer(_) => (340.0, 44.0),
             Pop::Shot(Some(_), _) => (340.0, 80.0),
+            Pop::Build(_) => (380.0, 44.0),
             _ => (300.0, 44.0),
         }
     }
@@ -121,7 +130,7 @@ impl Pop {
         match self {
             Pop::Notice(n) => n.stays,
             Pop::Timer(_) => Some(Duration::from_secs(10)),
-            Pop::Shot(..) => Some(Duration::from_secs(4)),
+            Pop::Shot(..) | Pop::Build(_) => Some(Duration::from_secs(4)),
             Pop::Sound(..) | Pop::Light(_) => Some(Duration::from_millis(1600)),
             _ => Some(Duration::from_millis(2600)),
         }
@@ -134,7 +143,7 @@ impl Pop {
 
     /// Hovering keeps it open instead of opening the notch.
     pub fn clickable(&self) -> bool {
-        matches!(self, Pop::Notice(_) | Pop::Timer(_))
+        matches!(self, Pop::Notice(_) | Pop::Timer(_) | Pop::Build(_))
     }
 }
 
@@ -173,6 +182,10 @@ pub enum Press {
     UnshelveAll,
     /// Takes a picture of a part of the screen.
     Snip,
+    /// Asks for the city, or for the name on GitHub.
+    Tell(Wanted),
+    /// A page in the browser.
+    Web(String),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -221,6 +234,13 @@ pub struct Shown<'a> {
     /// Whether the clipboard is remembered, and whether there is a shelf.
     pub clipboard: bool,
     pub files: bool,
+    pub today: bool,
+    pub weather: Option<&'a Weather>,
+    /// Whose builds, and what is known of them.
+    pub github: &'a str,
+    pub builds: Option<&'a [Build]>,
+    /// A city was picked.
+    pub city: bool,
 }
 
 pub struct Notch {
@@ -291,6 +311,16 @@ fn outline(cx: f32, top: f32, w: f32, h: f32, r: f32) -> Vec<(f32, f32)> {
     arc(right - r, bottom - r, r, 90.0, 0.0);
     arc(right + EAR, top + EAR, EAR, 180.0, 270.0);
     points
+}
+
+/// How a build went.
+fn built(c: &mut Canvas, x: f32, y: f32, state: State) {
+    match state {
+        State::Good => signs::tick(c, x, y, rgb(GOLD, 1.0)),
+        State::Bad => signs::cross(c, x, y, rgb(RED, 1.0)),
+        State::Other => c.ring(x, y, 4.4, 1.6, rgb(DIM, 1.0)),
+        State::Runs => c.arc((x, y), 5.0, -90.0, 150.0, 1.8, rgb(AMBER, 1.0)),
+    }
 }
 
 fn clock(seconds: f64) -> String {
@@ -476,6 +506,7 @@ impl Notch {
                 Tab::Timer => self.focus(&mut own, shown, r),
                 Tab::Clips => self.copied(&mut own, shown, r),
                 Tab::Files => self.shelved(&mut own, shown, r),
+                Tab::Today => self.today(&mut own, shown, r),
             }
             put(&mut c, &mut own, large);
         }
@@ -539,7 +570,7 @@ impl Notch {
     fn header(&mut self, c: &mut Canvas, shown: &Shown, r: Rect) {
         let y = r.y + 19.0;
         let mut x = r.x + PAD - 8.0;
-        for tab in Tab::ALL.into_iter().filter(|t| t.exists(shown.clipboard, shown.files)) {
+        for tab in Tab::ALL.into_iter().filter(|t| t.exists(shown.clipboard, shown.files, shown.today)) {
             let on = self.tab == tab;
             let label = if on { shown.font.width(tab.label(), 12.5) + 9.0 } else { 0.0 };
             let pill = Rect::new(x, y - 12.0, 30.0 + label, 24.0);
@@ -556,11 +587,12 @@ impl Notch {
                 Tab::Timer => signs::clock(c, x + 15.0, y, ink),
                 Tab::Clips => signs::clipboard(c, x + 15.0, y, ink),
                 Tab::Files => signs::shelf(c, x + 15.0, y, ink),
+                Tab::Today => signs::cloud(c, x + 15.0, y, 1.0, ink),
             }
             if tab == Tab::Notices && self.unread > 0 {
                 c.dot(x + 21.0, y - 6.0, 2.8, rgb(GOLD, 1.0));
             }
-            x += pill.w + 2.0;
+            x += pill.w + 0.5;
         }
         let end = r.x + r.w - PAD + 6.0;
         let ink = self.button(c, Rect::new(end - 26.0, y - 13.0, 26.0, 26.0), Press::Switches, 0.7);
@@ -573,7 +605,13 @@ impl Notch {
         let top = r.y + BODY;
         let Some(track) = shown.track else {
             c.text_mid(shown.font, shown.time, r.cx(), top + 32.0, 46.0, rgb(CREAM, 1.0));
-            c.text_mid(shown.font, &Local::now().format("%A, %-d %B").to_string(), r.cx(), top + 74.0, 14.0, rgb(CREAM, 0.62));
+            let mut date = Local::now().format("%A, %-d %B").to_string();
+            if let Some(w) = shown.weather {
+                date = format!("{date}   {}\u{b0}", w.now);
+                let wide = shown.font.width(&date, 14.0);
+                signs::sky(c, r.cx() + wide / 2.0 + 14.0, top + 74.0, 0.9, w.sky, w.day);
+            }
+            c.text_mid(shown.font, &date, r.cx(), top + 74.0, 14.0, rgb(CREAM, 0.62));
             let news = match self.unread {
                 0 => return,
                 1 => "1 new notification".to_string(),
@@ -626,9 +664,9 @@ impl Notch {
             c.text_mid(shown.font, "Nothing new", r.cx(), top + 100.0, 14.0, rgb(CREAM, 0.62));
             return;
         }
-        let clear = Rect::new(r.x + r.w - PAD - 132.0, r.y + 7.0, 74.0, 24.0);
+        let clear = Rect::new(r.x + r.w - PAD - 100.0, r.y + 7.0, 46.0, 24.0);
         let ink = self.button(c, clear, Press::Clear, 0.7);
-        c.text_mid(shown.font, "Clear all", clear.cx(), clear.cy(), 12.5, ink);
+        c.text_mid(shown.font, "Clear", clear.cx(), clear.cy(), 12.5, ink);
         let list: Vec<Notice> = self.notices.iter().skip(self.scroll).take(ROWS).cloned().collect();
         for (i, n) in list.iter().enumerate() {
             let row = Rect::new(r.x + 10.0, top + i as f32 * ROW, r.w - 20.0, ROW - 2.0);
@@ -668,9 +706,9 @@ impl Notch {
             signs::shelf(c, r.cx(), top + 58.0, rgb(AMBER, 0.6));
             c.text_mid(shown.font, "Drop files here to keep them close", r.cx(), top + 86.0, 14.0, rgb(CREAM, 0.62));
         } else {
-            let clear = Rect::new(r.x + r.w - PAD - 132.0, r.y + 7.0, 74.0, 24.0);
+            let clear = Rect::new(r.x + r.w - PAD - 100.0, r.y + 7.0, 46.0, 24.0);
             let ink = self.button(c, clear, Press::UnshelveAll, 0.7);
-            c.text_mid(shown.font, "Clear all", clear.cx(), clear.cy(), 12.5, ink);
+            c.text_mid(shown.font, "Clear", clear.cx(), clear.cy(), 12.5, ink);
         }
         let from = self.scroll * COLUMNS;
         for (i, held) in self.files.clone().iter().enumerate().skip(from).take(LINES * COLUMNS) {
@@ -704,9 +742,9 @@ impl Notch {
             c.text_mid(shown.font, "Nothing copied yet", r.cx(), top + 100.0, 14.0, rgb(CREAM, 0.62));
             return;
         }
-        let clear = Rect::new(r.x + r.w - PAD - 132.0, r.y + 7.0, 74.0, 24.0);
+        let clear = Rect::new(r.x + r.w - PAD - 100.0, r.y + 7.0, 46.0, 24.0);
         let ink = self.button(c, clear, Press::ForgetAll, 0.7);
-        c.text_mid(shown.font, "Clear all", clear.cx(), clear.cy(), 12.5, ink);
+        c.text_mid(shown.font, "Clear", clear.cx(), clear.cy(), 12.5, ink);
         for i in 0..ROWS.min(self.clips.len() - self.scroll) {
             let at = self.scroll + i;
             let row = Rect::new(r.x + 10.0, top + i as f32 * ROW, r.w - 20.0, ROW - 2.0);
@@ -764,6 +802,76 @@ impl Notch {
             };
             c.text_mid(shown.font, &day.day().to_string(), x, y, 13.0, ink);
         }
+    }
+
+    /// The weather, and the builds under it.
+    fn today(&mut self, c: &mut Canvas, shown: &Shown, r: Rect) {
+        let top = r.y + BODY + 4.0;
+        let (l, right) = (r.x + PAD, r.x + r.w - PAD);
+        if let Some(w) = shown.weather {
+            signs::sky(c, l + 22.0, top + 24.0, 2.1, w.sky, w.day);
+            let now = format!("{}\u{b0}", w.now);
+            c.text(shown.font, &now, l + 50.0, top + 24.0, 34.0, rgb(CREAM, 1.0));
+            let x = l + 62.0 + shown.font.width(&now, 34.0);
+            c.text(shown.font, w.sky.name(), x, top + 16.0, 14.0, rgb(GOLD, 1.0));
+            c.text(shown.font, &format!("Feels like {}\u{b0}", w.feels), x, top + 34.0, 12.0, rgb(DIM, 1.0));
+            let place = shown.font.head(&w.place, 12.5, 130.0);
+            let pill = Rect::new(right - shown.font.width(&place, 12.5) - 20.0, top + 4.0, shown.font.width(&place, 12.5) + 20.0, 24.0);
+            let ink = self.button(c, pill, Press::Tell(Wanted::City), 0.7);
+            c.text_mid(shown.font, &place, pill.cx(), pill.cy(), 12.5, ink);
+            let parts: Vec<&Part> = w.hours.iter().take(5).chain(w.days.iter().take(5)).collect();
+            let wide = (right - l) / parts.len().max(1) as f32;
+            for (i, part) in parts.iter().enumerate() {
+                let x = l + (i as f32 + 0.5) * wide;
+                if i == w.hours.len().min(5) {
+                    c.fill(Rect::new(x - wide / 2.0, top + 62.0, 1.0, 52.0), 0.0, rgb(AMBER, 0.28));
+                }
+                c.text_mid(shown.font, &part.when, x, top + 62.0, 11.0, rgb(DIM, 1.0));
+                signs::sky(c, x, top + 84.0, 0.95, part.sky, part.day);
+                c.text_mid(shown.font, &format!("{}\u{b0}", part.high), x, top + 108.0, 12.5, rgb(CREAM, 1.0));
+            }
+        } else {
+            signs::sky(c, r.cx(), top + 34.0, 2.1, Sky::Some, true);
+            if shown.city {
+                c.text_mid(shown.font, "Asking for the weather", r.cx(), top + 82.0, 13.5, rgb(CREAM, 0.62));
+            } else {
+                self.wide_button(c, shown, r.cx(), top + 82.0, "Pick your city", Press::Tell(Wanted::City));
+            }
+        }
+        let top = top + 124.0;
+        c.fill(Rect::new(l, top, right - l, 1.0), 0.0, rgb(AMBER, 0.28));
+        if shown.github.is_empty() {
+            return self.wide_button(c, shown, r.cx(), top + 56.0, "Show my builds on GitHub", Press::Tell(Wanted::Github));
+        }
+        let note = match shown.builds {
+            None => "GitHub does not answer",
+            Some([]) => "No builds yet",
+            Some(_) => "",
+        };
+        if !note.is_empty() {
+            c.text_mid(shown.font, note, r.cx(), top + 42.0, 13.5, rgb(CREAM, 0.62));
+            return self.wide_button(c, shown, r.cx(), top + 76.0, shown.github, Press::Tell(Wanted::Github));
+        }
+        for (i, b) in shown.builds.unwrap_or_default().iter().take(3).enumerate() {
+            let row = Rect::new(r.x + 10.0, top + 7.0 + i as f32 * 36.0, r.w - 20.0, 34.0);
+            if self.cursor.is_some_and(|(x, y)| row.has(x, y)) {
+                c.fill(row, 10.0, rgb(GOLD, 0.15));
+            }
+            self.spots.push((row, Press::Web(b.url.clone())));
+            built(c, row.x + 18.0, row.cy(), b.state);
+            let repo = shown.font.head(&b.repo, 13.5, 130.0);
+            c.text(shown.font, &repo, row.x + 36.0, row.cy(), 13.5, rgb(CREAM, 1.0));
+            let x = row.x + 48.0 + shown.font.width(&repo, 13.5);
+            c.text(shown.font, &shown.font.head(&b.title, 12.5, row.x + row.w - x - 10.0), x, row.cy(), 12.5, rgb(CREAM, 0.62));
+        }
+    }
+
+    fn wide_button(&mut self, c: &mut Canvas, shown: &Shown, x: f32, y: f32, text: &str, press: Press) {
+        let wide = shown.font.width(text, 13.0) + 32.0;
+        let r = Rect::new(x - wide / 2.0, y - 14.0, wide, 28.0);
+        c.fill(r, 14.0, rgb(TILE, 1.0));
+        let ink = self.button(c, r, press, 0.85);
+        c.text_mid(shown.font, text, x, y, 13.0, ink);
     }
 
     fn focus(&mut self, c: &mut Canvas, shown: &Shown, r: Rect) {
@@ -854,6 +962,11 @@ impl Notch {
             Pop::Shot(None, _) => {
                 words("No screenshot", "Something went wrong", rgb(RED, 1.0));
                 signs::cross(c, x, y, rgb(RED, 1.0));
+            }
+            Pop::Build(b) => {
+                words(&b.repo, if b.state == State::Good { "Build passed" } else { "Build failed" }, white);
+                built(c, x, y, b.state);
+                self.spots.push((r, Press::Web(b.url.clone())));
             }
             Pop::Color(name, [red, green, blue]) => {
                 words(name, "Copied", white);
@@ -990,7 +1103,37 @@ mod tests {
 
     fn with<T>(track: Option<&Track>, f: impl FnOnce(&Shown) -> T) -> T {
         let (font, shelf) = (Type::load(), Shelf::default());
-        f(&Shown { font: &font, shelf: &shelf, track, time: "12:34", quiet: true, wave: true, halo: true, clipboard: true, files: true })
+        let part = |high| Part { when: "13:00".into(), sky: Sky::Rain, day: true, high, low: 3 };
+        let weather = Weather {
+            place: "A city with a long name somewhere".into(),
+            now: -12,
+            feels: -20,
+            sky: Sky::Storm,
+            day: false,
+            hours: (0..6).map(part).collect(),
+            days: (0..5).map(part).collect(),
+        };
+        let build =
+            |state| Build { id: 1, repo: "A-long-name".repeat(4), title: "Words ".repeat(30), state, url: "https://github.com/a".into() };
+        let builds = [State::Runs, State::Good, State::Bad, State::Other].map(build);
+        // With music everything is known, without it nothing yet.
+        let known = track.is_some();
+        f(&Shown {
+            font: &font,
+            shelf: &shelf,
+            track,
+            time: "12:34",
+            quiet: true,
+            wave: true,
+            halo: true,
+            clipboard: true,
+            files: true,
+            today: true,
+            weather: known.then_some(&weather),
+            github: if known { "LwkMoon" } else { "" },
+            builds: Some(if known { &builds } else { &[] }),
+            city: known,
+        })
     }
 
     #[test]

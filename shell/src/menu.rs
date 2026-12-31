@@ -37,6 +37,8 @@ pub enum Order {
     Leave(Act),
     Launcher,
     Cancel,
+    /// Takes the city or the name that was typed.
+    Save,
     /// Another window of an app.
     New(String),
     /// Into the dock, or out of it.
@@ -84,8 +86,8 @@ pub enum Row {
     Net(Net),
     Thing(Thing),
     Note(String),
-    /// What is typed.
-    Field(String),
+    /// What is typed, and what belongs there.
+    Field(String, &'static str),
     Choice(Choice),
 }
 
@@ -101,7 +103,7 @@ impl Row {
         if let Row::Choice(c) = self {
             return c.enabled;
         }
-        !matches!(self, Row::Head(_) | Row::Line | Row::Text(..) | Row::Gap | Row::Note(_) | Row::Field(_))
+        !matches!(self, Row::Head(_) | Row::Line | Row::Text(..) | Row::Gap | Row::Note(_) | Row::Field(..))
     }
 }
 
@@ -228,10 +230,31 @@ pub fn things(air: &Air, say: Option<&str>) -> Vec<Row> {
 
 /// Asks for the password of a network.
 pub fn key(net: &Net, typed: &str, say: Option<&str>) -> Vec<Row> {
-    let mut rows = vec![Row::Head(net.name.clone()), Row::Field(typed.into())];
+    let mut rows = vec![Row::Head(net.name.clone()), Row::Field(typed.into(), "Password")];
     rows.extend(say.map(|s| Row::Note(s.into())));
     rows.extend([Row::Do(Order::Send, "Connect".into()), Row::Do(Order::Cancel, "Cancel".into())]);
     rows
+}
+
+/// Asks where the weather is wanted, or whose builds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Wanted {
+    City,
+    Github,
+}
+
+pub fn wanted(what: Wanted, typed: &str, say: Option<&str>) -> Vec<Row> {
+    let (head, field, note) = match what {
+        Wanted::City => ("Weather", "Your city", "Asks open-meteo.com, without a name"),
+        Wanted::Github => ("Builds on GitHub", "Your name there", "Shows public projects"),
+    };
+    vec![
+        Row::Head(head.into()),
+        Row::Field(typed.into(), field),
+        Row::Note(say.unwrap_or(note).into()),
+        Row::Do(Order::Save, "Save".into()),
+        Row::Do(Order::Cancel, "Cancel".into()),
+    ]
 }
 
 pub fn app(key: &str, name: &str, windows: usize, installed: bool, pinned: bool) -> Vec<Row> {
@@ -407,12 +430,12 @@ pub fn draw(c: &mut Canvas, font: &Type, rows: &[Row], slab: Rect, cursor: Optio
                 c.text(font, &right, r - used, y, 13.0, rgb(DIM, 1.0));
             }
             Row::Note(text) => c.text_mid(font, &font.head(text, 13.0, r - l), slab.cx(), y, 13.0, rgb(DIM, 1.0)),
-            Row::Field(text) => {
+            Row::Field(text, what) => {
                 let field = Rect::new(l, y - 14.0, r - l, 28.0);
                 c.fill(field, 9.0, rgb(TILE, 0.9));
                 c.outline(field.grow(-0.5), 9.0, 1.0, rgb(GOLD, 0.8));
                 let end = if text.is_empty() {
-                    c.text(font, "Password", l + 12.0, y, 14.0, rgb(DIM, 1.0));
+                    c.text(font, what, l + 12.0, y, 14.0, rgb(DIM, 1.0));
                     l + 10.0
                 } else {
                     let shown = font.tail(text, 14.0, field.w - 26.0);
@@ -513,6 +536,7 @@ mod tests {
         let mut all = vec![moon(), center(&Status::default(), &none, &set, &Streams::default(), None), busy, app("a", "A", 2, true, true)];
         all.extend([ask(Act::Off), long, nets(&none, None), things(&air, None), things(&none, None), key(&net, "secret", Some("No"))]);
         all.extend(pages);
+        all.extend([wanted(Wanted::City, "", None), wanted(Wanted::Github, "LwkMoon", Some("No"))]);
         let one = Choice { id: 1, label: "A choice".into(), on: Some(true), enabled: true, deeper: false, line: false };
         let faint = Choice { enabled: false, deeper: true, on: None, ..one.clone() };
         all.push(tray(&tray::Menu { key: String::new(), head: "App".into(), choices: vec![vec![one, faint]; 30].concat() }));

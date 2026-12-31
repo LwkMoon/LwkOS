@@ -835,6 +835,33 @@ if up:
         inside("pkill -x foot")
         until_true(lambda: windows() == "0")
 
+        # The page with the weather. The services may be busy, that is not our fault.
+        def today(name):
+            inside(as_user("lwk notch"))
+            click(716, 19)
+            time.sleep(1.2)
+            return shot(name)
+        today("92-today-empty")
+        click(683, 124)
+        time.sleep(1)
+        write("Karachi")
+        time.sleep(0.6)
+        shot("93-city")
+        keys("ret")
+        found = until_true(lambda: '"Karachi"' in inside("cat /home/lwk/.config/lwkos/*.json"), 20)
+        answers = inside("curl -so /dev/null -w '%{http_code}' -m 10 'https://geocoding-api.open-meteo.com/v1/search?count=1&name=Karachi'")
+        check(found or answers != "200", f"a city is found by its name ({answers})")
+        inside(as_user("lwk github LwkMoon"))
+        time.sleep(9)
+        move(200, 400)
+        time.sleep(2)
+        today("94-today")
+        move(200, 400)
+        time.sleep(2)
+        print("      github: " + inside("curl -s -m 10 https://api.github.com/rate_limit | head -c 300 | tr -d ' \\n'"))
+        inside(as_user("lwk weather off") + "; " + as_user("lwk github off"))
+        time.sleep(1)
+
         # Two Wi-Fi cards that only exist in the machine: one makes a network, the other joins it.
         said = inside("""modprobe mac80211_hwsim radios=2; sleep 4
 nmcli con add type wifi ifname wlan1 con-name ap autoconnect no ssid LwkMoon mode ap wifi-sec.key-mgmt wpa-psk wifi-sec.psk lwkmoon123 ipv4.method manual ipv4.addresses 10.9.0.1/24 ipv6.method disabled

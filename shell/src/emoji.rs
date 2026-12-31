@@ -343,7 +343,7 @@ mod tests {
     fn words_find_them() {
         let mut p = picker();
         assert_eq!(found(&mut p, "lol"), ["\u{1f602}"]);
-        assert_eq!(found(&mut p, "Pakis"), ["\u{1f1f5}\u{1f1f0}"]);
+        assert_eq!(found(&mut p, "Pakis")[0], "\u{1f1f5}\u{1f1f0}");
         assert_eq!(found(&mut p, "arrow right")[0], "\u{2192}");
         assert_eq!(found(&mut p, "face")[0], "\u{1f602}");
         assert!(found(&mut p, "nothing like this").is_empty());

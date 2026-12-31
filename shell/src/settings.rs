@@ -1,5 +1,6 @@
 //! What is switched on. Kept in `~/.config/lwkos/settings.json`.
 
+use crate::today::{self, Place};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -113,6 +114,13 @@ pub struct Settings {
     pub clipboard: bool,
     /// Files can be dropped on the notch.
     pub files: bool,
+    /// The page with the weather and the builds.
+    pub today: bool,
+    /// Where the weather is asked for. Nothing until somebody types a city.
+    pub place: Option<Place>,
+    pub fahrenheit: bool,
+    /// Whose builds are shown.
+    pub github: String,
     pub stars: bool,
     pub notch: bool,
     pub wave: bool,
@@ -155,6 +163,10 @@ impl Default for Settings {
             covers: true,
             clipboard: true,
             files: true,
+            today: true,
+            place: None,
+            fahrenheit: false,
+            github: String::new(),
             stars: true,
             notch: true,
             wave: true,
@@ -173,7 +185,7 @@ pub const PAGES: [&str; 4] = ["Look", "Dock", "Menu bar", "Notch"];
 pub const NOTCH_PAGE: usize = 3;
 
 /// Every switch: its name in the file, what the panel calls it, and its page.
-pub const SWITCHES: [(&str, &str, usize); 28] = [
+pub const SWITCHES: [(&str, &str, usize); 30] = [
     ("cursor_light", "Light under the cursor", 0),
     ("halo", "Gold halo", 0),
     ("stars", "Stars around the eclipse", 0),
@@ -198,6 +210,8 @@ pub const SWITCHES: [(&str, &str, usize); 28] = [
     ("covers", "Album covers from the internet", NOTCH_PAGE),
     ("clipboard", "Remember what was copied", NOTCH_PAGE),
     ("files", "Shelf for files", NOTCH_PAGE),
+    ("today", "Weather and builds", NOTCH_PAGE),
+    ("fahrenheit", "Fahrenheit", NOTCH_PAGE),
     ("pops", "Pop-ups for sound, battery, Wi-Fi", NOTCH_PAGE),
     ("notices", "Pop-ups for notifications", NOTCH_PAGE),
     ("quiet", "Do not disturb", NOTCH_PAGE),
@@ -249,6 +263,8 @@ impl Settings {
             "buttons_left" => &mut self.buttons_left,
             "shot_copy" => &mut self.shot_copy,
             "stars" => &mut self.stars,
+            "today" => &mut self.today,
+            "fahrenheit" => &mut self.fahrenheit,
             "notch" => &mut self.notch,
             "wave" => &mut self.wave,
             "covers" => &mut self.covers,
@@ -410,6 +426,16 @@ pub fn command(args: &[String]) -> i32 {
                 return 2;
             }
         },
+        ["weather", "off"] => s.place = None,
+        ["weather", ref city @ ..] if !city.is_empty() => match today::find(&city.join(" ")) {
+            Some(place) => s.place = Some(place),
+            None => {
+                eprintln!("No such city, or no internet.");
+                return 2;
+            }
+        },
+        ["github", "off"] => s.github.clear(),
+        ["github", name] if today::is_name(name) => s.github = name.into(),
         ["wallpaper", "eclipse"] => s.wallpaper = "eclipse".into(),
         ["wallpaper", file] => match std::fs::canonicalize(file).ok().and_then(|f| f.to_str().map(String::from)) {
             Some(f) => s.wallpaper = f,
@@ -433,7 +459,7 @@ pub fn command(args: &[String]) -> i32 {
         ["reset"] => s = Settings::default(),
         _ => {
             eprintln!(
-                "lwk list\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
+                "lwk list\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk weather <city>|off\nlwk github <name>|off\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
                 WORDS.join("|")
             );
             return 2;

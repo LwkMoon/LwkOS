@@ -1,6 +1,8 @@
 //! Small signs, drawn with lines. `x` and `y` are always the middle.
 
 use crate::paint::{Canvas, Rect};
+use crate::theme::*;
+use crate::today::Sky;
 use tiny_skia::Color;
 
 pub fn play(c: &mut Canvas, x: f32, y: f32, u: f32, ink: Color) {
@@ -116,6 +118,64 @@ pub fn microphone(c: &mut Canvas, x: f32, y: f32, off: bool, ink: Color) {
 pub fn camera(c: &mut Canvas, x: f32, y: f32, ink: Color) {
     c.fill(Rect::new(x - 7.0, y - 4.4, 9.4, 8.8), 2.2, ink);
     c.polygon(&[(x + 3.4, y - 1.0), (x + 7.0, y - 3.6), (x + 7.0, y + 3.6), (x + 3.4, y + 1.0)], ink);
+}
+
+pub fn cloud(c: &mut Canvas, x: f32, y: f32, u: f32, ink: Color) {
+    c.dot(x - 3.6 * u, y + 0.8 * u, 3.0 * u, ink);
+    c.dot(x + 0.4 * u, y - 1.6 * u, 4.2 * u, ink);
+    c.dot(x + 4.4 * u, y + 1.0 * u, 2.8 * u, ink);
+    c.fill(Rect::new(x - 3.6 * u, y - 0.4 * u, 8.0 * u, 4.2 * u), 1.0 * u, ink);
+}
+
+/// The sky. `u` is its size, 1 for small letters.
+pub fn sky(c: &mut Canvas, x: f32, y: f32, u: f32, sky: Sky, day: bool) {
+    let (gold, cream) = (rgb(GOLD, 1.0), rgb(CREAM, 1.0));
+    let light = |c: &mut Canvas, x: f32, y: f32, u: f32| {
+        if !day {
+            return c.moon(x, y, 5.6 * u, rgb(AMBER, 1.0));
+        }
+        c.dot(x, y, 3.7 * u, gold);
+        for k in 0..8 {
+            let (sin, cos) = (k as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+            c.line(&[(x + 5.4 * u * cos, y + 5.4 * u * sin), (x + 7.2 * u * cos, y + 7.2 * u * sin)], 1.3 * u, gold);
+        }
+    };
+    let drops = |c: &mut Canvas, slope: f32| {
+        for i in [-3.0, 0.4, 3.8] {
+            c.line(&[(x + i * u, y + 4.8 * u), (x + (i - slope) * u, y + 7.6 * u)], 1.3 * u, gold);
+        }
+    };
+    match sky {
+        Sky::Clear => light(c, x, y, u),
+        Sky::Some => {
+            light(c, x + 3.4 * u, y - 2.8 * u, 0.78 * u);
+            cloud(c, x - 1.0 * u, y + 2.0 * u, 0.9 * u, cream);
+        }
+        Sky::Cloudy => cloud(c, x, y, 1.15 * u, cream),
+        Sky::Fog => {
+            for (i, wide) in [(-4.0, 5.0), (0.0, 7.0), (4.0, 5.0)] {
+                c.line(&[(x - wide * u, y + i * u), (x + wide * u, y + i * u)], 1.6 * u, cream);
+            }
+        }
+        Sky::Rain => {
+            cloud(c, x, y - 1.6 * u, u, cream);
+            drops(c, 1.2);
+        }
+        Sky::Snow => {
+            cloud(c, x, y - 1.6 * u, u, cream);
+            for i in [-3.2, 0.4, 4.0] {
+                c.dot(x + i * u, y + 5.8 * u, 1.1 * u, gold);
+            }
+        }
+        Sky::Storm => {
+            cloud(c, x, y - 1.6 * u, u, cream);
+            c.line(
+                &[(x + 1.4 * u, y + 1.6 * u), (x - 1.0 * u, y + 4.8 * u), (x + 1.4 * u, y + 4.8 * u), (x - 0.8 * u, y + 8.0 * u)],
+                1.5 * u,
+                gold,
+            );
+        }
+    }
 }
 
 pub fn sun(c: &mut Canvas, x: f32, y: f32, ink: Color) {
