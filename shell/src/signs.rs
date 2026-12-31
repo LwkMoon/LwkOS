@@ -48,6 +48,13 @@ pub fn bell(c: &mut Canvas, x: f32, y: f32, off: bool, ink: Color) {
     }
 }
 
+pub fn clipboard(c: &mut Canvas, x: f32, y: f32, ink: Color) {
+    c.outline(Rect::new(x - 5.0, y - 5.2, 10.0, 11.6), 2.2, 1.4, ink);
+    c.fill(Rect::new(x - 2.6, y - 7.0, 5.2, 3.4), 1.4, ink);
+    c.line(&[(x - 2.2, y + 0.2), (x + 2.2, y + 0.2)], 1.3, ink);
+    c.line(&[(x - 2.2, y + 3.0), (x + 1.0, y + 3.0)], 1.3, ink);
+}
+
 pub fn calendar(c: &mut Canvas, x: f32, y: f32, ink: Color) {
     c.outline(Rect::new(x - 6.0, y - 5.0, 12.0, 11.0), 2.4, 1.4, ink);
     c.line(&[(x - 5.6, y - 1.6), (x + 5.6, y - 1.6)], 1.4, ink);

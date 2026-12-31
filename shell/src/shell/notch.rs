@@ -28,6 +28,9 @@ pub(super) struct Dates {
 impl Shell {
     /// Makes its window. It has to be younger than the menu bar to lie over it.
     pub(super) fn fit_notch(&mut self) {
+        if !self.settings.clipboard {
+            self.notch.clips.clear();
+        }
         if self.island.is_none() {
             let surface = self.compositor.create_surface(&self.qh);
             let layer = self.layers.create_layer_surface(&self.qh, surface, Layer::Top, Some("dock"), None);
@@ -119,6 +122,7 @@ impl Shell {
             quiet: self.settings.quiet,
             wave: self.settings.wave,
             halo: self.settings.halo,
+            clipboard: self.settings.clipboard,
         };
         let c = self.notch.draw(&shown, sheet.scale).ok_or("no room for the notch")?;
         // What was there has to go as well.
@@ -277,6 +281,12 @@ impl Shell {
             }
             Press::Answer(id, action) => self.answer(id, Some(&action)),
             Press::Drop(id) => self.answer(id, None),
+            Press::Copy(i) => {
+                if let Some(clip) = self.notch.clips.get(i).cloned() {
+                    thread::spawn(move || clip.copy().unwrap_or_else(|e| eprintln!("cannot copy: {e}")));
+                }
+                self.notch.open = false;
+            }
             _ => {}
         }
     }

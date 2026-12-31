@@ -447,6 +447,23 @@ if up:
         keys("esc")
         time.sleep(1)
         check(count() == "3", "Escape takes none")
+        # What was copied is in the notch, passwords are not.
+        for text in ("Lowkey until it ships", "second"):
+            inside(as_user(f"env WAYLAND_DISPLAY=wayland-0 wl-copy '{text}'"))
+            time.sleep(0.6)
+        move(683, 15)
+        time.sleep(1)
+        shot("70-notch")
+        click(655, 19)
+        time.sleep(0.8)
+        shot("71-clipboard")
+        # The second one in the list is the first text.
+        click(640, 116)
+        time.sleep(1)
+        said = inside(as_user("env WAYLAND_DISPLAY=wayland-0 wl-paste"))
+        check(said == "Lowkey until it ships", f"a click in the clipboard copies it again: {said}")
+        move(683, 600)
+        time.sleep(1)
         inside("pkill -x btop; pkill -x foot")
         until_true(lambda: windows() == "0")
         time.sleep(1)

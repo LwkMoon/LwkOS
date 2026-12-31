@@ -4,6 +4,7 @@
 
 mod air;
 mod apps;
+mod clips;
 mod find;
 mod icons;
 mod launcher;

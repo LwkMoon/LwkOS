@@ -2,6 +2,7 @@
 
 use crate::icons;
 use std::collections::HashMap;
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -26,7 +27,8 @@ pub struct Track {
     pub title: String,
     pub artist: String,
     pub art: Option<Arc<Pixmap>>,
-    art_url: String,
+    /// Where the cover is. Players on the net only tell an address.
+    pub art_url: String,
     id: String,
     pub playing: bool,
     /// Seconds. 0 if nobody knows.
@@ -118,6 +120,17 @@ pub fn file(url: &str) -> Option<String> {
         }
     }
     String::from_utf8(out).ok().filter(|p| p.starts_with('/'))
+}
+
+/// Fetches a cover. Only from safe addresses, and nothing large.
+pub fn fetch(url: &str) -> Option<Pixmap> {
+    let safe = url.starts_with("https://") && url.len() < 2000 && !url.contains(|c: char| c.is_whitespace() || c.is_control());
+    if !safe {
+        return None;
+    }
+    let limits = ["-sfgL", "--proto", "=https", "--proto-redir", "=https", "--max-time", "10", "--max-filesize", "6000000", "--url", url];
+    let got = Command::new("curl").args(limits).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    icons::decoded(&got.stdout).filter(|_| got.status.success())
 }
 
 /// The one that plays, or else the one from before, or else any with a title.

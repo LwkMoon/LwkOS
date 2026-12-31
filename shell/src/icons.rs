@@ -75,6 +75,12 @@ fn drawn(path: &Path) -> Option<Pixmap> {
     Some(map)
 }
 
+/// A picture that did not come from a file, made small.
+pub fn decoded(data: &[u8]) -> Option<Pixmap> {
+    let image = ImageReader::new(std::io::Cursor::new(data)).with_guessed_format().ok()?.decode().ok()?;
+    premultiplied(&image.resize(2 * SIDE, 2 * SIDE, FilterType::Triangle))
+}
+
 fn stored(path: &Path) -> Option<Pixmap> {
     premultiplied(&open(path)?.resize(SIDE, SIDE, FilterType::Triangle))
 }
@@ -168,6 +174,9 @@ mod tests {
         write(&icon, &again).unwrap();
         let p = load(&again).unwrap().pixel(60, 60).unwrap();
         assert!((98..=101).contains(&p.red()) && p.alpha() == 128);
+
+        assert_eq!(decoded(&fs::read(&again).unwrap()).unwrap().width(), 2 * SIDE);
+        assert!(decoded(b"no picture").is_none());
 
         fs::write(&png, "no picture").unwrap();
         assert!(load(&png).is_none());

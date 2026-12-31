@@ -90,6 +90,17 @@ SceneEffect {
         sequence: "Ctrl+Up"
         onActivated: root.toggle(false)
     }
+    // Off until it is switched on: the cursor goes to corners by accident too.
+    ScreenEdgeHandler {
+        enabled: root.configuration.Corners === true
+        edge: ScreenEdgeHandler.BottomLeftEdge
+        onActivated: root.toggle(false)
+    }
+    ScreenEdgeHandler {
+        enabled: root.configuration.Corners === true
+        edge: ScreenEdgeHandler.BottomRightEdge
+        onActivated: root.toggle(true)
+    }
     ShortcutHandler {
         name: "LwkViews App Windows"
         text: "Show the windows of this app"

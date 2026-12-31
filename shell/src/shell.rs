@@ -1,10 +1,12 @@
 //! The dock, the menu bar, the menus and the wallpaper.
 
+mod clips;
 mod notch;
 mod pick;
 
 use crate::air::{self, Air, Lock, Net, Radio};
 use crate::apps::run as spawn;
+use crate::clips::{Clip, keep as keep_clip};
 use crate::find::{Act, Hit, Used};
 use crate::icons::{self, Shelf};
 use crate::launcher::leave_tiles;
@@ -63,7 +65,7 @@ use std::{fs, thread};
 use tiny_skia::Pixmap;
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, delegate_noop,
-    globals::registry_queue_init,
+    globals::{GlobalList, registry_queue_init},
     protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface},
 };
 use wayland_protocols_plasma::{
@@ -113,6 +115,10 @@ enum News {
     Shot(Result<Seen, String>, pick::Ask),
     /// A small one of what was saved.
     Kept(Result<Pixmap, String>),
+    /// Something was copied.
+    Clip(Clip),
+    /// A cover from the net, and its address.
+    Cover(String, Pixmap),
 }
 
 pub fn run(drive: bool) -> Fallible<()> {
@@ -251,6 +257,8 @@ pub fn run(drive: bool) -> Fallible<()> {
         area: Rect::default(),
         waving: false,
         track: None,
+        cover: (String::new(), None),
+        ears: clips::Ears::new(&globals, &qh),
         tray: Vec::new(),
         menu: tray::Menu::default(),
         voice: voice.ok(),
@@ -466,6 +474,9 @@ struct Shell {
     area: Rect,
     waving: bool,
     track: Option<Track>,
+    /// The address of the last cover from the net, and what was there.
+    cover: (String, Option<Arc<Pixmap>>),
+    ears: clips::Ears,
     /// The apps with an icon in the menu bar.
     tray: Vec<tray::Item>,
     /// The menu of one of them that is open.
@@ -542,6 +553,7 @@ impl Shell {
             },
             News::Music(track) => {
                 self.track = track;
+                self.dress_track();
                 self.dirty_notch();
             }
             News::Notice(said) => self.hear_notice(said),
@@ -580,8 +592,30 @@ impl Shell {
             News::Mic(off) => self.pop(Pop::Mic(off)),
             News::Shot(seen, ask) => self.hear_shot(seen, ask),
             News::Kept(result) => self.shot_done(result),
+            News::Clip(clip) => {
+                keep_clip(&mut self.notch.clips, clip);
+                self.dirty_notch();
+            }
+            News::Cover(url, cover) => {
+                self.cover = (url, Some(Arc::new(cover)));
+                self.dress_track();
+                self.dirty_notch();
+            }
         }
         self.show();
+    }
+
+    /// Gives the track its cover, or fetches it if the player only has an address.
+    fn dress_track(&mut self) {
+        let Some(track) = self.track.as_mut().filter(|t| t.art.is_none() && t.art_url.starts_with("https://")) else { return };
+        if self.cover.0 == track.art_url {
+            track.art = self.cover.1.clone();
+        } else if self.settings.covers {
+            // Asked for once, even if nothing comes back.
+            self.cover = (track.art_url.clone(), None);
+            let (to, url) = (self.news.clone(), track.art_url.clone());
+            thread::spawn(move || music::fetch(&url).map(|cover| to.send(News::Cover(url, cover))));
+        }
     }
 
     fn look_for_apps(&mut self) {
@@ -1675,6 +1709,7 @@ impl SeatHandler for Shell {
     }
     fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
     fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat, capability: Capability) {
+        self.ears.listen(&seat, qh);
         if capability == Capability::Pointer && self.pointer.is_none() {
             let surface = self.compositor.create_surface(qh);
             match self.seats.get_pointer_with_theme(qh, &seat, self.shm.wl_shm(), surface, ThemeSpec::default()) {

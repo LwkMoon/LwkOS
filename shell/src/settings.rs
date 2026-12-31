@@ -58,6 +58,12 @@ pub struct Settings {
     pub buttons_left: bool,
     /// Screenshots go to the clipboard too, not only to the folder.
     pub shot_copy: bool,
+    /// The lower corners of the screen show all windows, or those of one app.
+    pub corners: bool,
+    /// Fetches the covers that players only give an address for.
+    pub covers: bool,
+    /// The list of what was copied.
+    pub clipboard: bool,
     pub stars: bool,
     pub notch: bool,
     pub wave: bool,
@@ -90,6 +96,9 @@ impl Default for Settings {
             mac_keys: true,
             buttons_left: true,
             shot_copy: true,
+            corners: false,
+            covers: true,
+            clipboard: true,
             stars: true,
             notch: true,
             wave: true,
@@ -108,13 +117,14 @@ pub const PAGES: [&str; 4] = ["Look", "Dock", "Menu bar", "Notch"];
 pub const NOTCH_PAGE: usize = 3;
 
 /// Every switch: its name in the file, what the panel calls it, and its page.
-pub const SWITCHES: [(&str, &str, usize); 22] = [
+pub const SWITCHES: [(&str, &str, usize); 25] = [
     ("cursor_light", "Light under the cursor", 0),
     ("halo", "Gold halo", 0),
     ("stars", "Stars around the eclipse", 0),
     ("mac_keys", "Keys like on a Mac", 0),
     ("buttons_left", "Window buttons on the left", 0),
     ("shot_copy", "Copy screenshots as well", 0),
+    ("corners", "All windows from the lower corners", 0),
     ("swell", "Swelling icons", 1),
     ("labels", "Names over the icons", 1),
     ("dots", "Dots under open apps", 1),
@@ -127,6 +137,8 @@ pub const SWITCHES: [(&str, &str, usize); 22] = [
     ("tray", "Icons of apps", 2),
     ("notch", "Notch", NOTCH_PAGE),
     ("wave", "Moving bars with music", NOTCH_PAGE),
+    ("covers", "Album covers from the internet", NOTCH_PAGE),
+    ("clipboard", "Remember what was copied", NOTCH_PAGE),
     ("pops", "Pop-ups for sound, battery, Wi-Fi", NOTCH_PAGE),
     ("notices", "Pop-ups for notifications", NOTCH_PAGE),
     ("quiet", "Do not disturb", NOTCH_PAGE),
@@ -177,6 +189,9 @@ impl Settings {
             "stars" => &mut self.stars,
             "notch" => &mut self.notch,
             "wave" => &mut self.wave,
+            "covers" => &mut self.covers,
+            "clipboard" => &mut self.clipboard,
+            "corners" => &mut self.corners,
             "pops" => &mut self.pops,
             "notices" => &mut self.notices,
             "quiet" => &mut self.quiet,
@@ -215,13 +230,11 @@ impl Settings {
         }
         set("Effect-lwkglass", "Level", &(self.glass as i32).to_string());
         set("Effect-lwkglass", "CursorLight", if self.cursor_light { "true" } else { "false" });
-        quiet(Command::new("dbus-send").args([
-            "--session",
-            "--dest=org.kde.KWin",
-            "/Effects",
-            "org.kde.kwin.Effects.reconfigureEffect",
-            "string:lwkglass",
-        ]));
+        set("Effect-lwkviews", "Corners", if self.corners { "true" } else { "false" });
+        for effect in ["string:lwkglass", "string:lwkviews"] {
+            let call = ["--session", "--dest=org.kde.KWin", "/Effects", "org.kde.kwin.Effects.reconfigureEffect", effect];
+            quiet(Command::new("dbus-send").args(call));
+        }
     }
 }
 

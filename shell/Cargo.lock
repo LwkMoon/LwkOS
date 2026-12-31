@@ -655,6 +655,7 @@ dependencies = [
  "tiny-skia",
  "wayland-client",
  "wayland-protocols-plasma",
+ "wayland-protocols-wlr",
  "zbus",
 ]
 

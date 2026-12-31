@@ -1,6 +1,7 @@
 //! LwkNotch, as a part of the desktop: its shape, its springs and its tabs.
 //! The window around it is in `shell/notch.rs`.
 
+use crate::clips::Clip;
 use crate::icons::Shelf;
 use crate::launcher::icon_on_tile;
 use crate::motion::Spring;
@@ -39,10 +40,11 @@ pub enum Tab {
     Notices,
     Calendar,
     Timer,
+    Clips,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 4] = [Tab::Home, Tab::Notices, Tab::Calendar, Tab::Timer];
+    pub const ALL: [Tab; 5] = [Tab::Home, Tab::Notices, Tab::Calendar, Tab::Timer, Tab::Clips];
 
     fn label(self) -> &'static str {
         match self {
@@ -50,13 +52,14 @@ impl Tab {
             Tab::Notices => "Notifications",
             Tab::Calendar => "Calendar",
             Tab::Timer => "Focus",
+            Tab::Clips => "Clipboard",
         }
     }
 
     fn height(self) -> f32 {
         match self {
             Tab::Home => 176.0,
-            Tab::Notices => BODY + ROWS as f32 * ROW + 14.0,
+            Tab::Notices | Tab::Clips => BODY + ROWS as f32 * ROW + 14.0,
             Tab::Calendar => 254.0,
             Tab::Timer => 180.0,
         }
@@ -140,6 +143,11 @@ pub enum Press {
     Minutes(i64),
     Go,
     Reset,
+    /// Copies something from the list again.
+    Copy(usize),
+    /// Takes it off the list.
+    Forget(usize),
+    ForgetAll,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -185,6 +193,8 @@ pub struct Shown<'a> {
     /// Moving bars while music plays.
     pub wave: bool,
     pub halo: bool,
+    /// Whether the clipboard is remembered.
+    pub clipboard: bool,
 }
 
 pub struct Notch {
@@ -201,6 +211,8 @@ pub struct Notch {
     pub notices: Vec<Notice>,
     /// How many came since somebody looked.
     pub unread: usize,
+    /// What was copied, the newest first.
+    pub clips: Vec<Clip>,
     scroll: usize,
     pub timer: Timer,
     month: i32,
@@ -222,6 +234,7 @@ impl Default for Notch {
             pop: None,
             notices: Vec::new(),
             unread: 0,
+            clips: Vec::new(),
             scroll: 0,
             timer: Timer::new(true),
             month: 0,
@@ -344,6 +357,11 @@ impl Notch {
                 }
             }
             Press::Reset => self.timer = Timer::new(self.timer.work),
+            Press::Forget(i) if *i < self.clips.len() => {
+                self.clips.remove(*i);
+                self.scroll = self.scroll.min(self.clips.len().saturating_sub(ROWS));
+            }
+            Press::ForgetAll => (self.clips, self.scroll) = (Vec::new(), 0),
             _ => return false,
         }
         true
@@ -353,7 +371,8 @@ impl Notch {
     pub fn turn(&mut self, down: bool) {
         match self.tab {
             Tab::Notices if down => self.scroll = (self.scroll + 1).min(self.notices.len().saturating_sub(ROWS)),
-            Tab::Notices => self.scroll = self.scroll.saturating_sub(1),
+            Tab::Clips if down => self.scroll = (self.scroll + 1).min(self.clips.len().saturating_sub(ROWS)),
+            Tab::Notices | Tab::Clips => self.scroll = self.scroll.saturating_sub(1),
             Tab::Calendar => self.month = (self.month + if down { 1 } else { -1 }).clamp(-1200, 1200),
             _ => {}
         }
@@ -415,6 +434,7 @@ impl Notch {
                 Tab::Notices => self.list(&mut own, shown, r),
                 Tab::Calendar => self.calendar(&mut own, shown, r),
                 Tab::Timer => self.focus(&mut own, shown, r),
+                Tab::Clips => self.copied(&mut own, shown, r),
             }
             put(&mut c, &mut own, large);
         }
@@ -493,6 +513,7 @@ impl Notch {
                 Tab::Notices => signs::bell(c, x + 15.0, y, false, ink),
                 Tab::Calendar => signs::calendar(c, x + 15.0, y, ink),
                 Tab::Timer => signs::clock(c, x + 15.0, y, ink),
+                Tab::Clips => signs::clipboard(c, x + 15.0, y, ink),
             }
             if tab == Tab::Notices && self.unread > 0 {
                 c.dot(x + 21.0, y - 6.0, 2.8, rgb(GOLD, 1.0));
@@ -585,14 +606,55 @@ impl Notch {
             c.text(shown.font, &shown.font.head(title, 13.5, end - x - 44.0), x, y, 13.5, rgb(if n.urgent { RED } else { CREAM }, 1.0));
             c.text(shown.font, &shown.font.head(&n.body, 12.5, end - x - 28.0), x, row.y + 32.0, 12.5, rgb(CREAM, 0.62));
         }
-        // How far down it is.
-        let all = self.notices.len();
+        self.how_far(c, r, self.notices.len());
+    }
+
+    /// How far down a list is.
+    fn how_far(&self, c: &mut Canvas, r: Rect, all: usize) {
         if all > ROWS {
             let track = ROWS as f32 * ROW - 2.0;
             let tall = track * ROWS as f32 / all as f32;
-            let y = top + (track - tall) * self.scroll as f32 / (all - ROWS) as f32;
+            let y = r.y + BODY + 2.0 + (track - tall) * self.scroll as f32 / (all - ROWS) as f32;
             c.fill(Rect::new(r.x + r.w - 7.0, y, 3.0, tall), 1.5, rgb(GOLD, 0.55));
         }
+    }
+
+    /// What was copied. A click copies it again.
+    fn copied(&mut self, c: &mut Canvas, shown: &Shown, r: Rect) {
+        let top = r.y + BODY + 2.0;
+        if self.clips.is_empty() {
+            signs::clipboard(c, r.cx(), top + 74.0, rgb(AMBER, 0.6));
+            let text = if shown.clipboard { "Nothing copied yet" } else { "The clipboard is not remembered" };
+            c.text_mid(shown.font, text, r.cx(), top + 100.0, 14.0, rgb(CREAM, 0.62));
+            return;
+        }
+        let clear = Rect::new(r.x + r.w - PAD - 132.0, r.y + 7.0, 74.0, 24.0);
+        let ink = self.button(c, clear, Press::ForgetAll, 0.7);
+        c.text_mid(shown.font, "Clear all", clear.cx(), clear.cy(), 12.5, ink);
+        for i in 0..ROWS.min(self.clips.len() - self.scroll) {
+            let at = self.scroll + i;
+            let row = Rect::new(r.x + 10.0, top + i as f32 * ROW, r.w - 20.0, ROW - 2.0);
+            let hot = self.cursor.is_some_and(|(x, y)| row.has(x, y));
+            c.fill(row, 11.0, if hot { rgb(GOLD, 0.15) } else { rgb(TILE, 0.7) });
+            self.spots.push((row, Press::Copy(at)));
+            let end = row.x + row.w - 10.0;
+            let (head, much) = self.clips[at].about();
+            let mut x = row.x + 14.0;
+            if let Clip::Picture(_, small) = &self.clips[at] {
+                let place = Rect::new(row.x + 8.0, row.y + 6.0, 58.0, row.h - 12.0);
+                c.cover(small, place, 6.0);
+                c.outline(place.grow(-0.5), 6.0, 1.0, rgb(AMBER, 0.38));
+                x = place.x + place.w + 12.0;
+            }
+            let y = if much.is_empty() { row.cy() } else { row.y + 15.0 };
+            c.text(shown.font, &shown.font.head(&head, 13.5, end - x - 32.0), x, y, 13.5, rgb(CREAM, 1.0));
+            c.text(shown.font, &much, x, row.y + 32.0, 12.0, rgb(DIM, 1.0));
+            if hot {
+                let ink = self.button(c, Rect::new(end - 22.0, row.cy() - 12.0, 24.0, 24.0), Press::Forget(at), 0.8);
+                signs::cross(c, end - 10.0, row.cy(), ink);
+            }
+        }
+        self.how_far(c, r, self.clips.len());
     }
 
     fn calendar(&mut self, c: &mut Canvas, shown: &Shown, r: Rect) {
@@ -829,7 +891,7 @@ mod tests {
 
     fn with<T>(track: Option<&Track>, f: impl FnOnce(&Shown) -> T) -> T {
         let (font, shelf) = (Type::load(), Shelf::default());
-        f(&Shown { font: &font, shelf: &shelf, track, time: "12:34", quiet: true, wave: true, halo: true })
+        f(&Shown { font: &font, shelf: &shelf, track, time: "12:34", quiet: true, wave: true, halo: true, clipboard: true })
     }
 
     #[test]
@@ -839,6 +901,13 @@ mod tests {
             with(playing.then_some(&song), |shown| {
                 let mut n = Notch::default();
                 (1..9).for_each(|i| n.keep(notice(i)));
+                let small = Pixmap::new(90, 60).unwrap();
+                n.clips = vec![
+                    Clip::Text("A long text ".repeat(30)),
+                    Clip::Picture(std::sync::Arc::new(Vec::new()), small),
+                    Clip::Text("a".into()),
+                ];
+                n.clips.extend((0..5).map(|i| Clip::Text(i.to_string())));
                 for tab in Tab::ALL {
                     n.show(tab);
                     n.open = true;
@@ -904,6 +973,17 @@ mod tests {
             let (x, y) = find(&n, &Press::Go);
             assert_eq!(n.under(x, y), Some(Press::Go));
         });
+    }
+
+    #[test]
+    fn what_was_copied_can_be_forgotten() {
+        let mut n = Notch { clips: (0..6).map(|i| Clip::Text(i.to_string())).collect(), ..Notch::default() };
+        n.show(Tab::Clips);
+        (0..9).for_each(|_| n.turn(true));
+        assert_eq!(n.scroll, 2);
+        assert!(n.press(&Press::Forget(0)) && n.scroll == 1 && n.clips.len() == 5);
+        assert!(!n.press(&Press::Forget(9)) && !n.press(&Press::Copy(0)));
+        assert!(n.press(&Press::ForgetAll) && n.clips.is_empty() && n.scroll == 0);
     }
 
     #[test]
