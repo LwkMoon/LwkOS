@@ -471,7 +471,7 @@ mod tests {
         all.extend(pages);
         let one = Choice { id: 1, label: "A choice".into(), on: Some(true), enabled: true, deeper: false, line: false };
         let faint = Choice { enabled: false, deeper: true, on: None, ..one.clone() };
-        all.push(tray(&tray::Menu { key: String::new(), head: "App".into(), choices: [one, faint].repeat(30) }));
+        all.push(tray(&tray::Menu { key: String::new(), head: "App".into(), choices: vec![vec![one, faint]; 30].concat() }));
         assert!(all.iter().all(|rows| height(rows) <= 658.0));
         for rows in all {
             let mut c = Canvas::new(400, 700, 1).unwrap();
