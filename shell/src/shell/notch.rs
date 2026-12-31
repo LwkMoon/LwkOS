@@ -4,7 +4,7 @@ use super::*;
 use crate::air::{self, Air};
 use crate::menu::Side;
 use crate::music;
-use crate::notch::{HEIGHT, Pop, Press, Shown, Tab, WIDTH};
+use crate::notch::{HEIGHT, Press, Shown, WIDTH};
 use crate::notices::{Notice, Said};
 use crate::settings::NOTCH_PAGE;
 
@@ -30,6 +30,9 @@ impl Shell {
     pub(super) fn fit_notch(&mut self) {
         if !self.settings.clipboard {
             self.notch.clips.clear();
+        }
+        if !self.notch.tab.exists(self.settings.clipboard, self.settings.files) {
+            self.notch.show(Tab::Home);
         }
         if self.island.is_none() {
             let surface = self.compositor.create_surface(&self.qh);
@@ -123,6 +126,7 @@ impl Shell {
             wave: self.settings.wave,
             halo: self.settings.halo,
             clipboard: self.settings.clipboard,
+            files: self.settings.files,
         };
         let c = self.notch.draw(&shown, sheet.scale).ok_or("no room for the notch")?;
         // What was there has to go as well.
@@ -220,6 +224,19 @@ impl Shell {
         }
     }
 
+    /// Opens it for something that hangs over it.
+    pub(super) fn hold_notch(&mut self) {
+        (self.notch.open, self.notch.pop) = (true, None);
+        self.dates = Dates::default();
+        self.dirty_notch();
+    }
+
+    /// Closes it a little later.
+    pub(super) fn let_go(&mut self, after: Duration) {
+        self.dates.shuts = self.at(after);
+        self.dirty_notch();
+    }
+
     /// From a key or from `lwk`. It closes by itself if nobody goes there.
     pub(super) fn toggle_notch(&mut self) {
         self.notch.open = !self.notch.open;
@@ -249,6 +266,9 @@ impl Shell {
             ids.into_iter().for_each(|id| self.answer(id, None));
         }
         if self.notch.press(&press) {
+            if matches!(press, Press::Unshelve(_) | Press::UnshelveAll) {
+                crate::files::save(&self.notch.files);
+            }
             return;
         }
         match press {
@@ -281,6 +301,13 @@ impl Shell {
             }
             Press::Answer(id, action) => self.answer(id, Some(&action)),
             Press::Drop(id) => self.answer(id, None),
+            // A click or the start of a drag, that shows when the button is up.
+            Press::File(i) if button == LEFT_BUTTON => self.hands.held = Some((i, x, y)),
+            Press::Snip => {
+                self.notch.open = false;
+                // It has to be gone from the picture.
+                self.shoot(super::pick::Ask::Part, Duration::from_millis(450));
+            }
             Press::Copy(i) => {
                 if let Some(clip) = self.notch.clips.get(i).cloned() {
                     thread::spawn(move || clip.copy().unwrap_or_else(|e| eprintln!("cannot copy: {e}")));

@@ -64,6 +64,8 @@ pub struct Settings {
     pub covers: bool,
     /// The list of what was copied.
     pub clipboard: bool,
+    /// Files can be dropped on the notch.
+    pub files: bool,
     pub stars: bool,
     pub notch: bool,
     pub wave: bool,
@@ -99,6 +101,7 @@ impl Default for Settings {
             corners: false,
             covers: true,
             clipboard: true,
+            files: true,
             stars: true,
             notch: true,
             wave: true,
@@ -117,7 +120,7 @@ pub const PAGES: [&str; 4] = ["Look", "Dock", "Menu bar", "Notch"];
 pub const NOTCH_PAGE: usize = 3;
 
 /// Every switch: its name in the file, what the panel calls it, and its page.
-pub const SWITCHES: [(&str, &str, usize); 25] = [
+pub const SWITCHES: [(&str, &str, usize); 26] = [
     ("cursor_light", "Light under the cursor", 0),
     ("halo", "Gold halo", 0),
     ("stars", "Stars around the eclipse", 0),
@@ -139,6 +142,7 @@ pub const SWITCHES: [(&str, &str, usize); 25] = [
     ("wave", "Moving bars with music", NOTCH_PAGE),
     ("covers", "Album covers from the internet", NOTCH_PAGE),
     ("clipboard", "Remember what was copied", NOTCH_PAGE),
+    ("files", "Shelf for files", NOTCH_PAGE),
     ("pops", "Pop-ups for sound, battery, Wi-Fi", NOTCH_PAGE),
     ("notices", "Pop-ups for notifications", NOTCH_PAGE),
     ("quiet", "Do not disturb", NOTCH_PAGE),
@@ -191,6 +195,7 @@ impl Settings {
             "wave" => &mut self.wave,
             "covers" => &mut self.covers,
             "clipboard" => &mut self.clipboard,
+            "files" => &mut self.files,
             "corners" => &mut self.corners,
             "pops" => &mut self.pops,
             "notices" => &mut self.notices,
@@ -255,6 +260,17 @@ pub fn path() -> PathBuf {
     dir().join("settings.json")
 }
 
+/// Tells the desktop. Gives the exit code.
+fn said(word: &str) -> i32 {
+    match crate::menu::tell(word) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("The desktop does not answer: {e}");
+            1
+        }
+    }
+}
+
 /// `lwk`, the command. Gives the exit code.
 pub fn command(args: &[String]) -> i32 {
     let mut s = Settings::load();
@@ -289,19 +305,22 @@ pub fn command(args: &[String]) -> i32 {
                 return 2;
             }
         },
-        [word] if WORDS.contains(&word) => {
-            return crate::menu::tell(word).map_or_else(
-                |e| {
-                    eprintln!("The desktop does not answer: {e}");
-                    1
-                },
-                |_| 0,
-            );
+        ["shelf", _] if !s.files => {
+            eprintln!("The shelf is switched off. `lwk on files` turns it on.");
+            return 2;
         }
+        ["shelf", file] => match std::fs::canonicalize(file).ok().and_then(|f| f.to_str().map(String::from)) {
+            Some(f) => return said(&format!("shelf {f}")),
+            None => {
+                eprintln!("There is no file {file}.");
+                return 2;
+            }
+        },
+        [word] if WORDS.contains(&word) => return said(word),
         ["reset"] => s = Settings::default(),
         _ => {
             eprintln!(
-                "lwk list\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk wallpaper <picture>|eclipse\nlwk reset\nlwk {}",
+                "lwk list\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
                 WORDS.join("|")
             );
             return 2;

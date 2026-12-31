@@ -1,12 +1,14 @@
 //! The dock, the menu bar, the menus and the wallpaper.
 
 mod clips;
+mod files;
 mod notch;
 mod pick;
 
 use crate::air::{self, Air, Lock, Net, Radio};
 use crate::apps::run as spawn;
 use crate::clips::{Clip, keep as keep_clip};
+use crate::files::{self as shelf_files, Held};
 use crate::find::{Act, Hit, Used};
 use crate::icons::{self, Shelf};
 use crate::launcher::leave_tiles;
@@ -14,7 +16,7 @@ use crate::launcher::{self, Launcher, Step, icon_on_tile};
 use crate::menu::{self, Order, Row, Side, Slide};
 use crate::motion::{HOP, Placed, Slot, Spring, Wave, hop, row};
 use crate::music::{self, Track};
-use crate::notch::{Notch, Pop};
+use crate::notch::{Notch, Pop, Tab};
 use crate::notices::{Said, Voice};
 use crate::pace::Pace;
 use crate::paint::{Canvas, Rect, Type};
@@ -117,6 +119,8 @@ enum News {
     Kept(Result<Pixmap, String>),
     /// Something was copied.
     Clip(Clip),
+    /// Files for the shelf in the notch, and whether they were dropped there.
+    Files(Vec<Held>, bool),
     /// A cover from the net, and its address.
     Cover(String, Pixmap),
 }
@@ -259,6 +263,7 @@ pub fn run(drive: bool) -> Fallible<()> {
         track: None,
         cover: (String::new(), None),
         ears: clips::Ears::new(&globals, &qh),
+        hands: files::Hands::new(&globals, &qh),
         tray: Vec::new(),
         menu: tray::Menu::default(),
         voice: voice.ok(),
@@ -278,6 +283,7 @@ pub fn run(drive: bool) -> Fallible<()> {
         slid: Instant::now(),
     };
     shell.look_for_apps();
+    shell.shelve(false, shelf_files::load);
     shell.fit_top();
     if drive {
         // After the first pictures, which are always slow.
@@ -302,7 +308,7 @@ fn listen(to: &Sender<News>) -> std::io::Result<()> {
     for caller in UnixListener::bind(&path)?.incoming().flatten() {
         let mut word = String::new();
         let _ = caller.set_read_timeout(Some(Duration::from_secs(1)));
-        if caller.take(64).read_to_string(&mut word).is_ok() && to.send(News::Word(word.trim().into())).is_err() {
+        if caller.take(5000).read_to_string(&mut word).is_ok() && to.send(News::Word(word.trim().into())).is_err() {
             break;
         }
     }
@@ -477,6 +483,7 @@ struct Shell {
     /// The address of the last cover from the net, and what was there.
     cover: (String, Option<Arc<Pixmap>>),
     ears: clips::Ears,
+    hands: files::Hands,
     /// The apps with an icon in the menu bar.
     tray: Vec<tray::Item>,
     /// The menu of one of them that is open.
@@ -549,7 +556,13 @@ impl Shell {
                 "screenshot" => self.shoot(pick::Ask::Nothing, Duration::ZERO),
                 "snip" => self.shoot(pick::Ask::Part, Duration::ZERO),
                 "capture" => self.shoot(pick::Ask::Buttons, Duration::ZERO),
-                _ => {}
+                other => {
+                    if let Some(file) = other.strip_prefix("shelf ").filter(|_| self.settings.files) {
+                        let file = file.into();
+                        self.notch.show(Tab::Files);
+                        self.shelve(false, move || vec![file]);
+                    }
+                }
             },
             News::Music(track) => {
                 self.track = track;
@@ -596,6 +609,7 @@ impl Shell {
                 keep_clip(&mut self.notch.clips, clip);
                 self.dirty_notch();
             }
+            News::Files(new, dropped) => self.shelved(new, dropped),
             News::Cover(url, cover) => {
                 self.cover = (url, Some(Arc::new(cover)));
                 self.dress_track();
@@ -1566,6 +1580,9 @@ impl PointerHandler for Shell {
                     }
                     self.point_top(top.then_some((x, y)));
                     self.point_notch(notch.then_some((x, y)));
+                    if notch {
+                        self.carry(x, y);
+                    }
                     if popup {
                         self.point_popup(x, y);
                     }
@@ -1585,7 +1602,8 @@ impl PointerHandler for Shell {
                         p.sheet.dirty = true;
                     }
                 }
-                PointerEventKind::Press { button, .. } => {
+                PointerEventKind::Press { button, serial, .. } => {
+                    self.hands.serial = serial;
                     if dock {
                         self.click_dock(x, y, button);
                     } else if top {
@@ -1605,6 +1623,7 @@ impl PointerHandler for Shell {
                 PointerEventKind::Release { button: LEFT_BUTTON, .. } => {
                     self.drag(x - EDGE, true);
                     self.grip = None;
+                    self.open_held();
                 }
                 PointerEventKind::Axis { vertical, .. } => {
                     let turned = if vertical.discrete != 0 { vertical.discrete as f32 } else { vertical.absolute as f32 / 15.0 };
@@ -1710,6 +1729,7 @@ impl SeatHandler for Shell {
     fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
     fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat, capability: Capability) {
         self.ears.listen(&seat, qh);
+        self.hands.reach(&seat, qh);
         if capability == Capability::Pointer && self.pointer.is_none() {
             let surface = self.compositor.create_surface(qh);
             match self.seats.get_pointer_with_theme(qh, &seat, self.shm.wl_shm(), surface, ThemeSpec::default()) {

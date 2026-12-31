@@ -55,6 +55,25 @@ pub fn clipboard(c: &mut Canvas, x: f32, y: f32, ink: Color) {
     c.line(&[(x - 2.2, y + 3.0), (x + 1.0, y + 3.0)], 1.3, ink);
 }
 
+/// Something that is laid down, for the shelf.
+pub fn shelf(c: &mut Canvas, x: f32, y: f32, ink: Color) {
+    c.line(&[(x - 6.0, y + 1.4), (x - 6.0, y + 5.6), (x + 6.0, y + 5.6), (x + 6.0, y + 1.4)], 1.5, ink);
+    c.line(&[(x, y - 6.4), (x, y + 1.8)], 1.5, ink);
+    c.line(&[(x - 3.2, y - 1.2), (x, y + 2.0), (x + 3.2, y - 1.2)], 1.5, ink);
+}
+
+pub fn folder(c: &mut Canvas, x: f32, y: f32, u: f32, ink: Color) {
+    let at = |dx: f32, dy: f32| (x + dx * u, y + dy * u);
+    c.line(&[at(-9.0, 7.0), at(-9.0, -7.0), at(-2.5, -7.0), at(0.0, -4.0), at(9.0, -4.0), at(9.0, 7.0), at(-9.0, 7.0)], 1.8 * u, ink);
+}
+
+pub fn scissors(c: &mut Canvas, x: f32, y: f32, ink: Color) {
+    c.ring(x - 3.4, y + 4.0, 2.0, 1.4, ink);
+    c.ring(x + 3.4, y + 4.0, 2.0, 1.4, ink);
+    c.line(&[(x - 2.4, y + 2.2), (x + 3.2, y - 6.0)], 1.4, ink);
+    c.line(&[(x + 2.4, y + 2.2), (x - 3.2, y - 6.0)], 1.4, ink);
+}
+
 pub fn calendar(c: &mut Canvas, x: f32, y: f32, ink: Color) {
     c.outline(Rect::new(x - 6.0, y - 5.0, 12.0, 11.0), 2.4, 1.4, ink);
     c.line(&[(x - 5.6, y - 1.6), (x + 5.6, y - 1.6)], 1.4, ink);

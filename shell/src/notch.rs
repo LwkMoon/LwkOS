@@ -2,6 +2,7 @@
 //! The window around it is in `shell/notch.rs`.
 
 use crate::clips::Clip;
+use crate::files::Held;
 use crate::icons::Shelf;
 use crate::launcher::icon_on_tile;
 use crate::motion::Spring;
@@ -32,6 +33,10 @@ const BODY: f32 = 38.0;
 const KEPT: usize = 40;
 const ROWS: usize = 4;
 const ROW: f32 = 48.0;
+/// The shelf: files in a line, lines, and the room for one.
+const COLUMNS: usize = 5;
+const LINES: usize = 2;
+const CELL: (f32, f32) = (84.0, 76.0);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Tab {
@@ -41,10 +46,11 @@ pub enum Tab {
     Calendar,
     Timer,
     Clips,
+    Files,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 5] = [Tab::Home, Tab::Notices, Tab::Calendar, Tab::Timer, Tab::Clips];
+    pub const ALL: [Tab; 6] = [Tab::Home, Tab::Notices, Tab::Calendar, Tab::Timer, Tab::Clips, Tab::Files];
 
     fn label(self) -> &'static str {
         match self {
@@ -53,6 +59,16 @@ impl Tab {
             Tab::Calendar => "Calendar",
             Tab::Timer => "Focus",
             Tab::Clips => "Clipboard",
+            Tab::Files => "Shelf",
+        }
+    }
+
+    /// Some can be switched off.
+    pub fn exists(self, clipboard: bool, files: bool) -> bool {
+        match self {
+            Tab::Clips => clipboard,
+            Tab::Files => files,
+            _ => true,
         }
     }
 
@@ -61,6 +77,7 @@ impl Tab {
             Tab::Home => 176.0,
             Tab::Notices | Tab::Clips => BODY + ROWS as f32 * ROW + 14.0,
             Tab::Calendar => 254.0,
+            Tab::Files => BODY + LINES as f32 * CELL.1 + 46.0,
             Tab::Timer => 180.0,
         }
     }
@@ -148,6 +165,12 @@ pub enum Press {
     /// Takes it off the list.
     Forget(usize),
     ForgetAll,
+    /// A file on the shelf: a click opens it, and it can be dragged away.
+    File(usize),
+    Unshelve(usize),
+    UnshelveAll,
+    /// Takes a picture of a part of the screen.
+    Snip,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -193,8 +216,9 @@ pub struct Shown<'a> {
     /// Moving bars while music plays.
     pub wave: bool,
     pub halo: bool,
-    /// Whether the clipboard is remembered.
+    /// Whether the clipboard is remembered, and whether there is a shelf.
     pub clipboard: bool,
+    pub files: bool,
 }
 
 pub struct Notch {
@@ -213,6 +237,8 @@ pub struct Notch {
     pub unread: usize,
     /// What was copied, the newest first.
     pub clips: Vec<Clip>,
+    /// What lies on the shelf.
+    pub files: Vec<Held>,
     scroll: usize,
     pub timer: Timer,
     month: i32,
@@ -235,6 +261,7 @@ impl Default for Notch {
             notices: Vec::new(),
             unread: 0,
             clips: Vec::new(),
+            files: Vec::new(),
             scroll: 0,
             timer: Timer::new(true),
             month: 0,
@@ -341,6 +368,11 @@ impl Notch {
         }
     }
 
+    /// How many lines of the shelf do not fit.
+    fn lines_below(&self) -> usize {
+        self.files.len().div_ceil(COLUMNS).saturating_sub(LINES)
+    }
+
     /// The parts that need nothing from outside. False if it was none of them.
     pub fn press(&mut self, press: &Press) -> bool {
         match press {
@@ -362,6 +394,11 @@ impl Notch {
                 self.scroll = self.scroll.min(self.clips.len().saturating_sub(ROWS));
             }
             Press::ForgetAll => (self.clips, self.scroll) = (Vec::new(), 0),
+            Press::Unshelve(i) if *i < self.files.len() => {
+                self.files.remove(*i);
+                self.scroll = self.scroll.min(self.lines_below());
+            }
+            Press::UnshelveAll => (self.files, self.scroll) = (Vec::new(), 0),
             _ => return false,
         }
         true
@@ -372,7 +409,8 @@ impl Notch {
         match self.tab {
             Tab::Notices if down => self.scroll = (self.scroll + 1).min(self.notices.len().saturating_sub(ROWS)),
             Tab::Clips if down => self.scroll = (self.scroll + 1).min(self.clips.len().saturating_sub(ROWS)),
-            Tab::Notices | Tab::Clips => self.scroll = self.scroll.saturating_sub(1),
+            Tab::Files if down => self.scroll = (self.scroll + 1).min(self.lines_below()),
+            Tab::Notices | Tab::Clips | Tab::Files => self.scroll = self.scroll.saturating_sub(1),
             Tab::Calendar => self.month = (self.month + if down { 1 } else { -1 }).clamp(-1200, 1200),
             _ => {}
         }
@@ -435,6 +473,7 @@ impl Notch {
                 Tab::Calendar => self.calendar(&mut own, shown, r),
                 Tab::Timer => self.focus(&mut own, shown, r),
                 Tab::Clips => self.copied(&mut own, shown, r),
+                Tab::Files => self.shelved(&mut own, shown, r),
             }
             put(&mut c, &mut own, large);
         }
@@ -498,7 +537,7 @@ impl Notch {
     fn header(&mut self, c: &mut Canvas, shown: &Shown, r: Rect) {
         let y = r.y + 19.0;
         let mut x = r.x + PAD - 8.0;
-        for tab in Tab::ALL {
+        for tab in Tab::ALL.into_iter().filter(|t| t.exists(shown.clipboard, shown.files)) {
             let on = self.tab == tab;
             let label = if on { shown.font.width(tab.label(), 12.5) + 9.0 } else { 0.0 };
             let pill = Rect::new(x, y - 12.0, 30.0 + label, 24.0);
@@ -514,6 +553,7 @@ impl Notch {
                 Tab::Calendar => signs::calendar(c, x + 15.0, y, ink),
                 Tab::Timer => signs::clock(c, x + 15.0, y, ink),
                 Tab::Clips => signs::clipboard(c, x + 15.0, y, ink),
+                Tab::Files => signs::shelf(c, x + 15.0, y, ink),
             }
             if tab == Tab::Notices && self.unread > 0 {
                 c.dot(x + 21.0, y - 6.0, 2.8, rgb(GOLD, 1.0));
@@ -619,13 +659,47 @@ impl Notch {
         }
     }
 
+    /// Files that wait here. They can be dropped on it and dragged away.
+    fn shelved(&mut self, c: &mut Canvas, shown: &Shown, r: Rect) {
+        let top = r.y + BODY + 2.0;
+        if self.files.is_empty() {
+            signs::shelf(c, r.cx(), top + 58.0, rgb(AMBER, 0.6));
+            c.text_mid(shown.font, "Drop files here to keep them close", r.cx(), top + 86.0, 14.0, rgb(CREAM, 0.62));
+        } else {
+            let clear = Rect::new(r.x + r.w - PAD - 132.0, r.y + 7.0, 74.0, 24.0);
+            let ink = self.button(c, clear, Press::UnshelveAll, 0.7);
+            c.text_mid(shown.font, "Clear all", clear.cx(), clear.cy(), 12.5, ink);
+        }
+        let from = self.scroll * COLUMNS;
+        for (i, held) in self.files.clone().iter().enumerate().skip(from).take(LINES * COLUMNS) {
+            let (column, line) = ((i - from) % COLUMNS, (i - from) / COLUMNS);
+            let cell = Rect::new(r.x + 10.0 + column as f32 * CELL.0, top + line as f32 * CELL.1, CELL.0 - 2.0, CELL.1 - 2.0);
+            let hot = self.cursor.is_some_and(|(x, y)| cell.has(x, y));
+            if hot {
+                c.fill(cell, 11.0, rgb(GOLD, 0.15));
+            }
+            self.spots.push((cell, Press::File(i)));
+            tile(c, shown.font, held, Rect::new(cell.cx() - 23.0, cell.y + 6.0, 46.0, 46.0));
+            c.text_mid(shown.font, &shown.font.head(&held.name(), 11.5, cell.w - 10.0), cell.cx(), cell.y + 63.0, 11.5, rgb(CREAM, 0.85));
+            if hot {
+                let at = Rect::new(cell.x + cell.w - 21.0, cell.y + 1.0, 20.0, 20.0);
+                let ink = self.button(c, at, Press::Unshelve(i), 0.8);
+                signs::cross(c, at.cx(), at.cy(), ink);
+            }
+        }
+        let snip = Rect::new(r.cx() - 62.0, r.y + r.h - 36.0, 124.0, 26.0);
+        c.fill(snip, 13.0, rgb(TILE, 1.0));
+        let ink = self.button(c, snip, Press::Snip, 0.85);
+        signs::scissors(c, snip.x + 20.0, snip.cy(), ink);
+        c.text(shown.font, "Take a snip", snip.x + 34.0, snip.cy(), 12.5, ink);
+    }
+
     /// What was copied. A click copies it again.
     fn copied(&mut self, c: &mut Canvas, shown: &Shown, r: Rect) {
         let top = r.y + BODY + 2.0;
         if self.clips.is_empty() {
             signs::clipboard(c, r.cx(), top + 74.0, rgb(AMBER, 0.6));
-            let text = if shown.clipboard { "Nothing copied yet" } else { "The clipboard is not remembered" };
-            c.text_mid(shown.font, text, r.cx(), top + 100.0, 14.0, rgb(CREAM, 0.62));
+            c.text_mid(shown.font, "Nothing copied yet", r.cx(), top + 100.0, 14.0, rgb(CREAM, 0.62));
             return;
         }
         let clear = Rect::new(r.x + r.w - PAD - 132.0, r.y + 7.0, 74.0, 24.0);
@@ -824,6 +898,24 @@ fn cover(c: &mut Canvas, track: &Track, r: Rect, radius: f32) {
     }
 }
 
+/// What a file looks like on the shelf and under the cursor.
+pub fn tile(c: &mut Canvas, font: &Type, held: &Held, r: Rect) {
+    let radius = r.w * 0.262;
+    if let Some(small) = &held.small {
+        c.cover(small, r, radius);
+        return c.outline(r.grow(-0.5), radius, 1.0, rgb(AMBER, 0.38));
+    }
+    c.tile(r);
+    let ending = held.ending();
+    if held.folder {
+        signs::folder(c, r.cx(), r.cy(), r.w / 40.0, rgb(GOLD, 1.0));
+    } else if ending.is_empty() {
+        c.outline(Rect::new(r.cx() - 7.0, r.cy() - 9.0, 14.0, 18.0), 3.0, 1.6, rgb(GOLD, 1.0));
+    } else {
+        c.text_mid(font, &ending, r.cx(), r.cy(), 13.0, rgb(GOLD, 1.0));
+    }
+}
+
 /// The icon of the app that sent it.
 fn sender(c: &mut Canvas, shown: &Shown, n: &Notice, r: Rect) {
     let app = shown.shelf.apps.iter().find(|a| (!n.desktop.is_empty() && a.owns(&n.desktop)) || a.name.eq_ignore_ascii_case(&n.app));
@@ -891,7 +983,7 @@ mod tests {
 
     fn with<T>(track: Option<&Track>, f: impl FnOnce(&Shown) -> T) -> T {
         let (font, shelf) = (Type::load(), Shelf::default());
-        f(&Shown { font: &font, shelf: &shelf, track, time: "12:34", quiet: true, wave: true, halo: true, clipboard: true })
+        f(&Shown { font: &font, shelf: &shelf, track, time: "12:34", quiet: true, wave: true, halo: true, clipboard: true, files: true })
     }
 
     #[test]
@@ -908,6 +1000,8 @@ mod tests {
                     Clip::Text("a".into()),
                 ];
                 n.clips.extend((0..5).map(|i| Clip::Text(i.to_string())));
+                let held = |i: usize| Held { path: format!("/tmp/A file with a long name {i}.pdf").into(), folder: i == 1, small: None };
+                n.files = (0..13).map(held).collect();
                 for tab in Tab::ALL {
                     n.show(tab);
                     n.open = true;
@@ -973,6 +1067,18 @@ mod tests {
             let (x, y) = find(&n, &Press::Go);
             assert_eq!(n.under(x, y), Some(Press::Go));
         });
+    }
+
+    #[test]
+    fn the_shelf_scrolls_by_lines() {
+        let held = |i: usize| Held { path: format!("/{i}").into(), folder: false, small: None };
+        let mut n = Notch { files: (0..11).map(held).collect(), ..Notch::default() };
+        n.show(Tab::Files);
+        (0..5).for_each(|_| n.turn(true));
+        assert_eq!(n.scroll, 1);
+        assert!(!n.press(&Press::File(0)) && n.press(&Press::Unshelve(10)) && n.scroll == 0);
+        assert!(n.press(&Press::UnshelveAll) && n.files.is_empty());
+        assert!(!Tab::Files.exists(true, false) && Tab::Files.exists(false, true) && Tab::Home.exists(false, false));
     }
 
     #[test]
