@@ -2,6 +2,10 @@
 blurEnabled=false
 contrastEnabled=false
 lwkglassEnabled=true
+# These need parts of Plasma that are not here.
+overviewEnabled=false
+tileseditorEnabled=false
+windowviewEnabled=false
 
 [Windows]
 Placement=Centered

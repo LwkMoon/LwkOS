@@ -21,6 +21,7 @@ udev
 lwkshell
 lwkglass
 kwin-wayland
+kwin-style-breeze
 greetd
 libgl1-mesa-dri
 libegl-mesa0

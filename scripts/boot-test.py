@@ -79,6 +79,16 @@ def gold(image, box):
 def differs(a, b, box):
     return sum(1 for p in ImageChops.difference(a.crop(box), b.crop(box)).convert("L").getdata() if p > 12)
 
+def follows(image):
+    """Does the glass lie under the icons? Compares its lower rim with the moon."""
+    px = image.load()
+    rim = [x for x in range(WIDTH) if any(px[x, y][0] > 120 and px[x, y][0] - px[x, y][2] > 35 for y in range(HEIGHT - 13, HEIGHT - 9))]
+    moon = sorted(x for y in range(HEIGHT - 75, HEIGHT - 20) for x in range(WIDTH)
+                  if all(abs(a - b) < 10 for a, b in zip(px[x, y], (244, 200, 119))))
+    if len(rim) < 100 or len(moon) < 60:
+        return False
+    return -5 <= moon[len(moon) // 2] - rim[0] <= 60
+
 BAR = (400, HEIGHT - 75, 960, HEIGHT)
 problems = []
 def check(ok, what):
@@ -103,9 +113,11 @@ check(up is not None, f"the bar shows up ({up:.0f} s)" if up else "the bar shows
 
 if up:
     if mode == "direct":
+        moving = []
         for i in range(3):
             time.sleep(3)
-            shot(f"drive-{i}")
+            moving.append(follows(shot(f"drive-{i}")))
+        check(all(moving), "the glass follows the bar")
         for _ in range(20):
             if "test drive:" in open(serial, errors="replace").read():
                 break
@@ -124,7 +136,9 @@ if up:
     moon, terminal = 599, 651
     move(moon + 20, y)
     time.sleep(1)
-    check(differs(still, shot("2-hover"), (450, HEIGHT - 110, 920, HEIGHT)) > 300, "icons swell under the cursor")
+    hover = shot("2-hover")
+    check(differs(still, hover, (450, HEIGHT - 110, 920, HEIGHT)) > 300, "icons swell under the cursor")
+    check(follows(still) and follows(hover), "the glass lies under the icons")
     click(moon, y)
     time.sleep(1.5)
     panel = shot("3-panel")

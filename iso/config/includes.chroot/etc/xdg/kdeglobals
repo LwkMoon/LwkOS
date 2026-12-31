@@ -1,0 +1,10 @@
+[General]
+AccentColor=233,162,61
+
+[WM]
+activeBackground=22,20,18
+activeForeground=255,227,176
+activeBlend=22,20,18
+inactiveBackground=11,10,9
+inactiveForeground=156,156,163
+inactiveBlend=11,10,9

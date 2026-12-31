@@ -136,7 +136,10 @@ pub fn run(drive: bool) -> Fallible<()> {
 /// One surface on the screen.
 struct Sheet {
     layer: LayerSurface,
-    blur: Option<OrgKdeKwinBlur>,
+    /// The glass on the screen, and where it lies.
+    blur: Option<(OrgKdeKwinBlur, Rect)>,
+    /// The one before. KWin may still need it until the next picture.
+    old: Option<OrgKdeKwinBlur>,
     size: (u32, u32),
     scale: u32,
     /// A picture is on its way to the screen.
@@ -146,7 +149,7 @@ struct Sheet {
 
 impl Sheet {
     fn new(layer: LayerSurface) -> Self {
-        Self { layer, blur: None, size: (0, 0), scale: 1, waiting: false, dirty: true }
+        Self { layer, blur: None, old: None, size: (0, 0), scale: 1, waiting: false, dirty: true }
     }
     fn is(&self, surface: &wl_surface::WlSurface) -> bool {
         self.layer.wl_surface() == surface
@@ -158,7 +161,7 @@ impl Sheet {
 
 impl Drop for Sheet {
     fn drop(&mut self) {
-        if let Some(blur) = self.blur.take() {
+        for blur in self.blur.take().map(|b| b.0).into_iter().chain(self.old.take()) {
             blur.release();
         }
     }
@@ -522,7 +525,10 @@ fn put(
     let (buffer, out) = pool.create_buffer(w, h, w * 4, wl_shm::Format::Argb8888)?;
     canvas.copy_to(out);
 
-    if let Some(manager) = glass {
+    if let Some(old) = sheet.old.take() {
+        old.release();
+    }
+    if let Some(manager) = glass.filter(|_| sheet.blur.as_ref().is_none_or(|b| b.1 != slab)) {
         // LwkGlass knows a slab by this shape: one pixel larger on every side,
         // in three pieces, where the outer two are as high as the radius.
         let (x, y, w, h, r) = (slab.x as i32 - 1, slab.y as i32 - 1, slab.w as i32 + 2, slab.h as i32 + 2, RADIUS as i32);
@@ -530,9 +536,11 @@ fn put(
         region.add(x + 1, y, w - 2, r);
         region.add(x, y + r, w, h - 2 * r);
         region.add(x + 1, y + h - r, w - 2, r);
-        let blur = sheet.blur.get_or_insert_with(|| manager.create(surface, qh, ()));
+        // KWin only looks at the shape again when it gets a new object.
+        let blur = manager.create(surface, qh, ());
         blur.set_region(Some(region.wl_region()));
         blur.commit();
+        sheet.old = sheet.blur.replace((blur, slab)).map(|b| b.0);
     }
     let input = Region::new(compositor)?;
     input.add(touch.x as i32, touch.y as i32, touch.w as i32, touch.h as i32);
