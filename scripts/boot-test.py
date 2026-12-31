@@ -36,7 +36,9 @@ if INNER:
                            "-extract", pick("/live/initrd"), "/tmp/initrd"], stderr=subprocess.DEVNULL)
     cmd += ["-kernel", "/tmp/vmlinuz", "-initrd", "/tmp/initrd", "-append",
             # The way into the running system, so tests need nothing in the ISO.
-            "systemd.wants=lwktest.service boot=live components username=lwk hostname=lwkos console=ttyS0 systemd.journald.forward_to_console=1 lwk.drive"]
+            "systemd.wants=lwktest.service boot=live components username=lwk hostname=lwkos console=ttyS0 systemd.journald.forward_to_console=1"
+            # Measures how smooth it is, and moves the dock around for that.
+            + (" lwk.drive" if mode == "direct" else "")]
 cmd += ["-cdrom", iso]
 if mode == "screens":
     cmd += ["-device", "virtio-gpu-pci,id=tv,xres=1280,yres=720"]
