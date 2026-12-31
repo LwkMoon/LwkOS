@@ -322,6 +322,34 @@ if up:
         after = volume()
         check(after != before, f"and changes the sound: {before} to {after}")
 
+        # Keys like on a Mac. The Windows key is Command.
+        keys("esc")
+        def chord(*names):
+            qmp("send-key", keys=[{"type": "qcode", "data": n} for n in names])
+            time.sleep(1.2)
+        windows = lambda: inside("pgrep -c -x foot || true")
+        chord("meta_l", "spc")
+        check(gold(shot("40-command-space"), (440, 170, 930, 680)) > 300, "Command and space open the launcher")
+        keys("esc")
+        time.sleep(0.6)
+        inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot") + " > /dev/null 2>&1 &")
+        until_true(lambda: windows() == "1")
+        time.sleep(1.5)
+        # Command and C copy in a terminal, Control and C stop the program.
+        keys(*"cat", "ret")
+        chord("meta_l", "c")
+        check(inside("pgrep -c -x cat || true") == "1", "Command and C leave the program in a terminal alone")
+        chord("ctrl", "c")
+        check(inside("pgrep -c -x cat || true") == "0", "Control and C still stop it")
+        shot("41-terminal")
+        chord("meta_l", "h")
+        shot("42-hidden")
+        check(windows() == "1", "Command and H only hide the app")
+        click(683, 730)
+        time.sleep(1)
+        chord("meta_l", "q")
+        check(until_true(lambda: windows() == "0"), "Command and Q quit it")
+
         # An app puts its icon into the menu bar, left of the arrow.
         bare = shot("29-no-icon")
         inside(as_user("/run/share/player tray") + " > /run/share/tray.txt 2>&1 &")

@@ -3,5 +3,5 @@ Type=Application
 Name=LwkOS launcher
 Exec=/usr/bin/lwk launcher
 StartupNotify=false
-X-KDE-Shortcuts=Meta
+X-KDE-Shortcuts=Meta,Meta+Space
 X-KDE-StartupNotify=false

@@ -5,7 +5,7 @@ Exec=/usr/bin/lwk
 StartupNotify=false
 X-KDE-StartupNotify=false
 X-KDE-GlobalShortcutType=Service
-Actions=louder;quieter;mute;mic;brighter;darker;play;next;previous;notch;
+Actions=louder;quieter;mute;mic;brighter;darker;play;next;previous;notch;quit;hide;
 
 [Desktop Action louder]
 Name=Louder
@@ -56,3 +56,13 @@ X-KDE-Shortcuts=Media Previous
 Name=Open the notch
 Exec=/usr/bin/lwk notch
 X-KDE-Shortcuts=Meta+N
+
+[Desktop Action quit]
+Name=Quit the app in front
+Exec=/usr/bin/lwk quit
+X-KDE-Shortcuts=Meta+Q
+
+[Desktop Action hide]
+Name=Hide the app in front
+Exec=/usr/bin/lwk hide
+X-KDE-Shortcuts=Meta+H

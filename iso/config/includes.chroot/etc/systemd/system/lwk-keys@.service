@@ -1,0 +1,16 @@
+[Unit]
+Description=Picks the layout of the keys
+After=keyd.service
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/bin/sh /usr/libexec/lwk-keys
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+RuntimeMaxSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateNetwork=yes
+CapabilityBoundingSet=

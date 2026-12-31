@@ -32,6 +32,9 @@ fonts-jetbrains-mono
 xkb-data
 hicolor-icon-theme
 
+# Keys like on a Mac
+keyd
+
 # Sound
 pipewire
 pipewire-pulse

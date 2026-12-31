@@ -51,6 +51,8 @@ pub struct Settings {
     pub seconds: bool,
     /// Icons of apps in the menu bar.
     pub tray: bool,
+    /// The Windows key works as Command.
+    pub mac_keys: bool,
     pub stars: bool,
     pub notch: bool,
     pub wave: bool,
@@ -80,6 +82,7 @@ impl Default for Settings {
             percent: true,
             seconds: false,
             tray: true,
+            mac_keys: true,
             stars: true,
             notch: true,
             wave: true,
@@ -98,10 +101,11 @@ pub const PAGES: [&str; 4] = ["Look", "Dock", "Menu bar", "Notch"];
 pub const NOTCH_PAGE: usize = 3;
 
 /// Every switch: its name in the file, what the panel calls it, and its page.
-pub const SWITCHES: [(&str, &str, usize); 19] = [
+pub const SWITCHES: [(&str, &str, usize); 20] = [
     ("cursor_light", "Light under the cursor", 0),
     ("halo", "Gold halo", 0),
     ("stars", "Stars around the eclipse", 0),
+    ("mac_keys", "Keys like on a Mac", 0),
     ("swell", "Swelling icons", 1),
     ("labels", "Names over the icons", 1),
     ("dots", "Dots under open apps", 1),
@@ -121,8 +125,9 @@ pub const SWITCHES: [(&str, &str, usize); 19] = [
 ];
 
 /// What `lwk` can tell the running desktop.
-pub const WORDS: [&str; 14] = [
+pub const WORDS: [&str; 16] = [
     "launcher", "switches", "drive", "notch", "louder", "quieter", "mute", "mic", "brighter", "darker", "play", "next", "previous", "wifi",
+    "quit", "hide",
 ];
 
 impl Settings {
@@ -140,6 +145,7 @@ impl Settings {
             "percent" => &mut self.percent,
             "seconds" => &mut self.seconds,
             "tray" => &mut self.tray,
+            "mac_keys" => &mut self.mac_keys,
             "stars" => &mut self.stars,
             "notch" => &mut self.notch,
             "wave" => &mut self.wave,

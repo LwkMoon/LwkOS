@@ -49,7 +49,8 @@ use smithay_client_toolkit::{
 };
 use std::error::Error;
 use std::io::Read;
-use std::os::unix::net::UnixListener;
+use std::io::Write;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -243,6 +244,7 @@ pub fn run(drive: bool) -> Fallible<()> {
         tray: Vec::new(),
         menu: tray::Menu::default(),
         voice: voice.ok(),
+        keys: "",
         launcher: Launcher::default(),
         cursor: None,
         over: Spring::new(0.0, 22.0, 0.9),
@@ -365,6 +367,9 @@ impl Kind {
     }
 }
 
+/// Parts of the names of terminals.
+const TERMINALS: [&str; 9] = ["foot", "konsole", "terminal", "kitty", "alacritty", "wezterm", "ghostty", "ptyxis", "xterm"];
+
 struct Popup {
     kind: Kind,
     sheet: Sheet,
@@ -452,6 +457,8 @@ struct Shell {
     /// The menu of one of them that is open.
     menu: tray::Menu,
     voice: Option<Voice>,
+    /// The layout of the keys that was picked last.
+    keys: &'static str,
     launcher: Launcher,
     /// Where the cursor is on the dock.
     cursor: Option<(f32, f32)>,
@@ -493,6 +500,15 @@ impl Shell {
                 "drive" if self.drive.is_none() => self.start_drive(),
                 "notch" => self.toggle_notch(),
                 "wifi" => self.toggle(Kind::Nets),
+                "quit" => {
+                    if let Some(key) = self.front_key() {
+                        self.order(Order::Close(key));
+                    }
+                }
+                "hide" => {
+                    let all: Vec<usize> = self.front_key().iter().flat_map(|k| self.windows_of(k)).map(|w| w.0).collect();
+                    all.into_iter().for_each(|i| self.windows[i].handle.set_state(MINIMIZED, MINIMIZED));
+                }
                 "louder" => self.nudge(Slide::Sound, 0.05),
                 "quieter" => self.nudge(Slide::Sound, -0.05),
                 "brighter" => self.nudge(Slide::Light, 0.05),
@@ -590,6 +606,7 @@ impl Shell {
     }
 
     fn front_changed(&mut self) {
+        self.fit_keys();
         // The launcher itself takes the keyboard, but it is no app.
         if self.popup.as_ref().is_none_or(|p| p.kind != Kind::Launcher) {
             let front = self.windows.iter().find(|w| w.about.shown() && w.about.active()).map(|w| w.about.clone());
@@ -602,6 +619,28 @@ impl Shell {
     fn dirty_top(&mut self) {
         if let Some((sheet, _)) = &mut self.top {
             sheet.dirty = true;
+        }
+    }
+
+    /// The app in front, unless it is the desktop.
+    fn front_key(&self) -> Option<String> {
+        self.windows.iter().find(|w| w.about.shown() && w.about.active()).map(|w| self.key(&w.about))
+    }
+
+    /// In a terminal, Command and C must not stop the program.
+    fn fit_keys(&mut self) {
+        let terminal = || self.front_key().is_some_and(|k| TERMINALS.iter().any(|t| k.to_lowercase().contains(t)));
+        let keys = match self.settings.mac_keys {
+            false => "windows",
+            true if terminal() => "terminal",
+            true => "mac",
+        };
+        if keys != self.keys {
+            self.keys = keys;
+            let sent = UnixStream::connect("/run/lwk-keys.sock").and_then(|mut s| writeln!(s, "{keys}"));
+            if let Err(e) = sent {
+                eprintln!("cannot pick the keys: {e}");
+            }
         }
     }
 
@@ -649,6 +688,7 @@ impl Shell {
             eprintln!("could not save the settings: {e}");
         }
         self.settings.apply();
+        self.fit_keys();
         self.read_at = changed();
         self.time.clear();
         self.fit_top();
