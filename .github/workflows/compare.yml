@@ -1,0 +1,57 @@
+name: Compare
+on:
+  push:
+    branches: [compare]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [gleam, lwkos]
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Get the ISO
+        run: |
+          mkdir iso && cd iso
+          if [ ${{ matrix.os }} = gleam ]; then
+            gh release download v1.3.0 -R Spidermonkey1234/gleam-os -p gleam-os-1.3.0-amd64.iso
+            echo "c6f8558d386f1bccdde3240a53bbb194ff59773d0c4bb4e7cccb2ac1cc7a02f1  gleam-os-1.3.0-amd64.iso" | sha256sum -c
+          else
+            gh run download 52976701561 -R ${{ github.repository }} -n lwkos-iso && sha256sum -c SHA256SUMS
+          fi
+          mv *.iso ../test.iso
+      - name: Tools
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm || true
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-system-gui ovmf xorriso python3-pil squashfs-tools >/dev/null
+      - name: Look inside, without running anything of it
+        run: |
+          mkdir in && xorriso -osirrox on -indev test.iso -extract /live in/live 2>/dev/null || true
+          chmod -R u+w in; ls -l test.iso in/live
+          f=$(ls in/live/*.squashfs | head -1)
+          unsquashfs -s "$f" | grep -iE 'compress|size' || true
+          sudo unsquashfs -q -n -d root "$f" var/lib/dpkg/status etc/os-release usr/share/wayland-sessions usr/share/xsessions usr/share/applications usr/bin usr/sbin etc/apt opt >/dev/null 2>&1 || true
+          sudo chmod -R a+rX root
+          cat root/etc/os-release
+          echo "INSIDE packages: $(grep -c '^Status: install ok installed' root/var/lib/dpkg/status)"
+          echo "INSIDE unpacked: $(unsquashfs -lls "$f" | awk '{s+=$3} END {print int(s/1048576)}') MB"
+          grep -h '^\(Name\|Exec\)=' root/usr/share/wayland-sessions/* root/usr/share/xsessions/* 2>/dev/null || true
+          echo "-- apps"; ls root/usr/share/applications | tr '\n' ' '; echo
+          echo "-- packages worth a look"; grep '^Package: ' root/var/lib/dpkg/status | cut -c10- | grep -iE 'wine|waydroid|proton|steam|flatpak|kwin|wlroots|labwc|cutefish|gleam|firefox|chrom|calamares|network-manager|pipewire|bluez|nvidia|firmware|kernel|linux-image' | tr '\n' ' '; echo
+          echo "-- in no package"; cat root/var/lib/dpkg/info/*.list 2>/dev/null | head -1 || true; ls root/usr/bin | grep -iE 'gleam|cutefish' | tr '\n' ' '; echo; ls root/opt || true
+      - run: python3 scripts/compare.py test.iso shots
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: compare-${{ matrix.os }}
+          path: shots
