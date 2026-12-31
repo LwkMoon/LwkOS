@@ -392,8 +392,18 @@ if up:
         inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot") + " > /dev/null 2>&1 &")
         until_true(lambda: windows() == "1")
         time.sleep(1.5)
+        said = inside(as_user("busctl --user call org.kde.KWin /WindowsRunner org.kde.krunner1 Match s Terminal"))
+        check('"Terminal"' in said, f"the window of the terminal is called Terminal: {said[:300]}")
+        inside(as_user("notify-send -a foot 'Done' 'The command is finished'"))
+        time.sleep(1)
+        shot("79-terminal")
         chord("meta_l", "w")
         check(until_true(lambda: windows() == "0"), "Command and W close the window")
+
+        # The system monitor needs 80 by 24 letters.
+        inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot sh -c 'sleep 1; stty size >/tmp/letters'"))
+        said = inside("cat /tmp/letters").split()
+        check(len(said) == 2 and int(said[0]) >= 24 and int(said[1]) >= 80, f"a new terminal has room for the system monitor: {said}")
 
         # Command and Tab, held down like a hand would.
         def button(name, down, kind="key"):

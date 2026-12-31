@@ -7,10 +7,15 @@ use std::{env, fs, thread};
 
 /// The name of this desktop for `OnlyShowIn` and `NotShowIn`.
 const DESKTOP: &str = "LwkOS";
-/// Helpers that come with an app and would show it twice.
 /// Names that say what an app is for.
 const NAMES: [(&str, &str); 2] = [("foot", "Terminal"), ("btop", "System monitor")];
+/// Helpers that come with an app and would show it twice.
 const TWINS: [&str; 2] = ["footclient", "foot-server"];
+
+/// How we call an app that says who it is by its id.
+pub fn called(id: &str) -> &str {
+    NAMES.iter().find(|n| n.0.eq_ignore_ascii_case(id)).map_or(id, |n| n.1)
+}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct App {
@@ -235,6 +240,7 @@ mod tests {
         // The terminal has a plain name, and is still found by its own.
         let foot = parse("foot", &FILE.replace("Name=Files", "Name=Foot"), "").unwrap();
         assert!(foot.name == "Terminal" && foot.also.contains("foot"));
+        assert_eq!((called("foot"), called("Chat")), ("Terminal", "Chat"));
     }
 
     #[test]

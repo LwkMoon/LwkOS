@@ -86,7 +86,7 @@ fn read(app: String, title: &str, body: &str, actions: &[String], hints: &HashMa
     let urgent = matches!(hint("urgency"), Some(Value::U8(2)));
     Notice {
         id: 0,
-        app: plain(&app, 60),
+        app: plain(crate::apps::called(&app), 60),
         desktop: if let Some(Value::Str(s)) = hint("desktop-entry") { s.as_str().into() } else { String::new() },
         title: plain(title, 200),
         body: plain(body, 1000),
