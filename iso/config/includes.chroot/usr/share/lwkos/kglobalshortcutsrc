@@ -1,3 +1,4 @@
 [kwin]
+_k_friendly_name=KWin
 Window Minimize=Meta+M,Meta+PgDown,Minimize Window
 Window Fullscreen=Meta+F,none,Make Window Fullscreen

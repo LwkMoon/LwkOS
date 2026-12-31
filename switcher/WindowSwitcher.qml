@@ -72,7 +72,7 @@ KWin.TabBoxSwitcher {
             anchors.fill: parent
             anchors.margins: panel.glow
             radius: 22
-            color: "#f20f0d0b"
+            color: "#fa0f0d0b"
             border.width: 1
             border.color: "#b3f4c877"
         }
