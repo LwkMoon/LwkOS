@@ -1,0 +1,286 @@
+//! The menus: rows with words, switches and sliders. Also `lwk`'s way in.
+
+use crate::find::Act;
+use crate::paint::{Canvas, Rect, Type};
+use crate::settings::{SWITCHES, Settings};
+use crate::status::{Network, Status};
+use crate::theme::*;
+use crate::top;
+use std::env;
+use std::io::{self, Write};
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+
+const PAD: f32 = 9.0;
+const SIDE: f32 = 18.0;
+const ROW: f32 = 34.0;
+/// Where the track of a slider begins, and how far it ends from the right.
+pub const TRACK: f32 = 52.0;
+const TRACK_END: f32 = 62.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Slide {
+    Sound,
+    Light,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Order {
+    Act(Act),
+    /// Restarts or shuts down, after the question.
+    Leave(Act),
+    Launcher,
+    Cancel,
+    /// Another window of an app.
+    New(String),
+    /// Into the dock, or out of it.
+    Pin(String),
+    Close(String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Row {
+    Head(String),
+    /// Its level.
+    Glass(&'static str),
+    /// The name of the picture.
+    Wallpaper(String),
+    /// Its name in the settings, what it is called, and whether it is on.
+    Switch(&'static str, &'static str, bool),
+    /// How far it is, and whether it is muted.
+    Slide(Slide, f32, bool),
+    Text(&'static str, String),
+    Do(Order, String),
+    Line,
+}
+
+impl Row {
+    fn height(&self) -> f32 {
+        if *self == Row::Line { 11.0 } else { ROW }
+    }
+    fn reacts(&self) -> bool {
+        !matches!(self, Row::Head(_) | Row::Line | Row::Text(..))
+    }
+}
+
+pub fn switches(s: &Settings) -> Vec<Row> {
+    let mut rows = vec![Row::Head("LwkOS".into()), Row::Glass(s.glass.name()), Row::Wallpaper(wallpaper(&s.wallpaper))];
+    let mut own = s.clone();
+    rows.extend(SWITCHES.iter().map(|(name, label)| Row::Switch(name, label, own.switch(name).is_some_and(|on| *on))));
+    rows.extend([Row::Line, Row::Do(Order::Act(Act::TestDrive), "Test drive".into())]);
+    rows
+}
+
+fn wallpaper(path: &str) -> String {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let name = name.rsplit_once('.').map_or(name, |n| n.0);
+    if name.is_empty() { "LwkOS".into() } else { name.into() }
+}
+
+pub fn moon() -> Vec<Row> {
+    let act = |a: Act| Row::Do(Order::Act(a), a.name().into());
+    vec![
+        Row::Do(Order::Launcher, "Launcher".into()),
+        act(Act::Switches),
+        act(Act::Wallpaper),
+        Row::Line,
+        act(Act::Sleep),
+        Row::Do(Order::Act(Act::Restart), "Restart...".into()),
+        Row::Do(Order::Act(Act::Off), "Shut down...".into()),
+    ]
+}
+
+pub fn center(s: &Status) -> Vec<Row> {
+    let mut rows = Vec::new();
+    if let Some((level, muted)) = s.sound {
+        rows.push(Row::Slide(Slide::Sound, level, muted));
+    }
+    if let Some(level) = s.light {
+        rows.push(Row::Slide(Slide::Light, level, false));
+    }
+    if !rows.is_empty() {
+        rows.push(Row::Line);
+    }
+    let network = match s.network {
+        Network::Off => "Not connected".into(),
+        Network::Cable => "Connected by cable".into(),
+        Network::Wifi(n) => format!("Wi-Fi, signal {n}%"),
+    };
+    rows.push(Row::Text("Network", network));
+    if s.sound.is_none() {
+        rows.push(Row::Text("Sound", "No speakers found".into()));
+    }
+    if let Some((percent, charging)) = s.battery {
+        rows.push(Row::Text("Battery", format!("{percent}%{}", if charging { ", plugged in" } else { "" })));
+    }
+    rows.extend([Row::Line, Row::Do(Order::Act(Act::Switches), "All switches".into())]);
+    rows
+}
+
+pub fn app(key: &str, name: &str, windows: usize, installed: bool, pinned: bool) -> Vec<Row> {
+    let mut rows = vec![Row::Head(name.into())];
+    if installed {
+        let text = if windows == 0 { "Open" } else { "New window" };
+        rows.push(Row::Do(Order::New(key.into()), text.into()));
+        rows.push(Row::Do(Order::Pin(key.into()), if pinned { "Remove from dock" } else { "Keep in dock" }.into()));
+    }
+    match windows {
+        0 => {}
+        1 => rows.push(Row::Do(Order::Close(key.into()), "Close".into())),
+        n => rows.push(Row::Do(Order::Close(key.into()), format!("Close all {n} windows"))),
+    }
+    rows
+}
+
+pub fn ask(act: Act) -> Vec<Row> {
+    let question = if act == Act::Off { "Shut down now?" } else { "Restart now?" };
+    vec![Row::Head(question.into()), Row::Do(Order::Leave(act), act.name().into()), Row::Do(Order::Cancel, "Cancel".into())]
+}
+
+pub fn width(wide: bool) -> f32 {
+    if wide { 312.0 } else { 214.0 }
+}
+
+pub fn height(rows: &[Row]) -> f32 {
+    2.0 * PAD + rows.iter().map(Row::height).sum::<f32>()
+}
+
+/// The row at a place, from the corner of the glass, if it can be clicked.
+pub fn under(rows: &[Row], wide: f32, x: f32, y: f32) -> Option<(&Row, usize)> {
+    if !(0.0..wide).contains(&x) {
+        return None;
+    }
+    let mut top = PAD;
+    for (i, row) in rows.iter().enumerate() {
+        if (top..top + row.height()).contains(&y) {
+            return Some((row, i)).filter(|(r, _)| r.reacts());
+        }
+        top += row.height();
+    }
+    None
+}
+
+/// What a place on a slider stands for.
+pub fn level(x: f32, wide: f32) -> f32 {
+    ((x - TRACK) / (wide - TRACK - TRACK_END)).clamp(0.0, 1.0)
+}
+
+pub fn draw(c: &mut Canvas, font: &Type, rows: &[Row], slab: Rect, cursor: Option<(f32, f32)>) {
+    let (l, r) = (slab.x + SIDE, slab.x + slab.w - SIDE);
+    let hover = cursor.and_then(|(x, y)| under(rows, slab.w, x, y)).map(|h| h.1);
+    let mut top = slab.y + PAD;
+    for (i, row) in rows.iter().enumerate() {
+        let y = top + row.height() / 2.0;
+        if hover == Some(i) {
+            c.fill(Rect::new(slab.x + 7.0, top + 1.0, slab.w - 14.0, row.height() - 2.0), 9.0, rgb(GOLD, 0.15));
+        }
+        let pill = |c: &mut Canvas, text: &str| {
+            let text = font.head(text, 13.0, 130.0);
+            let w = font.width(&text, 13.0) + 22.0;
+            c.fill(Rect::new(r - w, y - 11.0, w, 22.0), 11.0, rgb(GOLD, 1.0));
+            c.text_mid(font, &text, r - w / 2.0, y, 13.0, rgb(ON_ACCENT, 1.0));
+        };
+        match row {
+            Row::Head(text) => {
+                c.moon(l + 7.0, y, 7.0, rgb(AMBER, 1.0));
+                c.text(font, &font.head(text, 15.0, r - l - 24.0), l + 24.0, y, 15.0, rgb(GOLD, 1.0));
+            }
+            Row::Glass(level) => {
+                c.text(font, "Glass", l, y, 14.0, rgb(CREAM, 1.0));
+                pill(c, level);
+            }
+            Row::Wallpaper(name) => {
+                c.text(font, "Wallpaper", l, y, 14.0, rgb(CREAM, 1.0));
+                pill(c, name);
+            }
+            Row::Switch(_, label, on) => {
+                c.text(font, label, l, y, 14.0, rgb(if *on { CREAM } else { DIM }, 1.0));
+                let track = Rect::new(r - 38.0, y - 10.5, 38.0, 21.0);
+                c.fill(track, 10.5, if *on { rgb(GOLD, 1.0) } else { rgb(LINE, 1.0) });
+                c.dot(if *on { track.x + 27.5 } else { track.x + 10.5 }, y, 7.5, rgb(if *on { ON_ACCENT } else { DIM }, 1.0));
+            }
+            Row::Slide(kind, level, muted) => {
+                let ink = rgb(AMBER, if *muted { 0.45 } else { 1.0 });
+                match kind {
+                    Slide::Sound => top::speaker(c, l + 9.0, y, if *muted { 0.0 } else { *level }, ink),
+                    Slide::Light => {
+                        c.ring(l + 9.0, y, 3.8, 1.7, ink);
+                        for k in 0..8 {
+                            let (sin, cos) = (k as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+                            c.line(&[(l + 9.0 + 6.6 * cos, y + 6.6 * sin), (l + 9.0 + 8.2 * cos, y + 8.2 * sin)], 1.5, ink);
+                        }
+                    }
+                }
+                let track = Rect::new(slab.x + TRACK, y - 3.0, slab.w - TRACK - TRACK_END, 6.0);
+                let level = level.clamp(0.0, 1.0);
+                c.fill(track, 3.0, rgb(LINE, 1.0));
+                c.fill(Rect { w: (track.w * level).max(6.0), ..track }, 3.0, rgb(GOLD, if *muted { 0.4 } else { 1.0 }));
+                c.dot(track.x + track.w * level, y, 7.0, rgb(CREAM, 1.0));
+                let text = format!("{:.0}%", level * 100.0);
+                c.text(font, &text, r - font.width(&text, 12.5), y, 12.5, rgb(DIM, 1.0));
+            }
+            Row::Text(label, text) => {
+                c.text(font, label, l, y, 14.0, rgb(CREAM, 1.0));
+                c.text(font, text, r - font.width(text, 13.0), y, 13.0, rgb(DIM, 1.0));
+            }
+            Row::Do(_, text) => c.text(font, text, l, y, 14.0, rgb(CREAM, 1.0)),
+            Row::Line => c.fill(Rect::new(l, y, r - l, 1.0), 0.0, rgb(AMBER, 0.28)),
+        }
+        top += row.height();
+    }
+}
+
+/// Where the shell listens for `lwk`. The folder belongs to this user alone.
+pub fn socket() -> PathBuf {
+    let dir = env::var_os("XDG_RUNTIME_DIR").filter(|d| !d.is_empty()).map(PathBuf::from);
+    dir.unwrap_or_else(crate::settings::dir).join("lwkshell.sock")
+}
+
+/// Tells the running shell a word.
+pub fn tell(word: &str) -> io::Result<()> {
+    UnixStream::connect(socket())?.write_all(word.as_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clicks_find_their_row() {
+        let rows = moon();
+        assert_eq!(under(&rows, 200.0, 50.0, PAD + 1.0).unwrap().0, &rows[0]);
+        assert_eq!(under(&rows, 200.0, 50.0, height(&rows) - PAD - 1.0).unwrap().1, rows.len() - 1);
+        // The line, the margin, and outside.
+        assert!(under(&rows, 200.0, 50.0, PAD + 3.0 * ROW + 5.0).is_none());
+        assert!(under(&rows, 200.0, 50.0, 2.0).is_none());
+        assert!(under(&rows, 200.0, 201.0, PAD + 1.0).is_none());
+    }
+
+    #[test]
+    fn sliders_reach_both_ends() {
+        let w = width(true);
+        assert_eq!((level(TRACK - 20.0, w), level(TRACK, w), level(w, w)), (0.0, 0.0, 1.0));
+        assert!((level((TRACK + w - TRACK_END) / 2.0, w) - 0.5).abs() < 0.001);
+    }
+
+    #[test]
+    fn every_switch_has_a_row_and_all_menus_fit_a_small_screen() {
+        let rows = switches(&Settings::default());
+        assert_eq!(rows.iter().filter(|r| matches!(r, Row::Switch(..))).count(), SWITCHES.len());
+        assert!(height(&rows) < 768.0 - 78.0 - 32.0, "{}", height(&rows));
+        let full = Status { network: Network::Cable, battery: Some((50, true)), sound: Some((0.5, false)), light: Some(1.0) };
+        for rows in [rows, moon(), center(&Status::default()), center(&full), app("a", "A", 2, true, true), ask(Act::Off)] {
+            let mut c = Canvas::new(400, 700, 1).unwrap();
+            draw(&mut c, &Type::load(), &rows, Rect::new(0.0, 0.0, 312.0, height(&rows)), Some((40.0, 60.0)));
+        }
+    }
+
+    #[test]
+    fn leaving_always_asks_first() {
+        for rows in [moon(), center(&Status::default()), app("a", "A", 1, true, false)] {
+            assert!(!rows.iter().any(|r| matches!(r, Row::Do(Order::Leave(_), _))));
+        }
+        assert_eq!(wallpaper("/usr/share/backgrounds/lwkos/lwkmoon.jpg"), "lwkmoon");
+        assert_eq!(wallpaper(""), "LwkOS");
+    }
+}

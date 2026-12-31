@@ -41,25 +41,57 @@ pub struct Settings {
     pub cursor_light: bool,
     pub halo: bool,
     pub swell: bool,
+    pub labels: bool,
+    pub dots: bool,
     pub clock: bool,
+    pub top_bar: bool,
+    pub title: bool,
+    pub date: bool,
+    pub percent: bool,
     pub seconds: bool,
     pub stars: bool,
+    /// A picture, `eclipse`, or nothing for the one LwkOS comes with.
+    pub wallpaper: String,
+    /// The ids of the apps that stay in the dock.
+    pub pinned: Vec<String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { glass: Glass::Bend, cursor_light: true, halo: true, swell: true, clock: true, seconds: false, stars: true }
+        Self {
+            glass: Glass::Bend,
+            cursor_light: true,
+            halo: true,
+            swell: true,
+            labels: true,
+            dots: true,
+            clock: false,
+            top_bar: true,
+            title: true,
+            date: true,
+            percent: true,
+            seconds: false,
+            stars: true,
+            wallpaper: String::new(),
+            pinned: ["foot", "btop"].map(String::from).into(),
+        }
     }
 }
 
 /// Every switch: its name in the file, and what the panel calls it.
-pub const SWITCHES: [(&str, &str); 6] = [
+pub const SWITCHES: [(&str, &str); 12] = [
     ("cursor_light", "Light under the cursor"),
     ("halo", "Gold halo"),
     ("swell", "Swelling icons"),
-    ("clock", "Clock"),
+    ("labels", "Names over the icons"),
+    ("dots", "Dots under open apps"),
+    ("clock", "Clock in the dock"),
+    ("top_bar", "Menu bar at the top"),
+    ("title", "Window title in the menu bar"),
+    ("date", "Date in the menu bar"),
+    ("percent", "Battery percentage"),
     ("seconds", "Seconds"),
-    ("stars", "Stars"),
+    ("stars", "Stars around the eclipse"),
 ];
 
 impl Settings {
@@ -68,7 +100,13 @@ impl Settings {
             "cursor_light" => &mut self.cursor_light,
             "halo" => &mut self.halo,
             "swell" => &mut self.swell,
+            "labels" => &mut self.labels,
+            "dots" => &mut self.dots,
             "clock" => &mut self.clock,
+            "top_bar" => &mut self.top_bar,
+            "title" => &mut self.title,
+            "date" => &mut self.date,
+            "percent" => &mut self.percent,
             "seconds" => &mut self.seconds,
             "stars" => &mut self.stars,
             _ => return None,
@@ -113,10 +151,15 @@ fn quiet(command: &mut Command) {
     }
 }
 
-pub fn path() -> PathBuf {
+/// Everything LwkOS remembers is in here.
+pub fn dir() -> PathBuf {
     let home = || PathBuf::from(env::var_os("HOME").unwrap_or_default());
     let config = env::var_os("XDG_CONFIG_HOME").filter(|p| !p.is_empty()).map(PathBuf::from).unwrap_or_else(|| home().join(".config"));
-    config.join("lwkos/settings.json")
+    config.join("lwkos")
+}
+
+pub fn path() -> PathBuf {
+    dir().join("settings.json")
 }
 
 /// `lwk`, the command. Gives the exit code.
@@ -145,9 +188,28 @@ pub fn command(args: &[String]) -> i32 {
                 return 2;
             }
         },
+        ["wallpaper", "eclipse"] => s.wallpaper = "eclipse".into(),
+        ["wallpaper", file] => match std::fs::canonicalize(file).ok().and_then(|f| f.to_str().map(String::from)) {
+            Some(f) => s.wallpaper = f,
+            None => {
+                eprintln!("There is no picture {file}.");
+                return 2;
+            }
+        },
+        [word @ ("launcher" | "switches" | "drive")] => {
+            return crate::menu::tell(word).map_or_else(
+                |e| {
+                    eprintln!("The desktop does not answer: {e}");
+                    1
+                },
+                |_| 0,
+            );
+        }
         ["reset"] => s = Settings::default(),
         _ => {
-            eprintln!("lwk list\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk reset");
+            eprintln!(
+                "lwk list\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk wallpaper <picture>|eclipse\nlwk launcher|switches|drive\nlwk reset"
+            );
             return 2;
         }
     }

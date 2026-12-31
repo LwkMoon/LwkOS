@@ -63,7 +63,8 @@ if [ -n "$shell" ]; then
     )
     install -Dm755 shell/target/release/lwkshell out/pack/lwkshell/usr/bin/lwkshell
     ln -s lwkshell out/pack/lwkshell/usr/bin/lwk
-    pack lwkshell x11 "libc6, dbus-bin, libkf6config-bin, fonts-ibm-plex" "The desktop of LwkOS" LICENSE
+    install -Dm644 shell/data/lwkshell.desktop out/pack/lwkshell/usr/share/applications/lwkshell.desktop
+    pack lwkshell x11 "libc6, libxkbcommon0, dbus-bin, libkf6config-bin, fonts-ibm-plex" "The desktop of LwkOS" LICENSE
 fi
 
 if [ -n "$glass" ]; then

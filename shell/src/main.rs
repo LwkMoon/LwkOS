@@ -2,13 +2,21 @@
 //!
 //! `lwkshell` draws the desktop, `lwk` changes its settings.
 
+mod apps;
+mod find;
+mod icons;
+mod launcher;
+mod menu;
 mod motion;
 mod pace;
 mod paint;
 mod settings;
 mod shell;
+mod status;
 mod theme;
+mod top;
 mod wallpaper;
+mod windows;
 
 use std::process::exit;
 

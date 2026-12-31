@@ -3,7 +3,7 @@
 use crate::theme::*;
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont, point};
 use std::{env, fs, path::Path};
-use tiny_skia::{BlendMode, Color, FillRule, LineCap, Paint, PathBuilder, Pixmap, PixmapPaint, Stroke, Transform};
+use tiny_skia::{BlendMode, Color, FillRule, FilterQuality, LineCap, Paint, PathBuilder, Pixmap, PixmapPaint, Stroke, Transform};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect {
@@ -86,6 +86,44 @@ impl Canvas {
         if let Some(path) = PathBuilder::from_circle(x, y, r) {
             self.map.fill_path(&path, &paint(c), FillRule::Winding, self.at(), None);
         }
+    }
+
+    pub fn ring(&mut self, x: f32, y: f32, r: f32, width: f32, c: Color) {
+        if let Some(path) = PathBuilder::from_circle(x, y, r) {
+            self.map.stroke_path(&path, &paint(c), &Stroke { width, ..Stroke::default() }, self.at(), None);
+        }
+    }
+
+    /// Part of a circle, in degrees: 0 is on the right, 90 at the bottom.
+    pub fn arc(&mut self, (x, y): (f32, f32), r: f32, from: f32, to: f32, width: f32, c: Color) {
+        let points: Vec<(f32, f32)> = (0..=16)
+            .map(|i| {
+                let a = (from + (to - from) * i as f32 / 16.0).to_radians();
+                (x + r * a.cos(), y + r * a.sin())
+            })
+            .collect();
+        self.line(&points, width, c);
+    }
+
+    pub fn tile(&mut self, r: Rect) {
+        let radius = r.w * 0.262;
+        self.fill(r, radius, rgb(TILE, 0.82));
+        self.outline(r.grow(-0.5), radius, 1.0, rgb(AMBER, 0.38));
+    }
+
+    /// The sign of a terminal.
+    pub fn prompt(&mut self, r: Rect) {
+        let u = r.w / 42.0;
+        let (x, y) = (r.cx(), r.cy());
+        self.line(&[(x - 9.0 * u, y - 7.0 * u), (x - 2.0 * u, y), (x - 9.0 * u, y + 7.0 * u)], 2.4 * u, rgb(CREAM, 1.0));
+        self.line(&[(x + u, y + 7.0 * u), (x + 10.0 * u, y + 7.0 * u)], 2.4 * u, rgb(GOLD, 1.0));
+    }
+
+    /// A picture, stretched to fill `r`.
+    pub fn picture(&mut self, picture: &Pixmap, r: Rect) {
+        let at = Transform::from_row(r.w / picture.width() as f32, 0.0, 0.0, r.h / picture.height() as f32, r.x, r.y);
+        let how = PixmapPaint { quality: FilterQuality::Bilinear, ..PixmapPaint::default() };
+        self.map.draw_pixmap(0, 0, picture.as_ref(), &how, at.post_concat(self.at()), None);
     }
 
     pub fn line(&mut self, points: &[(f32, f32)], width: f32, c: Color) {
@@ -202,6 +240,30 @@ impl Type {
         let Some(face) = &self.0 else { return 0.0 };
         let face = face.as_scaled(PxScale::from(size));
         text.chars().map(|c| face.h_advance(face.glyph_id(c))).sum()
+    }
+
+    /// The beginning of a text, as much as there is room for.
+    pub fn head(&self, text: &str, size: f32, room: f32) -> String {
+        if self.width(text, size) <= room {
+            return text.into();
+        }
+        let room = room - self.width("...", size);
+        let mut used = 0.0;
+        let fits = text.chars().take_while(|c| {
+            used += self.width(c.encode_utf8(&mut [0; 4]), size);
+            used <= room
+        });
+        format!("{}...", fits.collect::<String>().trim_end())
+    }
+
+    /// The end of a text, as much as there is room for.
+    pub fn tail<'a>(&self, text: &'a str, size: f32, room: f32) -> &'a str {
+        let mut used = 0.0;
+        let from = text.char_indices().rev().take_while(|(_, c)| {
+            used += self.width(c.encode_utf8(&mut [0; 4]), size);
+            used <= room
+        });
+        from.last().map_or("", |(i, _)| &text[i..])
     }
 }
 

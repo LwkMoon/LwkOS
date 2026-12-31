@@ -1,18 +1,28 @@
-//! The bar, the panel with the switches, and the wallpaper.
+//! The dock, the menu bar, the menus and the wallpaper.
 
+use crate::apps::{self, run as spawn};
+use crate::find::{Act, Hit, Used};
+use crate::icons::{self, Shelf};
+use crate::launcher::{self, Launcher, Step, icon_on_tile};
+use crate::menu::{self, Order, Row, Slide};
 use crate::motion::{HOP, Placed, Slot, Spring, Wave, hop, row};
 use crate::pace::Pace;
 use crate::paint::{Canvas, Rect, Type};
-use crate::settings::{SWITCHES, Settings, path};
+use crate::settings::{Settings, dir, path};
+use crate::status::{self, Status};
 use crate::theme::*;
+use crate::top::{self, Spot, Top};
 use crate::wallpaper;
+use crate::windows::{ACTIVE, About, Do, MINIMIZED, Window, click};
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, Region},
-    delegate_compositor, delegate_layer, delegate_output, delegate_pointer, delegate_registry, delegate_seat, delegate_shm,
+    delegate_compositor, delegate_keyboard, delegate_layer, delegate_output, delegate_pointer, delegate_registry, delegate_seat,
+    delegate_shm,
     output::{OutputHandler, OutputState},
     reexports::{
         calloop::{
-            EventLoop, LoopSignal,
+            EventLoop, LoopHandle, LoopSignal,
+            channel::{Event as Sent, Sender, channel},
             timer::{TimeoutAction, Timer},
         },
         calloop_wayland_source::WaylandSource,
@@ -21,6 +31,7 @@ use smithay_client_toolkit::{
     registry_handlers,
     seat::{
         Capability, SeatHandler, SeatState,
+        keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers},
         pointer::{CursorIcon, PointerEvent, PointerEventKind, PointerHandler, ThemeSpec, ThemedPointer},
     },
     shell::{
@@ -30,15 +41,23 @@ use smithay_client_toolkit::{
     shm::{Shm, ShmHandler, slot::SlotPool},
 };
 use std::error::Error;
-use std::process::{Command, Stdio};
+use std::io::Read;
+use std::os::unix::net::UnixListener;
+use std::process::Command;
 use std::time::{Duration, Instant, SystemTime};
 use std::{fs, thread};
 use wayland_client::{
-    Connection, QueueHandle, delegate_noop,
+    Connection, Dispatch, Proxy, QueueHandle, delegate_noop,
     globals::registry_queue_init,
-    protocol::{wl_output, wl_pointer, wl_seat, wl_shm, wl_surface},
+    protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface},
 };
-use wayland_protocols_plasma::blur::client::{org_kde_kwin_blur::OrgKdeKwinBlur, org_kde_kwin_blur_manager::OrgKdeKwinBlurManager};
+use wayland_protocols_plasma::{
+    blur::client::{org_kde_kwin_blur::OrgKdeKwinBlur, org_kde_kwin_blur_manager::OrgKdeKwinBlurManager},
+    plasma_window_management::client::{
+        org_kde_plasma_window::{self, OrgKdePlasmaWindow},
+        org_kde_plasma_window_management::{self, OrgKdePlasmaWindowManagement},
+    },
+};
 
 const BAR: u32 = 132;
 const SLAB: f32 = 58.0;
@@ -47,21 +66,31 @@ const RADIUS: f32 = 20.0;
 const ICON: f32 = 42.0;
 const GAP: f32 = 10.0;
 const PAD: f32 = 9.0;
-
+/// Around a menu, for its halo.
 const EDGE: f32 = 16.0;
-const ROW: f32 = 36.0;
-const PANEL: f32 = 300.0;
 
 const DRIVE: Duration = Duration::from_secs(12);
+/// How long a menu stays when the cursor has left it.
+const PATIENCE: Duration = Duration::from_secs(1);
 const LEFT_BUTTON: u32 = 0x110;
+const RIGHT_BUTTON: u32 = 0x111;
+const MIDDLE_BUTTON: u32 = 0x112;
 
 type Fallible<T> = Result<T, Box<dyn Error>>;
+
+/// What the threads find out.
+enum News {
+    Shelf(Shelf),
+    Status(Status),
+    /// A word from `lwk`.
+    Word(String),
+}
 
 pub fn run(drive: bool) -> Fallible<()> {
     let conn = Connection::connect_to_env()?;
     let (globals, queue) = registry_queue_init::<Shell>(&conn)?;
     let qh = queue.handle();
-    let mut events: EventLoop<Shell> = EventLoop::try_new()?;
+    let mut events: EventLoop<'static, Shell> = EventLoop::try_new()?;
     WaylandSource::new(conn.clone(), queue).insert(events.handle()).map_err(|e| e.error)?;
 
     let compositor = CompositorState::bind(&globals, &qh)?;
@@ -69,6 +98,8 @@ pub fn run(drive: bool) -> Fallible<()> {
     let shm = Shm::bind(&globals, &qh)?;
     let glass: Option<OrgKdeKwinBlurManager> = globals.bind(&qh, 1..=1, ()).ok();
     eprintln!("lwkshell: glass from the window manager: {}", if glass.is_some() { "yes" } else { "no, drawing a plain slab" });
+    let manager: Option<OrgKdePlasmaWindowManagement> = globals.bind(&qh, 13..=16, ()).ok();
+    eprintln!("lwkshell: open windows from the window manager: {}", if manager.is_some() { "yes" } else { "no" });
 
     let back = layers.create_layer_surface(&qh, compositor.create_surface(&qh), Layer::Background, Some("desktop"), None);
     back.set_anchor(Anchor::all());
@@ -83,6 +114,25 @@ pub fn run(drive: bool) -> Fallible<()> {
     bar.set_keyboard_interactivity(KeyboardInteractivity::None);
     bar.commit();
 
+    let (news, heard) = channel::<News>();
+    events.handle().insert_source(heard, |event, _, shell: &mut Shell| {
+        if let Sent::Msg(news) = event {
+            shell.hear(news);
+        }
+    })?;
+    let to = news.clone();
+    thread::spawn(move || {
+        while to.send(News::Status(Status::read())).is_ok() {
+            thread::sleep(Duration::from_secs(4));
+        }
+    });
+    let to = news.clone();
+    thread::spawn(move || {
+        if let Err(e) = listen(&to) {
+            eprintln!("lwkshell cannot hear lwk: {e}");
+        }
+    });
+
     let pool = SlotPool::new(1920 * 1080 * 4, &shm)?;
     let settings = Settings::load();
     settings.apply();
@@ -91,20 +141,33 @@ pub fn run(drive: bool) -> Fallible<()> {
         outputs: OutputState::new(&globals, &qh),
         seats: SeatState::new(&globals, &qh),
         signal: events.get_signal(),
+        handle: events.handle(),
         conn,
         qh: qh.clone(),
         back: Sheet::new(back),
+        wall: None,
         bar: Sheet::new(bar),
-        panel: None,
+        top: None,
+        popup: None,
         compositor,
         layers,
         shm,
         pool,
         glass,
         pointer: None,
+        keyboard: None,
+        modifiers: Modifiers::default(),
         font: Type::load(),
         read_at: changed(),
         settings,
+        news,
+        shelf: Shelf::default(),
+        shelf_at: Instant::now(),
+        used: Used::load(),
+        windows: Vec::new(),
+        front: (String::new(), String::new()),
+        status: Status::default(),
+        launcher: Launcher::default(),
         cursor: None,
         over: Spring::new(0.0, 22.0, 0.9),
         slide: 0.0,
@@ -114,9 +177,12 @@ pub fn run(drive: bool) -> Fallible<()> {
         slab: Rect::default(),
         time: String::new(),
         drawn: Instant::now(),
-        leaves: None,
         hops: None,
+        grip: None,
+        slid: Instant::now(),
     };
+    shell.look_for_apps();
+    shell.fit_top();
     if drive {
         // After the first pictures, which are always slow.
         let start = Timer::from_duration(Duration::from_secs(3));
@@ -133,11 +199,34 @@ pub fn run(drive: bool) -> Fallible<()> {
     Ok(())
 }
 
+/// Takes single words from `lwk`. Only this user can reach the socket.
+fn listen(to: &Sender<News>) -> std::io::Result<()> {
+    let path = menu::socket();
+    let _ = fs::remove_file(&path);
+    for caller in UnixListener::bind(&path)?.incoming().flatten() {
+        let mut word = String::new();
+        let _ = caller.set_read_timeout(Some(Duration::from_secs(1)));
+        if caller.take(64).read_to_string(&mut word).is_ok() && to.send(News::Word(word.trim().into())).is_err() {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// Where the glass is on a surface.
+#[derive(Clone, Copy, PartialEq)]
+enum Shape {
+    /// Bends at its round edges.
+    Slab(Rect),
+    /// Only blurs. For the menu bar, which is as wide as the screen.
+    Strip(Rect),
+}
+
 /// One surface on the screen.
 struct Sheet {
     layer: LayerSurface,
     /// The glass on the screen, and where it lies.
-    blur: Option<(OrgKdeKwinBlur, Rect)>,
+    blur: Option<(OrgKdeKwinBlur, Shape)>,
     /// The one before. KWin may still need it until the next picture.
     old: Option<OrgKdeKwinBlur>,
     size: (u32, u32),
@@ -167,11 +256,36 @@ impl Drop for Sheet {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+/// Only one of these is open at a time.
+#[derive(Clone, PartialEq)]
+enum Kind {
+    Launcher,
+    Switches,
+    /// Hangs from the moon in the menu bar.
+    Moon,
+    /// Hangs from the arrow in the menu bar.
+    Center,
+    /// Stands on an icon in the dock.
+    App(String),
+    /// Asks before the PC goes down.
+    Ask(Act),
+}
+
+struct Popup {
+    kind: Kind,
+    sheet: Sheet,
+    cursor: Option<(f32, f32)>,
+    /// The height the window manager was asked for.
+    asked: u32,
+    /// When it goes away by itself.
+    leaves: Option<Instant>,
+}
+
+#[derive(Clone, PartialEq)]
 enum Item {
     Moon,
-    Terminal,
-    Drive,
+    /// An app by its id, or by what its windows call themselves.
+    App(String),
     Clock,
 }
 
@@ -185,22 +299,37 @@ struct Shell {
     outputs: OutputState,
     seats: SeatState,
     signal: LoopSignal,
+    handle: LoopHandle<'static, Shell>,
     conn: Connection,
     qh: QueueHandle<Shell>,
     back: Sheet,
+    /// What the wallpaper on the screen was made from.
+    wall: Option<(u32, u32, String, bool)>,
     bar: Sheet,
-    panel: Option<Sheet>,
+    top: Option<(Sheet, Top)>,
+    popup: Option<Popup>,
     compositor: CompositorState,
     layers: LayerShell,
     shm: Shm,
     pool: SlotPool,
     glass: Option<OrgKdeKwinBlurManager>,
     pointer: Option<ThemedPointer>,
+    keyboard: Option<wl_keyboard::WlKeyboard>,
+    modifiers: Modifiers,
     font: Type,
 
     settings: Settings,
     read_at: Option<SystemTime>,
-    /// Where the cursor is on the bar.
+    news: Sender<News>,
+    shelf: Shelf,
+    shelf_at: Instant,
+    used: Used,
+    windows: Vec<Window>,
+    /// The app in front, and the title of its window.
+    front: (String, String),
+    status: Status,
+    launcher: Launcher,
+    /// Where the cursor is on the dock.
     cursor: Option<(f32, f32)>,
     over: Spring,
     slide: f32,
@@ -211,31 +340,98 @@ struct Shell {
     slab: Rect,
     time: String,
     drawn: Instant,
-    /// When the panel goes away by itself.
-    leaves: Option<Instant>,
-    /// When the terminal was started: its icon hops twice.
-    hops: Option<Instant>,
+    /// The app that was just started: its icon hops.
+    hops: Option<(String, Instant)>,
+    /// The slider that is held.
+    grip: Option<Slide>,
+    slid: Instant,
 }
 
 fn changed() -> Option<SystemTime> {
     fs::metadata(path()).and_then(|m| m.modified()).ok()
 }
 
-/// Starts a program and forgets it.
-fn start(program: &str, args: &[&str]) {
-    match Command::new(program).args(args).stdin(Stdio::null()).spawn() {
-        Ok(mut child) => drop(thread::spawn(move || child.wait())),
-        Err(e) => eprintln!("could not start {program}: {e}"),
-    }
-}
-
 impl Shell {
+    fn hear(&mut self, news: News) {
+        match news {
+            News::Shelf(shelf) => {
+                eprintln!("lwkshell: {} apps, {} icons", shelf.apps.len(), shelf.icons.len());
+                self.shelf = shelf;
+                self.front_changed();
+                self.redraw_all();
+            }
+            // What was just set by hand is newer than this.
+            News::Status(_) if self.grip.is_some() || self.slid.elapsed() < Duration::from_secs(2) => {}
+            News::Status(s) => {
+                if s != self.status {
+                    self.status = s;
+                    self.redraw_all();
+                }
+            }
+            News::Word(word) => match word.as_str() {
+                "launcher" => self.toggle(Kind::Launcher),
+                "switches" => self.toggle(Kind::Switches),
+                "drive" if self.drive.is_none() => self.start_drive(),
+                _ => {}
+            },
+        }
+        self.show();
+    }
+
+    fn look_for_apps(&mut self) {
+        self.shelf_at = Instant::now();
+        let to = self.news.clone();
+        thread::spawn(move || to.send(News::Shelf(Shelf::read())));
+    }
+
+    /// What a window belongs to: the id of an app, or its own name.
+    fn key(&self, about: &About) -> String {
+        self.shelf.apps.iter().find(|a| a.owns(&about.app)).map_or_else(|| about.app.clone(), |a| a.id.clone())
+    }
+
+    fn name(&self, key: &str) -> String {
+        if let Some(app) = self.shelf.apps.iter().find(|a| a.id == key) {
+            return app.name.clone();
+        }
+        // "org.kde.kate" is better known as Kate.
+        let short = key.rsplit('.').next().unwrap_or(key);
+        short.chars().take(1).flat_map(char::to_uppercase).chain(short.chars().skip(1)).collect()
+    }
+
+    fn windows_of(&self, key: &str) -> Vec<(usize, &About)> {
+        self.windows.iter().enumerate().map(|(i, w)| (i, &w.about)).filter(|(_, w)| w.shown() && self.key(w) == key).collect()
+    }
+
     fn items(&self) -> Vec<Item> {
-        let mut items = vec![Item::Moon, Item::Terminal, Item::Drive];
+        let mut items = vec![Item::Moon];
+        let known = |id: &&String| self.shelf.apps.iter().any(|a| a.id == **id);
+        items.extend(self.settings.pinned.iter().filter(known).cloned().map(Item::App));
+        for w in self.windows.iter().filter(|w| w.about.shown()) {
+            let item = Item::App(self.key(&w.about));
+            if !items.contains(&item) {
+                items.push(item);
+            }
+        }
         if self.settings.clock {
             items.push(Item::Clock);
         }
         items
+    }
+
+    fn front_changed(&mut self) {
+        // The launcher itself takes the keyboard, but it is no app.
+        if self.popup.as_ref().is_none_or(|p| p.kind != Kind::Launcher) {
+            let front = self.windows.iter().find(|w| w.about.shown() && w.about.active()).map(|w| w.about.clone());
+            self.front = front.map_or_else(|| ("Desktop".into(), String::new()), |w| (self.name(&self.key(&w)), w.title));
+        }
+        self.bar.dirty = true;
+        self.dirty_top();
+    }
+
+    fn dirty_top(&mut self) {
+        if let Some((sheet, _)) = &mut self.top {
+            sheet.dirty = true;
+        }
     }
 
     fn tick(&mut self) {
@@ -243,26 +439,30 @@ impl Shell {
         if time != self.time {
             self.time = time;
             self.bar.dirty = true;
+            self.dirty_top();
         }
         // `lwk` may have changed the file.
         let now = changed();
         if now != self.read_at {
             self.read_at = now;
             self.settings = Settings::load();
+            self.fit_top();
             self.redraw_all();
         }
-        if self.leaves.is_some_and(|t| t <= Instant::now()) {
-            self.close_panel();
+        if self.popup.as_ref().is_some_and(|p| p.leaves.is_some_and(|t| t <= Instant::now())) {
+            self.close();
         }
         self.show();
     }
 
+    fn sheets(&mut self) -> impl Iterator<Item = &mut Sheet> {
+        let top = self.top.as_mut().map(|t| &mut t.0);
+        let popup = self.popup.as_mut().map(|p| &mut p.sheet);
+        [Some(&mut self.back), Some(&mut self.bar), top, popup].into_iter().flatten()
+    }
+
     fn redraw_all(&mut self) {
-        self.back.dirty = true;
-        self.bar.dirty = true;
-        if let Some(p) = &mut self.panel {
-            p.dirty = true;
-        }
+        self.sheets().for_each(|s| s.dirty = true);
     }
 
     fn save(&mut self) {
@@ -272,12 +472,13 @@ impl Shell {
         self.settings.apply();
         self.read_at = changed();
         self.time.clear();
+        self.fit_top();
         self.redraw_all();
         self.tick();
     }
 
     fn start_drive(&mut self) {
-        self.close_panel();
+        self.close();
         self.told = None;
         self.drive = Some(Drive { since: Instant::now(), pace: Pace::default() });
         self.bar.dirty = true;
@@ -293,65 +494,311 @@ impl Shell {
         self.told = Some(text);
     }
 
-    fn open_panel(&mut self) {
+    /// Makes or removes the menu bar.
+    fn fit_top(&mut self) {
+        if !self.settings.top_bar {
+            self.top = None;
+        } else if self.top.is_none() {
+            let surface = self.compositor.create_surface(&self.qh);
+            let layer = self.layers.create_layer_surface(&self.qh, surface, Layer::Top, Some("dock"), None);
+            layer.set_anchor(Anchor::TOP | Anchor::LEFT | Anchor::RIGHT);
+            layer.set_size(0, top::HEIGHT as u32);
+            layer.set_exclusive_zone(top::HEIGHT as i32);
+            layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+            layer.commit();
+            self.top = Some((Sheet::new(layer), Top::default()));
+        }
+    }
+
+    fn rows(&self, kind: &Kind) -> Vec<Row> {
+        match kind {
+            Kind::Launcher => Vec::new(),
+            Kind::Switches => menu::switches(&self.settings),
+            Kind::Moon => menu::moon(),
+            Kind::Center => menu::center(&self.status),
+            Kind::App(key) => {
+                let windows = self.windows_of(key).len();
+                let installed = self.shelf.apps.iter().any(|a| a.id == *key);
+                menu::app(key, &self.name(key), windows, installed, self.settings.pinned.contains(key))
+            }
+            Kind::Ask(act) => menu::ask(*act),
+        }
+    }
+
+    /// The size of the glass.
+    fn measure(&self, kind: &Kind) -> (f32, f32) {
+        match kind {
+            Kind::Launcher => (launcher::WIDTH, launcher::HEIGHT),
+            kind => (menu::width(matches!(kind, Kind::Switches | Kind::Center)), menu::height(&self.rows(kind))),
+        }
+    }
+
+    fn toggle(&mut self, kind: Kind) {
+        if self.popup.as_ref().is_some_and(|p| p.kind == kind) { self.close() } else { self.open(kind) }
+    }
+
+    fn open(&mut self, kind: Kind) {
+        self.close();
+        let (w, h) = self.measure(&kind);
+        let (w, h) = ((w + 2.0 * EDGE) as u32, (h + 2.0 * EDGE) as u32);
+        let screen = self.bar.size.0 as f32;
+        // Menus at the top hang from the menu bar, all others stand on the dock.
+        let (anchor, left) = match &kind {
+            Kind::Moon => (Anchor::TOP | Anchor::LEFT, -6.0),
+            Kind::Center => {
+                let x = self.top.as_ref().and_then(|t| t.1.find(Spot::Center)).map_or(screen, |r| r.cx());
+                (Anchor::TOP | Anchor::LEFT, (x - w as f32 / 2.0).min(screen - w as f32 + 6.0))
+            }
+            Kind::App(key) => {
+                let at = self.placed.iter().find(|(i, _)| matches!(i, Item::App(k) if k == key)).map(|(_, p)| p.x + p.w / 2.0);
+                (Anchor::BOTTOM | Anchor::LEFT, at.map_or(0.0, |x| x - w as f32 / 2.0).max(0.0))
+            }
+            _ => (Anchor::BOTTOM, 0.0),
+        };
         let surface = self.compositor.create_surface(&self.qh);
         let layer = self.layers.create_layer_surface(&self.qh, surface, Layer::Top, Some("lwk-panel"), None);
-        let height = PAD * 2.0 + ROW * (SWITCHES.len() + 3) as f32 + 2.0 * EDGE;
-        layer.set_anchor(Anchor::BOTTOM);
-        layer.set_size((PANEL + 2.0 * EDGE) as u32, height as u32);
-        layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+        layer.set_anchor(anchor);
+        layer.set_size(w, h);
+        layer.set_margin(if anchor.contains(Anchor::TOP) { -8 } else { 0 }, 0, 0, left as i32);
+        let keys = if kind == Kind::Launcher { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::None };
+        layer.set_keyboard_interactivity(keys);
         layer.commit();
-        self.panel = Some(Sheet::new(layer));
-        self.leaves = None;
+        if kind == Kind::Launcher {
+            self.launcher = Launcher::default();
+            // Something may have been installed since.
+            if self.shelf_at.elapsed() > Duration::from_secs(5) {
+                self.look_for_apps();
+            }
+        }
+        self.popup = Some(Popup { kind, sheet: Sheet::new(layer), cursor: None, asked: h, leaves: None });
+        self.dirty_top();
     }
 
-    fn close_panel(&mut self) {
-        self.panel = None;
-        self.leaves = None;
+    fn close(&mut self) {
+        self.popup = None;
+        self.grip = None;
+        self.front_changed();
     }
 
-    fn click_bar(&mut self, x: f32, y: f32) {
+    fn start(&mut self, id: &str) {
+        if let Some(app) = self.shelf.apps.iter().find(|a| a.id == id) {
+            if app.start() {
+                self.used.count(id);
+                self.hops = Some((id.into(), Instant::now()));
+                self.bar.dirty = true;
+            }
+        }
+    }
+
+    fn act(&mut self, act: Act) {
+        match act {
+            Act::Switches => self.open(Kind::Switches),
+            Act::Wallpaper => self.next_wallpaper(),
+            Act::TestDrive => self.start_drive(),
+            Act::Sleep => {
+                self.close();
+                spawn(Command::new("systemctl").arg("suspend"));
+            }
+            // These ask first.
+            Act::Restart | Act::Off => self.open(Kind::Ask(act)),
+        }
+    }
+
+    fn next_wallpaper(&mut self) {
+        let mut names: Vec<String> = icons::wallpapers().iter().filter_map(|p| p.to_str().map(String::from)).collect();
+        names.push("eclipse".into());
+        let at = names.iter().position(|n| *n == self.settings.wallpaper).unwrap_or(0);
+        self.settings.wallpaper = names[(at + 1) % names.len()].clone();
+        self.save();
+    }
+
+    fn order(&mut self, order: Order) {
+        match order {
+            Order::Act(act) => self.act(act),
+            Order::Launcher => self.open(Kind::Launcher),
+            Order::Cancel => self.close(),
+            Order::Leave(act) => {
+                self.close();
+                spawn(Command::new("systemctl").arg(if act == Act::Off { "poweroff" } else { "reboot" }));
+            }
+            Order::New(id) => {
+                self.close();
+                self.start(&id);
+            }
+            Order::Pin(id) => {
+                self.close();
+                let before = self.settings.pinned.len();
+                self.settings.pinned.retain(|p| *p != id);
+                if self.settings.pinned.len() == before {
+                    self.settings.pinned.push(id);
+                }
+                self.save();
+            }
+            Order::Close(key) => {
+                let all: Vec<usize> = self.windows_of(&key).iter().map(|w| w.0).collect();
+                all.into_iter().for_each(|i| self.windows[i].handle.close());
+                self.close();
+            }
+        }
+    }
+
+    fn open_hit(&mut self, hit: Option<Hit>) {
+        match hit {
+            Some(Hit::App(i)) => {
+                let id = self.shelf.apps[i].id.clone();
+                self.close();
+                self.start(&id);
+            }
+            Some(Hit::Act(act)) => {
+                self.close();
+                self.act(act);
+            }
+            Some(Hit::Sum(sum)) => self.launcher.write(sum),
+            None => {}
+        }
+    }
+
+    fn click_dock(&mut self, x: f32, y: f32, button: u32) {
         if !self.slab.grow(4.0).has(x, y) {
             return;
         }
-        let hit = self.placed.iter().find(|(_, p)| x >= p.x && x < p.x + p.w).map(|(item, _)| *item);
-        match hit {
-            Some(Item::Moon) if self.panel.is_some() => self.close_panel(),
-            Some(Item::Moon) => self.open_panel(),
-            Some(Item::Terminal) => {
-                start("foot", &[]);
-                self.hops = Some(Instant::now());
+        let hit = self.placed.iter().find(|(_, p)| x >= p.x && x < p.x + p.w).map(|(item, _)| item.clone());
+        match (hit, button) {
+            (Some(Item::Moon), LEFT_BUTTON) => self.toggle(Kind::Launcher),
+            (Some(Item::App(key)), RIGHT_BUTTON) => self.toggle(Kind::App(key)),
+            (Some(Item::App(key)), MIDDLE_BUTTON) => self.start(&key),
+            (Some(Item::App(key)), LEFT_BUTTON) => {
+                self.close();
+                let what = click(&self.windows_of(&key));
+                match what {
+                    Do::Start => self.start(&key),
+                    Do::Show(i) => self.windows[i].handle.set_state(ACTIVE, ACTIVE),
+                    Do::Hide(i) => self.windows[i].handle.set_state(MINIMIZED, MINIMIZED),
+                }
             }
-            Some(Item::Drive) if self.drive.is_none() => self.start_drive(),
+            (_, RIGHT_BUTTON) => self.toggle(Kind::Switches),
             _ => {}
         }
         self.bar.dirty = true;
-        self.show();
     }
 
-    /// Rows: name, glass, the switches, power.
-    fn click_panel(&mut self, x: f32, y: f32) {
-        if !(EDGE..=EDGE + PANEL).contains(&x) || y < EDGE + PAD {
-            return;
+    fn click_top(&mut self, x: f32, y: f32, button: u32) {
+        let spot = self.top.as_ref().and_then(|t| t.1.under(x, y));
+        match spot {
+            _ if button == RIGHT_BUTTON => self.toggle(Kind::Moon),
+            Some(Spot::Moon) => self.toggle(Kind::Moon),
+            Some(_) => self.toggle(Kind::Center),
+            None => self.close(),
         }
-        let at = ((y - EDGE - PAD) / ROW) as usize;
-        match at {
-            0 => return,
-            1 => self.settings.glass = self.settings.glass.next(),
-            i if i < SWITCHES.len() + 2 => {
-                if let Some(on) = self.settings.switch(SWITCHES[i - 2].0) {
+    }
+
+    fn click_popup(&mut self, x: f32, y: f32) {
+        let Some(kind) = self.popup.as_ref().map(|p| p.kind.clone()) else { return };
+        let (x, y) = (x - EDGE, y - EDGE);
+        if kind == Kind::Launcher {
+            if let Some(act) = Launcher::button(x, y) {
+                return self.act(act);
+            }
+            let plan = self.launcher.plan(&self.shelf, &self.used, &self.settings.pinned);
+            let hit = self.launcher.at(&plan, x, y).map(|i| plan.spots[i].0.clone());
+            return self.open_hit(hit);
+        }
+        let rows = self.rows(&kind);
+        let wide = self.measure(&kind).0;
+        let Some((row, _)) = menu::under(&rows, wide, x, y) else { return };
+        match row {
+            Row::Glass(_) => self.settings.glass = self.settings.glass.next(),
+            Row::Wallpaper(_) => return self.next_wallpaper(),
+            Row::Switch(name, ..) => {
+                if let Some(on) = self.settings.switch(name) {
                     *on = !*on;
                 }
             }
-            i if i == SWITCHES.len() + 2 => return start("systemctl", &["poweroff"]),
-            _ => return,
+            Row::Slide(Slide::Sound, ..) if x < menu::TRACK => {
+                thread::spawn(status::mute);
+                self.status.sound = self.status.sound.map(|(level, muted)| (level, !muted));
+                self.slid = Instant::now();
+                return self.redraw_all();
+            }
+            Row::Slide(slide, ..) => {
+                self.grip = Some(*slide);
+                self.slid = Instant::now() - Duration::from_secs(1);
+                return self.drag(x, false);
+            }
+            Row::Do(order, _) => {
+                let order = order.clone();
+                return self.order(order);
+            }
+            Row::Head(_) | Row::Line | Row::Text(..) => return,
         }
         self.save();
     }
 
+    /// Moves the slider that is held. Not every step reaches the hardware.
+    fn drag(&mut self, x: f32, last: bool) {
+        let Some(slide) = self.grip else { return };
+        let level = menu::level(x, menu::width(true));
+        self.set_level(slide, level, last || self.slid.elapsed() > Duration::from_millis(70));
+    }
+
+    fn set_level(&mut self, slide: Slide, level: f32, now: bool) {
+        match slide {
+            Slide::Sound => self.status.sound = Some((level, false)),
+            Slide::Light => self.status.light = Some(level),
+        }
+        if now {
+            self.slid = Instant::now();
+            thread::spawn(move || match slide {
+                Slide::Sound => status::set_sound(level),
+                Slide::Light => status::set_light(level),
+            });
+        }
+        if let Some(p) = &mut self.popup {
+            p.sheet.dirty = true;
+        }
+        self.dirty_top();
+    }
+
+    fn press(&mut self, event: &KeyEvent) {
+        if self.popup.as_ref().is_none_or(|p| p.kind != Kind::Launcher) {
+            return;
+        }
+        let plan = self.launcher.plan(&self.shelf, &self.used, &self.settings.pinned);
+        match event.keysym {
+            Keysym::Escape if self.launcher.query.is_empty() => self.close(),
+            Keysym::Escape => self.launcher.write(String::new()),
+            Keysym::Return | Keysym::KP_Enter => {
+                let hit = plan.spots.get(self.launcher.chosen).map(|s| s.0.clone());
+                self.open_hit(hit);
+            }
+            Keysym::BackSpace => {
+                let mut query = std::mem::take(&mut self.launcher.query);
+                query.pop();
+                self.launcher.write(query);
+            }
+            Keysym::Left => self.launcher.step(&plan, Step::Left),
+            Keysym::Right => self.launcher.step(&plan, Step::Right),
+            Keysym::Up => self.launcher.step(&plan, Step::Up),
+            Keysym::Down => self.launcher.step(&plan, Step::Down),
+            _ if self.modifiers.ctrl || self.modifiers.alt || self.modifiers.logo => return,
+            _ => {
+                let new: String = event.utf8.iter().flat_map(|t| t.chars()).filter(|c| !c.is_control()).collect();
+                if new.is_empty() || self.launcher.query.len() > 200 {
+                    return;
+                }
+                let query = format!("{}{new}", self.launcher.query);
+                self.launcher.write(query);
+            }
+        }
+        if let Some(p) = &mut self.popup {
+            p.sheet.dirty = true;
+        }
+        self.show();
+    }
+
     /// Draws whatever changed.
     fn show(&mut self) {
-        let result = self.show_back().and_then(|_| self.show_bar()).and_then(|_| self.show_panel());
+        let result = self.show_back().and_then(|_| self.show_dock()).and_then(|_| self.show_top()).and_then(|_| self.show_popup());
         if let Err(e) = result {
             eprintln!("lwkshell could not draw: {e}");
             self.signal.stop();
@@ -365,8 +812,21 @@ impl Shell {
         }
         sheet.dirty = false;
         let (w, h) = (sheet.size.0 * sheet.scale, sheet.size.1 * sheet.scale);
+        // Making the picture takes a while, so only if it is another one.
+        let wall = Some((w, h, self.settings.wallpaper.clone(), self.settings.stars));
+        if wall == self.wall {
+            return Ok(());
+        }
+        self.wall = wall;
+        let picture = match self.settings.wallpaper.as_str() {
+            "eclipse" => None,
+            "" => icons::wallpapers().into_iter().next(),
+            path => Some(path.into()),
+        };
         let (buffer, out) = self.pool.create_buffer(w as i32, h as i32, w as i32 * 4, wl_shm::Format::Argb8888)?;
-        wallpaper::eclipse(out, w as usize, h as usize, self.settings.stars);
+        if !picture.is_some_and(|p| icons::cover(&p, out, w, h)) {
+            wallpaper::eclipse(out, w as usize, h as usize, self.settings.stars);
+        }
         let surface = sheet.layer.wl_surface();
         surface.set_buffer_scale(sheet.scale as i32);
         surface.damage_buffer(0, 0, w as i32, h as i32);
@@ -375,13 +835,14 @@ impl Shell {
         Ok(())
     }
 
-    fn show_bar(&mut self) -> Fallible<()> {
+    fn show_dock(&mut self) -> Fallible<()> {
         if !self.bar.ready() || self.bar.waiting || !(self.bar.dirty || self.over.moving() || self.drive.is_some() || self.hops.is_some()) {
             return Ok(());
         }
         let dt = self.drawn.elapsed().as_secs_f32().min(0.05);
         self.drawn = Instant::now();
-        self.over.to = if self.cursor.is_some_and(|(x, y)| self.slab.grow(6.0).has(x, y)) && self.settings.swell { 1.0 } else { 0.0 };
+        let near = self.cursor.is_some_and(|(x, y)| self.slab.grow(6.0).has(x, y));
+        self.over.to = if near && self.settings.swell { 1.0 } else { 0.0 };
         self.over.step(dt, 0.002);
         self.bar.dirty = false;
 
@@ -410,38 +871,51 @@ impl Shell {
         self.slab = Rect::new(left, BAR as f32 - BELOW - SLAB, right - left, SLAB);
         self.placed = items.into_iter().zip(placed).collect();
 
-        let mut c = Canvas::new(width, BAR, scale).ok_or("no room for the bar")?;
+        let mut c = Canvas::new(width, BAR, scale).ok_or("no room for the dock")?;
         if self.settings.halo {
             c.halo(self.slab, RADIUS);
         }
         if self.glass.is_none() {
             plain(&mut c, self.slab);
         }
-        self.hops = self.hops.filter(|t| t.elapsed().as_secs_f32() < 2.0 * HOP);
-        let lift = self.hops.map_or(0.0, |t| 12.0 * hop(t.elapsed().as_secs_f32()));
+        // Twice, or until its window is there.
+        let hops = self.hops.take().filter(|(_, t)| t.elapsed().as_secs_f32() < 2.0 * HOP);
+        let lift = hops.as_ref().map_or(0.0, |(_, t)| 12.0 * hop(t.elapsed().as_secs_f32()));
+        let mut label = None;
         for (item, p) in &self.placed {
             let side = ICON * p.scale;
             // Icons grow upwards, out of the glass.
-            let up = if *item == Item::Terminal { lift } else { 0.0 };
+            let up = if matches!((item, &hops), (Item::App(key), Some((id, _))) if key == id) { lift } else { 0.0 };
             let r = Rect::new(p.x + (p.w - side) / 2.0, self.slab.y + (SLAB + ICON) / 2.0 - side - up, side, side);
+            let under = near && self.cursor.is_some_and(|(x, _)| x >= p.x && x < p.x + p.w);
             match item {
                 Item::Moon => {
-                    tile(&mut c, r, p.scale);
+                    c.tile(r);
                     c.moon(r.cx(), r.cy(), side * 0.25, rgb(AMBER, 1.0));
+                    if under {
+                        label = Some(("Launcher".to_string(), r));
+                    }
                 }
-                Item::Terminal => {
-                    tile(&mut c, r, p.scale);
-                    let u = side / 42.0;
-                    let (x, y) = (r.cx(), r.cy());
-                    c.line(&[(x - 9.0 * u, y - 7.0 * u), (x - 2.0 * u, y), (x - 9.0 * u, y + 7.0 * u)], 2.4 * u, rgb(CREAM, 1.0));
-                    c.line(&[(x + 1.0 * u, y + 7.0 * u), (x + 10.0 * u, y + 7.0 * u)], 2.4 * u, rgb(GOLD, 1.0));
-                }
-                Item::Drive => {
-                    tile(&mut c, r, p.scale);
-                    let u = side / 42.0;
-                    let (x, y) = (r.cx() + 1.5 * u, r.cy());
-                    let tone = if self.drive.is_some() { DIM } else { GOLD };
-                    c.polygon(&[(x - 7.0 * u, y - 9.0 * u), (x + 9.0 * u, y), (x - 7.0 * u, y + 9.0 * u)], rgb(tone, 1.0));
+                Item::App(key) => {
+                    let name = self.name(key);
+                    c.tile(r);
+                    icon_on_tile(&mut c, &self.font, &self.shelf, key, &name, r);
+                    let windows = self.windows_of(key);
+                    if self.settings.dots && !windows.is_empty() {
+                        let y = self.slab.y + SLAB - 5.0;
+                        if windows.iter().any(|w| w.1.active()) {
+                            c.fill(Rect::new(r.cx() - 6.0, y - 1.5, 12.0, 3.0), 1.5, rgb(GOLD, 1.0));
+                        } else {
+                            let n = windows.len().min(3);
+                            for i in 0..n {
+                                c.dot(r.cx() + (i as f32 - (n - 1) as f32 / 2.0) * 6.0, y, 1.6, rgb(AMBER, 0.8));
+                            }
+                        }
+                    }
+                    if under {
+                        let title = if let [(_, only)] = windows[..] { only.title.clone() } else { String::new() };
+                        label = Some((if title.is_empty() { name } else { title }, r));
+                    }
                 }
                 Item::Clock => {
                     c.fill(Rect::new(p.x + 1.0, self.slab.y + 14.0, 1.0, SLAB - 28.0), 0.0, rgb(AMBER, 0.28));
@@ -449,57 +923,86 @@ impl Shell {
                 }
             }
         }
-        if let Some(text) = &self.told {
-            let w = self.font.width(text, 14.0) + 28.0;
-            let r = Rect::new((width as f32 - w) / 2.0, self.slab.y - 46.0, w, 30.0);
+        self.hops = hops;
+        // One label at most: the result of a drive, or the name under the cursor.
+        let label = match (&self.told, label) {
+            (_, Some((text, r))) if self.settings.labels && self.popup.is_none() => Some((self.font.head(&text, 13.0, 320.0), r.cx())),
+            (Some(told), _) => Some((told.clone(), width as f32 / 2.0)),
+            _ => None,
+        };
+        if let Some((text, x)) = label {
+            let w = self.font.width(&text, 13.0) + 26.0;
+            let r = Rect::new((x - w / 2.0).clamp(4.0, (width as f32 - w - 4.0).max(4.0)).round(), self.slab.y - 48.0, w, 28.0);
             c.fill(r, 10.0, rgb(0x12100E, 0.96));
             c.outline(r, 10.0, 1.0, rgb(AMBER, 0.45));
-            c.text_mid(&self.font, text, r.cx(), r.cy(), 14.0, rgb(CREAM, 1.0));
+            c.text_mid(&self.font, &text, r.cx(), r.cy(), 13.0, rgb(CREAM, 1.0));
         }
-        put(&self.compositor, &mut self.pool, self.glass.as_ref(), &self.qh, &mut self.bar, &c, self.slab, self.slab.grow(6.0))
+        let touch = self.slab.grow(6.0);
+        put(&self.compositor, &mut self.pool, self.glass.as_ref(), &self.qh, &mut self.bar, &c, Shape::Slab(self.slab), touch)
     }
 
-    fn show_panel(&mut self) -> Fallible<()> {
-        let Some(sheet) = &mut self.panel else { return Ok(()) };
+    fn show_top(&mut self) -> Fallible<()> {
+        let Some((sheet, top)) = &mut self.top else { return Ok(()) };
         if !sheet.ready() || sheet.waiting || !sheet.dirty {
             return Ok(());
         }
         sheet.dirty = false;
-        let mut c = Canvas::new(sheet.size.0, sheet.size.1, sheet.scale).ok_or("no room for the panel")?;
-        let slab = Rect::new(EDGE, EDGE, PANEL, sheet.size.1 as f32 - 2.0 * EDGE);
+        let mut c = Canvas::new(sheet.size.0, sheet.size.1, sheet.scale).ok_or("no room for the menu bar")?;
+        let date = chrono::Local::now().format("%a %-d %b").to_string();
+        let shown = top::Shown {
+            app: &self.front.0,
+            title: if self.settings.title { &self.front.1 } else { "" },
+            status: &self.status,
+            percent: self.settings.percent,
+            clock: if self.settings.date { format!("{date}   {}", self.time) } else { self.time.clone() },
+            open: self.popup.as_ref().is_some_and(|p| p.kind == Kind::Center),
+        };
+        let all = Rect::new(0.0, 0.0, sheet.size.0 as f32, sheet.size.1 as f32);
+        top.draw(&mut c, &self.font, &shown, all);
+        put(&self.compositor, &mut self.pool, self.glass.as_ref(), &self.qh, sheet, &c, Shape::Strip(all), all)
+    }
+
+    fn show_popup(&mut self) -> Fallible<()> {
+        let Some(mut p) = self.popup.take() else { return Ok(()) };
+        let result = self.draw_popup(&mut p);
+        self.popup = Some(p);
+        result
+    }
+
+    fn draw_popup(&mut self, p: &mut Popup) -> Fallible<()> {
+        if !p.sheet.ready() || p.sheet.waiting || !p.sheet.dirty {
+            return Ok(());
+        }
+        let (w, h) = self.measure(&p.kind);
+        let wanted = (h + 2.0 * EDGE) as u32;
+        if wanted != p.asked {
+            // A row came or went. It is drawn once there is room for it.
+            p.asked = wanted;
+            p.sheet.layer.set_size((w + 2.0 * EDGE) as u32, wanted);
+            p.sheet.layer.commit();
+            return Ok(());
+        }
+        p.sheet.dirty = false;
+        let mut c = Canvas::new(p.sheet.size.0, p.sheet.size.1, p.sheet.scale).ok_or("no room for the menu")?;
+        let slab = Rect::new(EDGE, EDGE, w, p.sheet.size.1 as f32 - 2.0 * EDGE);
         if self.settings.halo {
             c.halo(slab, RADIUS);
         }
         if self.glass.is_none() {
             plain(&mut c, slab);
         }
-        let (l, r) = (slab.x + 18.0, slab.x + PANEL - 18.0);
-        let mid = |row: usize| slab.y + PAD + ROW * (row as f32 + 0.5);
-        c.moon(l + 8.0, mid(0), 8.0, rgb(AMBER, 1.0));
-        c.text(&self.font, "LwkOS", l + 26.0, mid(0), 16.0, rgb(GOLD, 1.0));
-        c.text(&self.font, "Glass", l, mid(1), 14.0, rgb(CREAM, 1.0));
-        let level = self.settings.glass.name();
-        let w = self.font.width(level, 13.0) + 22.0;
-        c.fill(Rect::new(r - w, mid(1) - 11.0, w, 22.0), 11.0, rgb(GOLD, 1.0));
-        c.text_mid(&self.font, level, r - w / 2.0, mid(1), 13.0, rgb(ON_ACCENT, 1.0));
-        for (i, (name, label)) in SWITCHES.iter().enumerate() {
-            let y = mid(i + 2);
-            let on = self.settings.switch(name).is_some_and(|on| *on);
-            c.text(&self.font, label, l, y, 14.0, rgb(if on { CREAM } else { DIM }, 1.0));
-            let track = Rect::new(r - 38.0, y - 10.5, 38.0, 21.0);
-            c.fill(track, 10.5, if on { rgb(GOLD, 1.0) } else { rgb(LINE, 1.0) });
-            c.dot(if on { track.x + 27.5 } else { track.x + 10.5 }, y, 7.5, rgb(if on { ON_ACCENT } else { DIM }, 1.0));
+        if p.kind == Kind::Launcher {
+            // Small letters need a calm ground.
+            c.fill(slab.grow(-1.0), RADIUS - 1.0, rgb(PAGE, 0.35));
+            let plan = self.launcher.plan(&self.shelf, &self.used, &self.settings.pinned);
+            self.launcher.draw(&mut c, &self.font, &self.shelf, &plan, slab);
+        } else {
+            c.fill(slab.grow(-1.0), RADIUS - 1.0, rgb(PAGE, 0.25));
+            let cursor = p.cursor.map(|(x, y)| (x - EDGE, y - EDGE));
+            menu::draw(&mut c, &self.font, &self.rows(&p.kind), slab, cursor);
         }
-        let last = SWITCHES.len() + 2;
-        c.fill(Rect::new(l, mid(last) - ROW / 2.0, r - l, 1.0), 0.0, rgb(AMBER, 0.28));
-        c.text(&self.font, "Shut down", l, mid(last), 14.0, rgb(CREAM, 1.0));
-        put(&self.compositor, &mut self.pool, self.glass.as_ref(), &self.qh, sheet, &c, slab, slab)
+        put(&self.compositor, &mut self.pool, self.glass.as_ref(), &self.qh, &mut p.sheet, &c, Shape::Slab(slab), slab)
     }
-}
-
-fn tile(c: &mut Canvas, r: Rect, scale: f32) {
-    c.fill(r, 11.0 * scale, rgb(TILE, 0.82));
-    c.outline(r.grow(-0.5), 11.0 * scale, 1.0, rgb(AMBER, 0.38));
 }
 
 /// The slab when the window manager has no glass.
@@ -517,7 +1020,7 @@ fn put(
     qh: &QueueHandle<Shell>,
     sheet: &mut Sheet,
     canvas: &Canvas,
-    slab: Rect,
+    shape: Shape,
     touch: Rect,
 ) -> Fallible<()> {
     let surface = sheet.layer.wl_surface();
@@ -528,19 +1031,24 @@ fn put(
     if let Some(old) = sheet.old.take() {
         old.release();
     }
-    if let Some(manager) = glass.filter(|_| sheet.blur.as_ref().is_none_or(|b| b.1 != slab)) {
-        // LwkGlass knows a slab by this shape: one pixel larger on every side,
-        // in three pieces, where the outer two are as high as the radius.
-        let (x, y, w, h, r) = (slab.x as i32 - 1, slab.y as i32 - 1, slab.w as i32 + 2, slab.h as i32 + 2, RADIUS as i32);
+    if let Some(manager) = glass.filter(|_| sheet.blur.as_ref().is_none_or(|b| b.1 != shape)) {
         let region = Region::new(compositor)?;
-        region.add(x + 1, y, w - 2, r);
-        region.add(x, y + r, w, h - 2 * r);
-        region.add(x + 1, y + h - r, w - 2, r);
+        match shape {
+            Shape::Slab(slab) => {
+                // LwkGlass knows a slab by this shape: one pixel larger on every
+                // side, in three pieces, where the outer two are as high as the radius.
+                let (x, y, w, h, r) = (slab.x as i32 - 1, slab.y as i32 - 1, slab.w as i32 + 2, slab.h as i32 + 2, RADIUS as i32);
+                region.add(x + 1, y, w - 2, r);
+                region.add(x, y + r, w, h - 2 * r);
+                region.add(x + 1, y + h - r, w - 2, r);
+            }
+            Shape::Strip(r) => region.add(r.x as i32, r.y as i32, r.w as i32, r.h as i32),
+        }
         // KWin only looks at the shape again when it gets a new object.
         let blur = manager.create(surface, qh, ());
         blur.set_region(Some(region.wl_region()));
         blur.commit();
-        sheet.old = sheet.blur.replace((blur, slab)).map(|b| b.0);
+        sheet.old = sheet.blur.replace((blur, shape)).map(|b| b.0);
     }
     let input = Region::new(compositor)?;
     input.add(touch.x as i32, touch.y as i32, touch.w as i32, touch.h as i32);
@@ -557,11 +1065,9 @@ fn put(
 
 impl CompositorHandler for Shell {
     fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &wl_surface::WlSurface, factor: i32) {
-        for sheet in [Some(&mut self.back), Some(&mut self.bar), self.panel.as_mut()].into_iter().flatten() {
-            if sheet.is(surface) {
-                sheet.scale = factor.max(1) as u32;
-                sheet.dirty = true;
-            }
+        for sheet in self.sheets().filter(|s| s.is(surface)) {
+            sheet.scale = factor.max(1) as u32;
+            sheet.dirty = true;
         }
         self.show();
     }
@@ -569,13 +1075,13 @@ impl CompositorHandler for Shell {
     fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}
 
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &wl_surface::WlSurface, time: u32) {
+        for sheet in self.sheets().filter(|s| s.is(surface)) {
+            sheet.waiting = false;
+        }
         if self.bar.is(surface) {
-            self.bar.waiting = false;
             if let Some(d) = &mut self.drive {
                 d.pace.frame(time);
             }
-        } else if let Some(p) = self.panel.as_mut().filter(|p| p.is(surface)) {
-            p.waiting = false;
         }
         self.show();
     }
@@ -586,8 +1092,8 @@ impl CompositorHandler for Shell {
 
 impl LayerShellHandler for Shell {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
-        if self.panel.as_ref().is_some_and(|p| p.is(layer.wl_surface())) {
-            self.close_panel();
+        if self.popup.as_ref().is_some_and(|p| p.sheet.is(layer.wl_surface())) {
+            self.close();
         } else {
             // The screen is gone. The session starts the shell again.
             self.signal.stop();
@@ -595,11 +1101,9 @@ impl LayerShellHandler for Shell {
     }
 
     fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface, c: LayerSurfaceConfigure, _: u32) {
-        for sheet in [Some(&mut self.back), Some(&mut self.bar), self.panel.as_mut()].into_iter().flatten() {
-            if sheet.is(layer.wl_surface()) {
-                sheet.size = c.new_size;
-                sheet.dirty = true;
-            }
+        for sheet in self.sheets().filter(|s| s.is(layer.wl_surface())) {
+            sheet.size = c.new_size;
+            sheet.dirty = true;
         }
         self.show();
     }
@@ -609,8 +1113,9 @@ impl PointerHandler for Shell {
     fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
         for e in events {
             let (x, y) = (e.position.0 as f32, e.position.1 as f32);
-            let bar = self.bar.is(&e.surface);
-            let panel = self.panel.as_ref().is_some_and(|p| p.is(&e.surface));
+            let dock = self.bar.is(&e.surface);
+            let top = self.top.as_ref().is_some_and(|t| t.0.is(&e.surface));
+            let popup = self.popup.as_ref().is_some_and(|p| p.sheet.is(&e.surface));
             match e.kind {
                 PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
                     if matches!(e.kind, PointerEventKind::Enter { .. }) {
@@ -618,34 +1123,132 @@ impl PointerHandler for Shell {
                             eprintln!("no cursor: {e}");
                         }
                     }
-                    if bar {
+                    if dock {
                         self.cursor = Some((x, y));
+                        self.told = None;
                         self.bar.dirty = true;
                     }
-                    if panel {
-                        self.leaves = None;
+                    self.point_top(top.then_some((x, y)));
+                    if popup {
+                        self.point_popup(x, y);
                     }
                 }
                 PointerEventKind::Leave { .. } => {
-                    if bar {
+                    if dock {
                         self.cursor = None;
                         self.bar.dirty = true;
                     }
-                    if panel {
-                        self.leaves = Some(Instant::now() + Duration::from_secs(1));
+                    self.point_top(None);
+                    if let Some(p) = self.popup.as_mut().filter(|p| popup && p.kind != Kind::Launcher) {
+                        p.cursor = None;
+                        p.leaves = Some(Instant::now() + PATIENCE);
+                        p.sheet.dirty = true;
                     }
                 }
-                PointerEventKind::Press { button: LEFT_BUTTON, .. } => {
-                    if bar {
-                        self.click_bar(x, y);
-                    } else if panel {
-                        self.click_panel(x, y);
+                PointerEventKind::Press { button, .. } => {
+                    if dock {
+                        self.click_dock(x, y, button);
+                    } else if top {
+                        self.click_top(x, y, button);
+                    } else if popup {
+                        if button == LEFT_BUTTON {
+                            self.click_popup(x, y);
+                        }
+                    } else if button == RIGHT_BUTTON {
+                        self.open(Kind::Switches);
+                    } else {
+                        self.close();
+                    }
+                }
+                PointerEventKind::Release { button: LEFT_BUTTON, .. } => {
+                    self.drag(x - EDGE, true);
+                    self.grip = None;
+                }
+                PointerEventKind::Axis { vertical, .. } => {
+                    let turned = if vertical.discrete != 0 { vertical.discrete as f32 } else { vertical.absolute as f32 / 15.0 };
+                    if turned != 0.0 {
+                        self.wheel(turned, top.then_some((x, y)), popup);
                     }
                 }
                 _ => {}
             }
         }
         self.show();
+    }
+}
+
+impl Shell {
+    fn point_top(&mut self, at: Option<(f32, f32)>) {
+        if let Some((sheet, top)) = &mut self.top {
+            let hover = at.and_then(|(x, y)| top.under(x, y));
+            sheet.dirty |= hover != top.hover;
+            top.hover = hover;
+        }
+    }
+
+    fn point_popup(&mut self, x: f32, y: f32) {
+        self.drag(x - EDGE, false);
+        let Some(p) = &mut self.popup else { return };
+        p.leaves = None;
+        p.cursor = Some((x, y));
+        if p.kind == Kind::Launcher {
+            let plan = self.launcher.plan(&self.shelf, &self.used, &self.settings.pinned);
+            let Some(at) = self.launcher.at(&plan, x - EDGE, y - EDGE).filter(|at| *at != self.launcher.chosen) else { return };
+            self.launcher.chosen = at;
+        }
+        p.sheet.dirty = true;
+    }
+
+    /// Up is louder, over the speaker. In the launcher it scrolls.
+    fn wheel(&mut self, turned: f32, top: Option<(f32, f32)>, popup: bool) {
+        let spot = top.and_then(|(x, y)| self.top.as_ref()?.1.under(x, y));
+        if let (Some(Spot::Sound), Some((level, _))) = (spot, self.status.sound) {
+            self.set_level(Slide::Sound, (level - turned * 0.04).clamp(0.0, 1.0), true);
+        }
+        if let Some(p) = self.popup.as_mut().filter(|p| popup && p.kind == Kind::Launcher) {
+            let plan = self.launcher.plan(&self.shelf, &self.used, &self.settings.pinned);
+            self.launcher.turn(&plan, turned > 0.0);
+            p.sheet.dirty = true;
+        }
+    }
+}
+
+impl KeyboardHandler for Shell {
+    fn enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        _: &wl_surface::WlSurface,
+        _: u32,
+        _: &[u32],
+        _: &[Keysym],
+    ) {
+    }
+
+    fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, surface: &wl_surface::WlSurface, _: u32) {
+        if self.popup.as_ref().is_some_and(|p| p.sheet.is(surface)) {
+            self.close();
+            self.show();
+        }
+    }
+
+    fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, event: KeyEvent) {
+        self.press(&event);
+    }
+
+    fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {}
+
+    fn update_modifiers(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        _: u32,
+        modifiers: Modifiers,
+        _: u32,
+    ) {
+        self.modifiers = modifiers;
     }
 }
 
@@ -662,14 +1265,70 @@ impl SeatHandler for Shell {
                 Err(e) => eprintln!("no pointer: {e}"),
             }
         }
+        if capability == Capability::Keyboard && self.keyboard.is_none() {
+            let again = Box::new(|shell: &mut Shell, _: &wl_keyboard::WlKeyboard, event: KeyEvent| shell.press(&event));
+            match self.seats.get_keyboard_with_repeat(qh, &seat, None, self.handle.clone(), again) {
+                Ok(k) => self.keyboard = Some(k),
+                Err(e) => eprintln!("no keyboard: {e}"),
+            }
+        }
     }
     fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, capability: Capability) {
         if capability == Capability::Pointer {
             self.pointer = None;
             self.cursor = None;
         }
+        if capability == Capability::Keyboard {
+            if let Some(k) = self.keyboard.take() {
+                k.release();
+            }
+        }
     }
     fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+}
+
+impl Dispatch<OrgKdePlasmaWindowManagement, ()> for Shell {
+    fn event(
+        shell: &mut Self,
+        manager: &OrgKdePlasmaWindowManagement,
+        event: org_kde_plasma_window_management::Event,
+        _: &(),
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if let org_kde_plasma_window_management::Event::WindowWithUuid { uuid, .. } = event {
+            let handle = manager.get_window_by_uuid(uuid, qh, ());
+            shell.windows.push(Window { handle, about: About::default() });
+        }
+    }
+}
+
+impl Dispatch<OrgKdePlasmaWindow, ()> for Shell {
+    fn event(
+        shell: &mut Self,
+        handle: &OrgKdePlasmaWindow,
+        event: org_kde_plasma_window::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use org_kde_plasma_window::Event;
+        let Some(at) = shell.windows.iter().position(|w| w.handle.id() == handle.id()) else { return };
+        let about = &mut shell.windows[at].about;
+        match event {
+            Event::TitleChanged { title } => about.title = title,
+            Event::AppIdChanged { app_id } => about.app = app_id,
+            Event::StateChanged { flags } => about.flags = flags,
+            Event::InitialState => about.known = true,
+            Event::Unmapped => {
+                handle.destroy();
+                shell.windows.remove(at);
+            }
+            _ => return,
+        }
+        shell.front_changed();
+        shell.show();
+    }
 }
 
 impl OutputHandler for Shell {
@@ -699,6 +1358,7 @@ delegate_output!(Shell);
 delegate_shm!(Shell);
 delegate_seat!(Shell);
 delegate_pointer!(Shell);
+delegate_keyboard!(Shell);
 delegate_layer!(Shell);
 delegate_registry!(Shell);
 delegate_noop!(Shell: OrgKdeKwinBlurManager);

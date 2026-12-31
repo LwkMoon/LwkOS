@@ -66,12 +66,17 @@ def move(x, y):
     qmp("input-send-event", events=[{"type": "abs", "data": {"axis": "x", "value": to(x, WIDTH)}},
                                      {"type": "abs", "data": {"axis": "y", "value": to(y, HEIGHT)}}])
 
-def click(x, y):
+def click(x, y, button="left"):
     move(x, y)
     time.sleep(0.6)
     for down in (True, False):
-        qmp("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": down}}])
+        qmp("input-send-event", events=[{"type": "btn", "data": {"button": button, "down": down}}])
         time.sleep(0.1)
+
+def keys(*names):
+    for name in names:
+        qmp("send-key", keys=[{"type": "qcode", "data": name}])
+        time.sleep(0.15)
 
 def gold(image, box):
     return sum(1 for r, g, b in image.crop(box).getdata() if r > 190 and 110 < g < 225 and b < 160 and r - b > 70)
@@ -79,21 +84,25 @@ def gold(image, box):
 def differs(a, b, box):
     return sum(1 for p in ImageChops.difference(a.crop(box), b.crop(box)).convert("L").getdata() if p > 12)
 
+def find_moon(image):
+    """The middle of the moon in the dock: the densest spot of its colour below the upper rim."""
+    px = image.load()
+    amber = [sum(all(abs(a - b) < 10 for a, b in zip(px[x, y], (244, 200, 119))) for y in range(HEIGHT - 62, HEIGHT - 20))
+             for x in range(WIDTH)]
+    spots = [sum(amber[x:x + 22]) for x in range(WIDTH - 22)]
+    return (spots.index(max(spots)) + 11, max(spots))
+
 def follows(image):
     """Does the glass lie under the icons? Compares its lower rim with the moon."""
     px = image.load()
     rim = [x for x in range(WIDTH) if any(px[x, y][0] > 110 and px[x, y][0] - px[x, y][2] > 35 for y in (HEIGHT - 12, HEIGHT - 11))]
-    # The moon is the densest spot of its colour below the upper rim.
-    amber = [sum(all(abs(a - b) < 10 for a, b in zip(px[x, y], (244, 200, 119))) for y in range(HEIGHT - 62, HEIGHT - 20))
-             for x in range(WIDTH)]
-    spots = [sum(amber[x:x + 22]) for x in range(WIDTH - 22)]
-    moon = spots.index(max(spots)) + 11
-    if len(rim) < 100 or max(spots) < 60:
-        print(f"      no glass or no moon: {len(rim)} {max(spots)}")
+    moon, sure = find_moon(image)
+    if len(rim) < 80 or sure < 60:
+        print(f"      no glass or no moon: {len(rim)} {sure}")
         return False
     print(f"      glass from {rim[0]} to {rim[-1]}, moon at {moon}")
     # 18 at rest, a little more while the icons swell.
-    return 16 <= moon - rim[0] <= 45 and rim[-1] - moon > 120
+    return 16 <= moon - rim[0] <= 45 and rim[-1] - moon > 90
 
 BAR = (400, HEIGHT - 75, 960, HEIGHT)
 problems = []
@@ -132,29 +141,80 @@ if up:
         told = [l.split("test drive:")[1].strip() for l in log.splitlines() if "test drive:" in l]
         check(bool(told), f"test drive: {told[-1] if told else 'no result'}")
         check("glass from the window manager: yes" in log, "KWin offers LwkGlass")
-        check(log.count("lwkshell ended") == 0, "the shell never stopped")
     time.sleep(2)
     move(683, 300)
     time.sleep(1)
     still = shot("1-desktop")
     y = HEIGHT - 39
-    # The icons are 52 apart, and the middle of the bar lies between the second and third.
-    moon, terminal = 599, 651
+    # The icons are 52 apart.
+    moon = find_moon(still)[0]
+    terminal = moon + 52
+    MIDDLE, SCREEN = (380, 210, 990, 670), (350, 100, 1016, 600)
     move(moon + 20, y)
     time.sleep(1)
     hover = shot("2-hover")
     check(differs(still, hover, (450, HEIGHT - 110, 920, HEIGHT)) > 300, "icons swell under the cursor")
     check(follows(still) and follows(hover), "the glass lies under the icons")
+
     click(moon, y)
     time.sleep(1.5)
-    panel = shot("3-panel")
-    check(differs(still, panel, (520, 300, 850, 670)) > 3000, "the moon opens the switches")
-    click(moon, y)
-    time.sleep(1.5)
+    launcher = shot("3-launcher")
+    check(differs(still, launcher, MIDDLE) > 30000, "the moon opens the launcher")
+    keys("t", "e", "r", "m")
+    time.sleep(1)
+    check(differs(launcher, shot("4-search"), MIDDLE) > 3000, "typing searches")
+    keys("ret")
+    time.sleep(5)
+    move(683, 60)
+    time.sleep(1)
+    opened = shot("5-terminal")
+    check(differs(still, opened, SCREEN) > 30000, "Enter opens what was found")
+    check(differs(still, opened, (terminal - 10, HEIGHT - 18, terminal + 11, HEIGHT - 12)) > 15, "the dock marks the open app")
+    check(differs(still, opened, (40, 2, 540, 28)) > 60, "the menu bar names the app in front")
+
     click(terminal, y)
-    time.sleep(4)
-    check(differs(still, shot("4-terminal"), (350, 150, 1000, 600)) > 3000, "a terminal opens")
-    shot("5-end")
+    time.sleep(1.5)
+    move(683, 60)
+    time.sleep(1)
+    check(differs(still, shot("6-hidden"), SCREEN) < 3000, "a click on its icon puts the window away")
+    click(terminal, y)
+    time.sleep(1.5)
+    move(683, 60)
+    time.sleep(1)
+    check(differs(still, shot("7-back"), SCREEN) > 30000, "another click brings it back")
+    click(terminal, y, "right")
+    time.sleep(1.5)
+    shot("8-app-menu")
+    # "Close" is the last row, and the menu ends above the dock.
+    click(terminal, HEIGHT - 78 - 16 - 9 - 17)
+    time.sleep(2)
+    move(683, 60)
+    time.sleep(1)
+    check(differs(still, shot("9-closed"), SCREEN) < 3000, "the menu of the icon closes the window")
+
+    click(22, 15)
+    time.sleep(1.5)
+    check(differs(still, shot("10-moon-menu"), (10, 32, 220, 240)) > 1500, "the moon in the menu bar opens a menu")
+    click(683, 300)
+    click(WIDTH - 40, 15)
+    time.sleep(1.5)
+    check(differs(still, shot("11-center"), (1050, 32, 1360, 180)) > 1500, "the clock opens the control centre")
+    click(683, 300)
+    click(683, 300, "right")
+    time.sleep(1.5)
+    check(differs(still, shot("12-switches"), (520, 150, 850, 670)) > 3000, "a right click opens the switches")
+    click(683, 100)
+    time.sleep(1)
+    keys("meta_l")
+    time.sleep(2.5)
+    check(differs(still, shot("13-meta"), MIDDLE) > 30000, "the Windows key opens the launcher")
+    keys("esc")
+    time.sleep(1)
+    check(differs(still, shot("14-end"), MIDDLE) < 3000, "Escape closes it")
+    if mode == "direct":
+        log = open(serial, errors="replace").read()
+        check("open windows from the window manager: yes" in log, "KWin shares its window list")
+        check(log.count("lwkshell ended") == 0, "the shell never stopped")
 qmp("quit")
 vm.wait(20)
 sys.exit(1 if problems else 0)

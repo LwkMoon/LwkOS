@@ -30,6 +30,13 @@ breeze-cursor-theme
 fonts-ibm-plex
 fonts-jetbrains-mono
 xkb-data
+hicolor-icon-theme
+
+# Sound
+pipewire
+pipewire-pulse
+pipewire-alsa
+wireplumber
 
 # Something to look at through the glass
 foot
