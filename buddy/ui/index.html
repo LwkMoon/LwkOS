@@ -66,6 +66,7 @@
   #chat input:focus { box-shadow: 0 0 0 3px rgba(244, 200, 119, .2); }
   #chat input::placeholder { color: #9aa5a0; }
   #mic { all: unset; position: absolute; right: 5px; top: 50%; width: 27px; height: 27px; margin-top: -13.5px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; color: #9aa5a0; }
+  #mic[hidden] { display: none; }
   #mic svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   #mic:hover, #mic:focus-visible { background: rgba(255, 255, 255, .1); color: #f2fbf5; }
   .paper #mic { color: #857580; } .paper #mic:hover, .paper #mic:focus-visible { background: rgba(90, 60, 80, .12); color: #40323c; }
@@ -89,7 +90,7 @@
   <footer><button id="no">Deny</button><button id="yes">Allow once</button></footer>
 </section>
 <nav id="menu" tabindex="-1" aria-label="What he can do"></nav>
-<form id="chat"><input type="text" maxlength="4000" autocomplete="off" spellcheck="false" aria-label="Talk to him"><button id="mic" type="button" title="Say it out loud" aria-label="Say it out loud"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 12.5a2.5 2.5 0 0 0 2.5-2.5V5a2.5 2.5 0 0 0-5 0v5a2.5 2.5 0 0 0 2.5 2.5zM5 9.5a5 5 0 0 0 10 0M10 14.5v3"/></svg></button></form>
+<form id="chat"><input type="text" maxlength="4000" autocomplete="off" spellcheck="false" aria-label="Talk to him"><button id="mic" type="button" hidden title="Say it out loud" aria-label="Say it out loud"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 12.5a2.5 2.5 0 0 0 2.5-2.5V5a2.5 2.5 0 0 0-5 0v5a2.5 2.5 0 0 0 2.5 2.5zM5 9.5a5 5 0 0 0 10 0M10 14.5v3"/></svg></button></form>
 <script type="module" src="main.js"></script>
 </body>
 </html>

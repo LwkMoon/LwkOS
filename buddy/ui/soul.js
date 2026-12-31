@@ -16,7 +16,7 @@ const DREAM_COST = 3;
 export function createSoul({ buddy, speech, talk, settings, effects, hands, sidekick, save, wear }) {
   const started = Date.now(), ears = new Ears(), stamina = new Stamina();
   let life = new Life(null), diary = [], loaded = false, wakes = false;
-  let sky = null, skyAt = 0, skyTry = 0, showSky = 0;
+  let sky = null, skyAt = 0, skyTry = 0, showSky = 0, deskAt = 0, fahrenheit = false;
   let health = null, healthAt = 0, lowTold = false;
   let soon = [], lastSoft = started, lastTick = started, before = { ...buddy.today };
   let dreaming = false, breathWords = '', musicTold = 0, askedCode = 0;
@@ -49,7 +49,7 @@ export function createSoul({ buddy, speech, talk, settings, effects, hands, side
     menu() {
       return {
         outfits: life.wardrobe(), plant: life.plantLine,
-        sky: sky && settings.city ? `Outside: ${sky.temp}\u00b0 and ${sky.words}` : 'Weather: tell him "my city is ..."',
+        sky: sky && settings.city ? `Outside: ${fahrenheit ? Math.round(sky.temp * 1.8 + 32) : sky.temp}\u00b0 and ${sky.words}` : 'Weather: tell him "my city is ..."',
         music: !!settings.music, mumble: !!settings.mumble, wakes,
       };
     },
@@ -120,8 +120,11 @@ export function createSoul({ buddy, speech, talk, settings, effects, hands, side
     /** Something new he thought of, if there is anything left. */
     idea() { const said = life.idea(); if (said) keep(); return said; },
 
-    summary() { return life.summary() + (sky && settings.city ? ` outside: ${report(sky, settings.city.name)}` : ''); },
-    forecast() { return sky && settings.city ? report(sky, settings.city.name) : ''; },
+    summary() { return life.summary() + (sky && settings.city ? ` outside: ${report(sky, settings.city.name, fahrenheit)}` : ''); },
+    /** For the brief: what he knows about outside, once he had a look. */
+    get outside() { return { sky, city: settings.city?.name ?? '', fahrenheit }; },
+    get health() { return health; },
+    forecast() { return sky && settings.city ? report(sky, settings.city.name, fahrenheit) : ''; },
 
     // Told about things as they happen.
     chatted() { life.count('chats'); keep(); },
@@ -270,7 +273,17 @@ export function createSoul({ buddy, speech, talk, settings, effects, hands, side
 
   // ---- The weather -----------------------------------------------------------
 
+  /** The desktop and he live in the same city. */
+  async function sameCity() {
+    const desk = await invoke('desk_state');
+    if (!desk) return;
+    fahrenheit = !!desk.fahrenheit;
+    const p = desk.place;
+    if (p?.name && Number.isFinite(p.lat) && settings.city?.name !== p.name.toLowerCase()) { settings.city = { name: p.name.toLowerCase(), lat: Math.round(p.lat * 10) / 10, lon: Math.round(p.lon * 10) / 10 }; sky = null; skyAt = skyTry = 0; save(); }
+  }
+
   function outside(now, here) {
+    if (here && now - deskAt > MIN) { deskAt = now; sameCity().catch(console.error); }
     if (settings.city && here && now - skyAt > 40 * MIN && now - skyTry > 5 * MIN) { skyTry = now; look().catch(console.error); }
     if (!sky) return;
     const wet = ['rain', 'storm', 'snow'].includes(sky.kind);
@@ -295,19 +308,20 @@ export function createSoul({ buddy, speech, talk, settings, effects, hands, side
   }
 
   function weather(w) {
-    if (w.off) { settings.city = null; sky = null; buddy.sky = {}; save(); return line('cityOff'); }
+    if (w.off) { settings.city = null; sky = null; buddy.sky = {}; invoke('desk', { words: ['weather', 'off'] }); save(); return line('cityOff'); }
     if (w.city) {
       findCity(w.city).then(async (city) => {
         if (!city) return say(line('cityLost', Math.random, { x: w.city.toLowerCase() }));
-        settings.city = city; sky = null;
+        settings.city = city; sky = null; deskAt = Date.now();
+        invoke('desk', { words: ['weather', w.city.toLowerCase()] }); // and the notch shows the same
         await look();
-        say(line('cityFound', Math.random, { x: report(sky, city.name) }));
+        say(line('cityFound', Math.random, { x: report(sky, city.name, fahrenheit) }));
         save();
       }).catch((e) => { console.error(e); say(line('skyLost')); });
       return line('cityFinding');
     }
     if (!settings.city) return line('cityNone');
-    return sky ? report(sky, settings.city.name) : line('skyLost');
+    return sky ? report(sky, settings.city.name, fahrenheit) : line('skyLost');
   }
 
   // ---- Games -----------------------------------------------------------------

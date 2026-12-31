@@ -27,7 +27,7 @@ LwkOS is built on Debian 13. The kernel, the drivers and the packages come from 
 - **Windows**: halves and quarters at the edges, picture in picture, and Stage Manager, which keeps one app in the middle
 - **From the screen**: screenshots, recordings with sound, the text in any picture without the internet, and colors
 - **On the desktop**: a clock with the weather, a calendar, the music and the battery
-- **Lwk, the buddy**: he walks on your dock and your windows, shows you around, opens apps, finds files, flips every switch, reminds you, quizzes you, and gets tired. To talk he needs a brain: Gemini with a free key, or your own Claude Code. He sees none of your files until you allow it
+- **Lwk, the buddy**: he walks on your dock and your windows, shows you around, opens apps, finds files, flips every switch, tells you what your day looks like, finds out why the PC is slow, reminds you, and quizzes you. To talk he needs a brain: Gemini with a free key, or your own Claude Code. He sees none of your files until you allow it
 - **A second screen or a TV**: side by side, the same picture, or alone
 - **Launcher**: apps, sums, your projects, and emoji with their own window
 

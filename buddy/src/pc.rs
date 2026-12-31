@@ -3,7 +3,7 @@
 //! just shown.
 
 use crate::apps::{self, App};
-use crate::{brain, disk, hands, parse, work};
+use crate::{brain, checkup, disk, hands, parse, work};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
@@ -62,6 +62,12 @@ pub fn call(name: &str, args: &Value) -> Answer {
         // New versions of him come with the rest of the system.
         "news_look" => Value::Null,
         "desk" => json!(desk(&args["words"])),
+        "desk_state" => {
+            let all =
+                fs::read_to_string(home().join(".config/lwkos/settings.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
+            all.map_or(Value::Null, |s| json!({ "place": s["place"], "fahrenheit": s["fahrenheit"] }))
+        }
+        "checkup" => checkup::look(),
         "bite" => return hands::bite(Path::new(text("path"))),
         "snap" => json!(hands::snap()),
         "snap_copy" => json!(hands::size()),

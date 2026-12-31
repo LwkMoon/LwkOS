@@ -67,7 +67,7 @@ export const CHAPTERS = [
   ] },
   { id: 'look', name: 'How it looks', icon: 'spark', stops: [
     stop('cards', null, 'the cards on the wallpaper: time and weather, a calendar, the music and the battery. each one has a switch, and they can sit on the right.', { about: ['widget', 'card', 'calendar on the desktop', 'battery on the desktop'], switches: ['day', 'calendar', 'music', 'battery', 'cards_right'] }),
-    stop('glass', 'left', 'the glass bends what\'s behind it. in the switches you can make it frosted or solid. solid is the lightest for an old laptop.', { quick: true, about: ['glass', 'transparent', 'blur', 'slow', 'lag', 'faster'], switches: ['cursor_light'] }),
+    stop('glass', 'left', 'the glass bends what\'s behind it. in the switches you can make it frosted or solid. solid is the lightest for an old laptop.', { quick: true, about: ['glass', 'transparent', 'blur', 'faster'], switches: ['cursor_light'] }),
     stop('wallpaper', 'left', 'the wallpaper is in the switches too. yours, or the eclipse with its halo and stars.', { about: ['wallpaper', 'background', 'eclipse', 'halo', 'stars'], switches: ['halo', 'stars'] }),
     stop('sounds', null, 'lwkos has its own little sounds. nobody else has them. one switch turns them all off.', { about: ['sounds', 'beep', 'noise'], switches: ['sounds'] }),
   ] },
@@ -76,6 +76,8 @@ export const CHAPTERS = [
     stop('brain', null, 'to really talk i need a brain. gemini is free, claude code is smarter and uses your own plan. you can swap them whenever you like.', { about: ['brain', 'gemini', 'claude', 'smarter', 'api key'] }),
     stop('hands', null, 'without a brain i still open apps, find files, change the volume and flip any switch. try: turn on stage manager.', { quick: true, about: ['what can you do', 'control my pc', 'open apps'] }),
     stop('access', null, 'i can\'t read your files unless you allow it. with claude code you pick: off, look, ask or full. poke me while i\'m working and i stop.', { quick: true, about: ['permission', 'access', 'my files', 'private', 'privacy', 'stop you', 'what do you see'] }),
+    stop('brief', null, 'once a day i tell you the weather and what you wanted to remember. ask "what\'s today" to hear it again. it\'s a switch in my settings.', { about: ['brief', 'today look', 'my day'] }),
+    stop('checkup', null, 'pc slow or acting weird? ask me why. i check memory, heat, disk, internet and crashes, and say it in normal words. i change nothing.', { quick: true, about: ['slow', 'fix my pc', 'broken', 'something is wrong', 'laggy'] }),
     stop('extras', null, 'i also do reminders, focus time, study questions, research trips and postcards. right click me, it\'s all in there.', { about: ['remind', 'focus time', 'study', 'quiz', 'trip', 'postcard'] }),
   ] },
   { id: 'end', name: 'Switches, and what is missing', icon: 'gear', stops: [

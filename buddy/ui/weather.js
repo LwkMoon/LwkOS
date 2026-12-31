@@ -38,8 +38,9 @@ export function understand(j) {
 const hour = (h) => `${h % 12 || 12} ${h < 12 ? 'am' : 'pm'}`;
 
 /** "it's 12 and raining in lahore. high of 17. rain around 4 pm." */
-export function report(w, city) {
-  return `${w.temp}\u00b0 in ${city}, ${w.words}. ${w.high}\u00b0 at most today.${w.wet !== null ? ` rain around ${hour(w.wet)}, probably.` : ''}`;
+export function report(w, city, fahrenheit = false) {
+  const deg = (c) => `${fahrenheit ? Math.round(c * 1.8 + 32) : c}\u00b0`;
+  return `${deg(w.temp)} in ${city}, ${w.words}. ${deg(w.high)} at most today.${w.wet !== null ? ` rain around ${hour(w.wet)}, probably.` : ''}`;
 }
 
 /** What he puts on for it. */

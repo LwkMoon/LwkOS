@@ -3,6 +3,7 @@
 //! and does what the page cannot do by itself.
 
 mod brain;
+mod checkup;
 mod claude;
 mod disk;
 mod gemini;
@@ -41,10 +42,12 @@ macro_rules! page {
 }
 
 /// He carries his page with him.
-static PAGE: [(&str, &[u8]); 40] = page![
+static PAGE: [(&str, &[u8]); 42] = page![
     "brain.js",
+    "brief.js",
     "cards.js",
     "chat.js",
+    "checkup.js",
     "clip.js",
     "clock.js",
     "desk.js",

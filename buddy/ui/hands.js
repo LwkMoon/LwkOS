@@ -96,6 +96,8 @@ export function createHands({ buddy, speech, talk, settings, work, effects, save
     /** Queues something that stays up until you poke him: { text, pose, ring, party, done }. */
     show(alert) { alerts.push(alert); },
 
+    get reminders() { return clock.items; },
+
     /** Today in a sentence, for his diary. */
     dayNote() { return clock.summary(Date.now()); },
 

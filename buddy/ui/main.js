@@ -18,6 +18,8 @@ import { createStudy } from './study.js';
 import { createNews } from './news.js';
 import { createMeet } from './meet.js';
 import { createTour } from './tour.js';
+import { createCheckup } from './checkup.js';
+import { brief, isDue, wantsBrief } from './brief.js';
 import { createTell } from './tell.js';
 import { createWeek } from './week.js';
 
@@ -199,7 +201,7 @@ const talk = createTalk({
   save: () => { lastMenu = ''; syncMenu(); },
   news: () => sidekick.work.summary() + hands.summary() + soul.summary() + skills.summary() + study.summary(),
   secret: (text) => soul.secret(text),
-  local: (text) => tour.local(text) ?? soul.local(text) ?? study.local(text) ?? hands.local(text) ?? skills.local(text),
+  local: (text) => tour.local(text) ?? checkup.local(text) ?? (wantsBrief(text) ? today() : null) ?? soul.local(text) ?? study.local(text) ?? hands.local(text) ?? skills.local(text),
   told: () => soul.chatted(),
   asking: () => sidekick.asking,
   tagged: (reply) => { hands.tagged(reply); skills.tagged(reply); study.tagged(reply); },
@@ -246,6 +248,8 @@ const news = createNews({
 
 const meet = createMeet({ buddy, speech, talk, settings, menu: () => menu, save: () => { lastMenu = ''; syncMenu(); } });
 const tour = createTour({ buddy, speech, talk, settings, menu: () => menu, save: () => { lastMenu = ''; syncMenu(); } });
+const checkup = createCheckup({ buddy, speech, talk, settings, menu: () => menu, hands: () => hands });
+const today = () => brief({ ...soul.outside, health: soul.health, reminders: hands.reminders });
 const week = createWeek({ buddy, speech, talk, settings, menu: () => menu, soul: () => soul, hands: () => hands, skills: () => skills });
 const tell = createTell({ speech, talk, menu: () => menu });
 
@@ -254,7 +258,7 @@ const menuState = () => ({
     asleep: buddy.state === 'sleep', home: buddy.state === 'home', stay: buddy.stay,
     drive: buddy.drive, quiet: buddy.quiet, outfit: settings.outfit, size: settings.size,
     talking: talk.open, ...talk.menu(), brain: settings.brain, watching: sidekick.watching,
-    ...hands.menu(), ...soul.menu(), ...skills.menu(), ...study.menu(), ...news.menu(), fresh: tour.fresh,
+    ...hands.menu(), ...soul.menu(), ...skills.menu(), ...study.menu(), ...news.menu(), fresh: tour.fresh, brief: settings.brief !== false,
 });
 
 function syncMenu() {
@@ -274,7 +278,7 @@ function syncMenu() {
 function choose(payload) {
   wake();
   const at = payload.indexOf(':'), kind = at < 0 ? payload : payload.slice(0, at), value = payload.slice(at + 1);
-  if (hands.chose(kind, value) || soul.chose(kind, value) || skills.chose(kind, value) || study.chose(kind) || news.chose(kind) || meet.chose(kind) || tour.chose(kind, value) || week.chose(kind) || tell.chose(kind)) return;
+  if (hands.chose(kind, value) || soul.chose(kind, value) || skills.chose(kind, value) || study.chose(kind) || news.chose(kind) || meet.chose(kind) || tour.chose(kind, value) || checkup.chose(kind) || week.chose(kind) || tell.chose(kind)) return;
   if (kind === 'outfit') {
     wear(value);
     react({ type: 'say', key: value, force: true });
@@ -287,6 +291,8 @@ function choose(payload) {
   else if (kind === 'claude' || payload === 'mind:claude') talk.pickClaude();
   else if (kind === 'unfree') talk.dropFree();
   else if (kind === 'open') menu.open(value);
+  else if (kind === 'brief') settings.brief = settings.brief === false;
+  else if (kind === 'desk') invoke('desk', { words: value.split(' ') });
   else if (kind === 'offer') talk.offer();
   else if (kind === 'talk') talk.toggle();
   else if (kind === 'signin') talk.signIn();
@@ -300,7 +306,7 @@ function choose(payload) {
 }
 listen('menu', ({ payload }) => { menu.close(true); choose(payload); });
 
-const menu = createMenu({ buddy, state: menuState, choose, relayout: fit, about: () => soul.about(), feet: () => feet, extras: { ...skills.pages, ...study.pages, ...news.pages, ...week.pages, ...tell.pages, ...talk.pages, ...tour.pages, opened: () => { skills.opened(); menu.refresh(); } } });
+const menu = createMenu({ buddy, state: menuState, choose, relayout: fit, about: () => soul.about(), feet: () => feet, extras: { ...skills.pages, ...study.pages, ...news.pages, ...week.pages, ...tell.pages, ...talk.pages, ...tour.pages, ...checkup.pages, opened: () => { skills.opened(); menu.refresh(); } } });
 
 // ---- Input ----------------------------------------------------------------
 
@@ -401,6 +407,7 @@ async function watchDesktop() {
     meet.tick();
     tour.tick();
     guide();
+    morning();
     syncMenu();
     // While nothing is going on there is little to look out for.
     await sleep(buddy.calm === 2 ? 800 : buddy.calm && !buddy.music && !buddy.emote && !speech.active && !talk.open && performance.now() - movedAt > 1000 ? 600 : 300);
@@ -462,6 +469,14 @@ function guide() {
   const ask = tour.offer();
   settings.tourAsked = ask;
   if (ask) hands.show({ pose: { lid: 0.02, mouth: 'cat', tilt: 0.06 }, text: line(ask), done: () => tour.start(ask === 'tourNew' ? 'new' : 'quick') });
+}
+
+/** Once a day, when you are there for the first time and he had a moment to look out of the window. */
+function morning() {
+  if (settings.brief === false || !settings.met || !isDue(settings.briefed) || performance.now() < 45_000 || buddy.world.idle_ms > 20_000) return;
+  if (meet.on || tour.on || buddy.quiet || buddy.guard || hands.busy || talk.open || menu.screen || speech.active || buddy.state !== 'idle') return;
+  settings.briefed = new Date().toLocaleDateString('en-CA');
+  hands.show({ pose: { eyes: 'happy', mouth: 'cat', lhx: -20, lhy: -46 }, text: today() });
 }
 
 async function start() {

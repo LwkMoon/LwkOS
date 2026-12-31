@@ -159,7 +159,8 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
         row('room', 'His room', turn('room'), { more: true }),
         row('week', 'Your week with him', turn('week'), { more: true }),
         row('book', 'His scrapbook', act('scrapbook')),
-        row('disk', 'What is eating my disk?', act('disk'))),
+        row('disk', 'What is eating my disk?', act('disk')),
+        row('gear', 'How is the PC?', act('checkup'))),
       group(
         row('gear', 'Habits and settings', turn('settings'), { more: true }),
         row('heart', 'Tell Moon something', turn('tell'), { more: true }),
@@ -183,6 +184,7 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
       group(
         row('', 'Stay put', act('stay', true), { on: s.stay }), row('', 'Quiet mode', act('quiet', true), { on: s.quiet }),
         row('', 'Dance when music plays', act('dance', true), { on: s.music }), row('', 'Talk about my music', act('songs', true), { on: s.songs }),
+        row('', 'Daily brief', act('brief', true), { on: s.brief }),
         row('', 'Mumble when he types', act('mumble', true), { on: s.mumble }),
         row('', 'Watch my Claude Code', act('watch', true), { on: s.watching })),
       choice('Size', 'size', s.size, [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']]),
