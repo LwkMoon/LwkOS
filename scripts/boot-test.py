@@ -394,8 +394,6 @@ if up:
         time.sleep(1.5)
         said = inside(as_user("busctl --user call org.kde.KWin /WindowsRunner org.kde.krunner1 Match s Terminal"))
         check('"Terminal"' in said, f"the window of the terminal is called Terminal: {said[:300]}")
-        inside(as_user("notify-send -a foot 'Done' 'The command is finished'"))
-        time.sleep(1)
         shot("79-terminal")
         chord("meta_l", "w")
         check(until_true(lambda: windows() == "0"), "Command and W close the window")
