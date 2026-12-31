@@ -14,15 +14,22 @@ LwkOS is built on Debian 13. The kernel, the drivers and the packages come from 
 | `glass/` | **LwkGlass**, an effect for KWin: glass that bends and blurs what is behind it, with a light that follows the cursor |
 | `views/` | **LwkViews**, an effect for KWin: all windows and desktops at a glance |
 | `switcher/` | **LwkSwitcher**: the open apps in a row while you hold the keys |
+| `windows/` | **LwkWindows**, a script for KWin: small videos stay in a corner |
 | `iso/` | The recipe for the ISO |
 | `scripts/` | Builds the packages and the ISO, and tests it in a virtual machine |
 
 ## What it does
 
-- **Dock and menu bar**: apps, open windows, the icons of apps, Wi-Fi, Bluetooth, sound, a control centre
-- **Notch**: music with covers, notifications, a calendar, a focus timer, what you copied, a shelf for files, and pop-ups for sound, light and battery
+- **Dock and menu bar**: apps, open windows, your downloads sorted by kind, the icons of apps, Wi-Fi, Bluetooth, the volume of each app, night light, and a gold light while something uses the camera or the microphone
+- **Notch**: music with covers, notifications, a calendar, a focus timer, what you copied, a shelf for files, the weather, your builds on GitHub, and pop-ups for sound, light and battery
 - **All windows at a glance**: three fingers up, or Control and the up arrow. Three fingers sideways change the desktop
-- **Screenshots**: everything, a part or one window, saved and copied
+- **Windows**: halves and quarters at the edges, picture in picture, and Stage Manager, which keeps one app in the middle
+- **From the screen**: screenshots, recordings with sound, the text in any picture without the internet, and colors
+- **On the desktop**: a clock with the weather, a calendar, the music and the battery
+- **A second screen or a TV**: side by side, the same picture, or alone
+- **Launcher**: apps, sums, your projects, and emoji with their own window
+
+The weather comes from [Open-Meteo](https://open-meteo.com) and the builds from GitHub. Neither is asked anything before you type a city or a name.
 
 The Windows key is Command, like on a Mac. Nothing needs Alt.
 
@@ -34,7 +41,13 @@ The Windows key is Command, like on a Mac. Nothing needs Alt.
 | Windows + C, V, X, Z | Copy, paste, cut, undo |
 | Windows + W, Q | Close the window, quit the app |
 | Windows + M, H | Put the window away, hide the app |
-| Windows + Shift + 3, 4, 5 | Screenshot of everything, of a part, or with buttons |
+| Windows + Shift + 3, 4 | Screenshot of everything, or of a part |
+| Windows + Shift + 5 | Buttons for pictures, text and recordings. Ends a recording too |
+| Windows + Shift + 6 | A color from the screen |
+| Windows + Shift + 7 | The text from a part of the screen |
+| Windows + Shift + P | Picture in picture for the window in front, and back |
+| Control + Windows + Space | Emoji and symbols |
+| Control + Shift + Windows + arrows | Half of the screen. Two arrows: a quarter |
 | Control + Windows + F | Fill the screen |
 
 In a terminal, Control and C still stops a program. `lwk off mac_keys` gives the normal keys back.
@@ -48,6 +61,9 @@ lwk list
 lwk off halo
 lwk on corners      # the lower corners show all windows
 lwk glass frost     # bend, frost or solid
+lwk on stage        # one app in the middle
+lwk weather Karachi
+lwk screens same    # beside, same, other or own
 lwk reset
 ```
 
