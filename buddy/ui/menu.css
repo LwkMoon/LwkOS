@@ -42,7 +42,7 @@
 #menu .more { width: 6px; height: 6px; margin: 0 3px 0 -2px; border: solid var(--soft); border-width: 1.6px 1.6px 0 0; transform: rotate(45deg); }
 #menu .switch { position: relative; width: 30px; height: 17px; border-radius: 9px; background: var(--hover); transition: background .15s; }
 #menu .switch::after { content: ""; position: absolute; left: 2.5px; top: 2.5px; width: 12px; height: 12px; border-radius: 50%; background: var(--soft); transition: transform .15s, background .15s; }
-#menu .on .switch { background: #4fcf8a; }
+#menu .on .switch { background: #e9a23d; }
 #menu .on .switch::after { background: #fff; transform: translateX(13px); }
 
 #menu .choice { display: flex; align-items: center; gap: 10px; padding: 0 2px 0 9px; }
@@ -81,18 +81,18 @@
 #menu .hog:hover, #menu .hog:focus-visible { background: var(--hover); }
 #menu .hog span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #menu .hog b { font-weight: 650; }
 #menu .hog small { grid-column: 1 / -1; color: var(--soft); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#menu .hog i { grid-column: 1 / -1; height: 4px; margin-top: 4px; border-radius: 2px; background: linear-gradient(90deg, #4fcf8a var(--full), var(--line) var(--full)); }
+#menu .hog i { grid-column: 1 / -1; height: 4px; margin-top: 4px; border-radius: 2px; background: linear-gradient(90deg, #e9a23d var(--full), var(--line) var(--full)); }
 
 /* Study buddy and news. */
 #menu .row { position: relative; }
-#menu .row u { position: absolute; left: 0; bottom: 0; width: var(--full, 0%); height: 2px; background: #4fcf8a; }
+#menu .row u { position: absolute; left: 0; bottom: 0; width: var(--full, 0%); height: 2px; background: #e9a23d; }
 #menu .question { padding: 4px 8px 6px; font-size: 14.5px; font-weight: 650; line-height: 1.38; overflow-wrap: anywhere; user-select: text; }
 #menu .answers { display: grid; gap: 6px; }
 #menu .answer { padding: 8px 12px 9px; border-radius: 12px; background: var(--lift); overflow-wrap: anywhere; }
 #menu .answer:hover:enabled, #menu .answer:focus-visible { background: var(--hover); }
-#menu .answer.right { background: rgba(79, 207, 138, .24); box-shadow: inset 0 0 0 1.5px #4fcf8a; font-weight: 650; }
+#menu .answer.right { background: rgba(233, 162, 61, .24); box-shadow: inset 0 0 0 1.5px #e9a23d; font-weight: 650; }
 #menu .answer.wrong { background: rgba(255, 128, 128, .2); box-shadow: inset 0 0 0 1.5px #ff8d8d; }
-#menu .next { padding: 9px 0 10px; border-radius: 12px; background: #4fcf8a; color: #241a0a; font-weight: 700; text-align: center; }
+#menu .next { padding: 9px 0 10px; border-radius: 12px; background: #e9a23d; color: #241a0a; font-weight: 700; text-align: center; }
 #menu .next:hover { filter: brightness(1.08); }
 #menu .score { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px 8px 10px; text-align: center; }
 #menu .score b { font-size: 34px; line-height: 1.1; }
