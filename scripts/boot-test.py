@@ -463,7 +463,8 @@ def buddy():
         with open(f"{share}/pretend.sh", "w") as f:
             f.write("""pw-cli create-node adapter '{ factory.name=support.null-audio-sink node.name=pretend media.class=Audio/Source/Virtual object.linger=true audio.position=[MONO] }'
 sleep 1
-wpctl set-default $(pw-cli ls Node | awk '/^\\tid /{id=$2+0} /node.name = "pretend"/{print id}')
+pw-metadata 0 default.configured.audio.source '{ "name": "pretend" }' Spa:String:JSON
+sleep 1
 """)
         print("      " + inside(as_user("sh /run/share/pretend.sh") + " 2>&1").replace("\n", " ")[:300])
         print("      " + inside(as_user("wpctl inspect @DEFAULT_AUDIO_SOURCE@") + " | grep -E 'node.name|media.class'").replace("\n", " "))
