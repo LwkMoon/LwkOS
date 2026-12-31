@@ -90,20 +90,20 @@ def inside(what, wait=30):
     with open(f"{share}/new", "w") as f:
         f.write(what)
     os.rename(f"{share}/new", f"{share}/do-{asked}")
-    waits(lambda: os.path.exists(f"{share}/out-do-{asked}"), wait)
-    return told(f"out-do-{asked}").strip()
+    until_true(lambda: os.path.exists(f"{share}/out-do-{asked}"), wait)
+    return file_says(f"out-do-{asked}").strip()
 
 def as_user(what):
     return "runuser -u lwk -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus " + what
 
-def told(name):
+def file_says(name):
     path = f"{share}/{name}"
     return open(path, errors="replace").read() if os.path.exists(path) else ""
 
-def waits(until, seconds=10):
+def until_true(what, seconds=10):
     end = time.time() + seconds
     while time.time() < end:
-        if until():
+        if what():
             return True
         time.sleep(0.3)
     return False
@@ -272,7 +272,7 @@ if up:
         small = shot("20-notch")
         # The player starts, and the small notch grows.
         inside(as_user("/run/share/player play /run/share/cover.png") + " > /run/share/player.txt 2>&1 &")
-        waits(lambda: "ready" in told("player.txt"))
+        until_true(lambda: "ready" in file_says("player.txt"))
         time.sleep(2)
         playing = shot("21-music")
         check(differs(small, playing, (540, 0, 826, 34)) > 300, "music shows up in the notch")
@@ -284,13 +284,13 @@ if up:
         check(differs(small, opened, TOP) > 15000, "the notch opens under the cursor")
         # The buttons of the player are around the middle of the right part.
         click(747, 136)
-        check(waits(lambda: "playing false" in told("player.txt")), "its button pauses the music")
+        check(until_true(lambda: "playing false" in file_says("player.txt")), "its button pauses the music")
         click(799, 136)
-        check(waits(lambda: "track 1" in told("player.txt")), "its button plays the next track")
+        check(until_true(lambda: "track 1" in file_says("player.txt")), "its button plays the next track")
         time.sleep(1)
         shot("23-next-track")
         keys("audioplay")
-        check(waits(lambda: "playing true" in told("player.txt")), "the play key plays")
+        check(until_true(lambda: "playing true" in file_says("player.txt")), "the play key plays")
         for x, name in ((563, "24-notices-empty"), (639, "25-calendar"), (645, "26-focus")):
             click(x, 19)
             time.sleep(1.2)
@@ -300,17 +300,17 @@ if up:
         check(differs(small, shot("27-notch-shut"), (420, 60, 946, 300)) < 200, "it closes when the cursor leaves")
 
         inside(as_user("/run/share/player notify") + " > /run/share/notify.txt 2>&1 &")
-        waits(lambda: "sent" in told("notify.txt"))
+        until_true(lambda: "sent" in file_says("notify.txt"))
         time.sleep(1.2)
         check(differs(small, shot("28-notification"), TOP) > 8000, "a notification drops out of the notch")
         click(640, 40)
-        check(waits(lambda: "action default" in told("notify.txt")), "a click on it reaches the app")
+        check(until_true(lambda: "action default" in file_says("notify.txt")), "a click on it reaches the app")
         inside(as_user("/run/share/player notify") + " > /run/share/notify2.txt 2>&1 &")
-        waits(lambda: "sent" in told("notify2.txt"))
+        until_true(lambda: "sent" in file_says("notify2.txt"))
         time.sleep(1)
         # Its button "Later".
         click(565, 89)
-        check(waits(lambda: "action later" in told("notify2.txt")), "its button works as well")
+        check(until_true(lambda: "action later" in file_says("notify2.txt")), "its button works as well")
         move(200, 400)
         time.sleep(1.5)
 
@@ -325,11 +325,11 @@ if up:
         # An app puts its icon into the menu bar, left of the arrow.
         bare = shot("29-no-icon")
         inside(as_user("/run/share/player tray") + " > /run/share/tray.txt 2>&1 &")
-        waits(lambda: "ready" in told("tray.txt"))
+        until_true(lambda: "ready" in file_says("tray.txt"))
         time.sleep(1.5)
         check(differs(bare, shot("29-icon"), (1110, 0, 1160, 30)) > 80, "the icon of an app is in the menu bar")
         click(1140, 14)
-        check(waits(lambda: "activated" in told("tray.txt")), "a click on it reaches the app")
+        check(until_true(lambda: "activated" in file_says("tray.txt")), "a click on it reaches the app")
         click(1140, 14, "right")
         time.sleep(1.5)
         shot("29-icon-menu")
@@ -337,7 +337,7 @@ if up:
         time.sleep(1.5)
         shot("29-icon-deeper")
         click(1140, 134)
-        check(waits(lambda: "clicked 32" in told("tray.txt")), "its menu works, one level down as well")
+        check(until_true(lambda: "clicked 32" in file_says("tray.txt")), "its menu works, one level down as well")
         move(200, 400)
         time.sleep(1)
 
@@ -363,7 +363,7 @@ touch /tmp/leases; /run/share/busybox udhcpd /tmp/udhcpd.conf; sleep 3; nmcli de
         keys(*"lwkmoon123")
         shot("33-password")
         keys("ret")
-        joined = waits(lambda: state().startswith("100"), 40)
+        joined = until_true(lambda: state().startswith("100"), 40)
         check(joined, f"it joins a Wi-Fi network: {state()}")
         time.sleep(3)
         shot("34-joined")
