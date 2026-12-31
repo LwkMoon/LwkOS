@@ -5,6 +5,7 @@ use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::{env, fs};
+use wayland_client::backend::ObjectId;
 use wayland_protocols_plasma::plasma_window_management::client::org_kde_plasma_window::OrgKdePlasmaWindow;
 
 pub const ACTIVE: u32 = 1;
@@ -16,6 +17,8 @@ pub struct Window {
     pub handle: OrgKdePlasmaWindow,
     /// What KWin calls it when it tells which one lies on top.
     pub uuid: String,
+    /// The window that opened it, if it is a dialog.
+    pub parent: Option<ObjectId>,
     pub about: About,
 }
 

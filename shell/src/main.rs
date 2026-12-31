@@ -26,6 +26,7 @@ mod shot;
 mod signs;
 mod sounds;
 mod stack;
+mod stage;
 mod status;
 mod streams;
 mod theme;

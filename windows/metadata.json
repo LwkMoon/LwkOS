@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Authors": [{ "Name": "LwkMoon" }],
+        "Description": "Small videos stay in a corner, over everything else",
+        "EnabledByDefault": false,
+        "Id": "lwkwindows",
+        "License": "MIT",
+        "Name": "LwkWindows",
+        "Version": "1.0"
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}

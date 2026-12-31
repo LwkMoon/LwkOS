@@ -6,6 +6,7 @@ mod files;
 mod film;
 mod notch;
 mod pick;
+mod stage;
 mod walls;
 
 use crate::air::{self, Air, Lock, Net, Radio};
@@ -27,7 +28,7 @@ use crate::paint::{Canvas, Rect, Type};
 use crate::projects;
 use crate::screens::{self, Way};
 use crate::settings::{MORE_PAGE, Settings, path};
-use crate::shot::Seen;
+use crate::shot::{self, Seen};
 use crate::signs;
 use crate::sounds::{self, Sound};
 use crate::stack::{self, Stack};
@@ -135,6 +136,8 @@ enum News {
     Today(Told),
     /// The screens, and whether somebody just arranged them.
     Screens(Vec<screens::Screen>, bool),
+    /// A window goes to the left, and what it looked like.
+    Away(String, Option<Pixmap>),
     /// The newest downloads.
     Stack(Vec<Held>),
     /// The city that was typed, if there is one.
@@ -329,6 +332,7 @@ pub fn run(drive: bool) -> Fallible<()> {
         emoji: None,
         downloads: Stack::default(),
         cards: None,
+        stage: stage::Stage::default(),
         main: None,
         walls: Vec::new(),
         way: None,
@@ -595,6 +599,8 @@ struct Shell {
     walls: Vec<walls::Wall>,
     /// How they are arranged, if there is more than one.
     way: Option<Way>,
+    /// One app in the middle, the others on the left.
+    stage: stage::Stage,
     /// The cards on the desktop, and whether they are on the right.
     cards: Option<(Sheet, Widgets, bool)>,
     /// Where the cursor is on the dock.
@@ -667,6 +673,10 @@ impl Shell {
                 "text" => self.shoot(pick::Ask::Text, Duration::ZERO),
                 "emoji" => self.toggle(Kind::Emoji),
                 "screens" => self.arrange(None),
+                "stage" => {
+                    self.settings.stage = !self.settings.stage;
+                    self.save();
+                }
                 w if w.starts_with("screens ") => self.arrange(Way::parse(&w[8..])),
                 "windows" => {
                     if let Err(e) = windows::write(&self.windows) {
@@ -734,6 +744,7 @@ impl Shell {
                 self.dirty_popup();
             }
             News::Today(told) => self.hear_today(told),
+            News::Away(id, picture) => self.put_away(id, picture),
             News::Screens(all, changed) => self.hear_screens(&all, changed),
             News::Stack(files) => {
                 self.downloads.files = Some(files);
@@ -834,6 +845,7 @@ impl Shell {
 
     fn front_changed(&mut self) {
         self.fit_keys();
+        self.change_stage();
         // The launcher itself takes the keyboard, but it is no app.
         if self.popup.as_ref().is_none_or(|p| !matches!(p.kind, Kind::Launcher | Kind::Emoji)) {
             let front = self.windows.iter().find(|w| w.about.shown() && w.about.active()).map(|w| w.about.clone());
@@ -926,7 +938,7 @@ impl Shell {
         let popup = self.popup.as_mut().map(|p| &mut p.sheet);
         let pick = self.pick.as_mut().map(|p| &mut p.sheet);
         let cards = self.cards.as_mut().map(|c| &mut c.0);
-        let walls = self.walls.iter_mut().map(|w| &mut w.sheet);
+        let walls = self.walls.iter_mut().map(|w| &mut w.sheet).chain(self.stage.sheet.as_mut());
         [Some(&mut self.back), Some(&mut self.bar), cards, top, self.island.as_mut(), popup, pick].into_iter().flatten().chain(walls)
     }
 
@@ -995,6 +1007,7 @@ impl Shell {
             self.top = Some((Sheet::new(layer), Top::default()));
         }
         self.fit_notch();
+        self.fit_stage();
         self.fit_cards();
     }
 
@@ -1561,6 +1574,7 @@ impl Shell {
             .show_back()
             .and_then(|_| self.show_walls())
             .and_then(|_| self.show_cards())
+            .and_then(|_| self.show_stage())
             .and_then(|_| self.show_dock())
             .and_then(|_| self.show_top());
         let result = result.and_then(|_| self.show_notch()).and_then(|_| self.show_popup()).and_then(|_| self.show_pick());
@@ -1902,6 +1916,7 @@ impl PointerHandler for Shell {
             let popup = self.popup.as_ref().is_some_and(|p| p.sheet.is(&e.surface));
             let notch = self.island.as_ref().is_some_and(|s| s.is(&e.surface));
             let cards = self.cards.as_ref().is_some_and(|c| c.0.is(&e.surface));
+            let stage = self.stage.sheet.as_ref().is_some_and(|s| s.is(&e.surface));
             match e.kind {
                 PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
                     if matches!(e.kind, PointerEventKind::Enter { .. }) {
@@ -1917,6 +1932,7 @@ impl PointerHandler for Shell {
                     self.point_top(top.then_some((x, y)));
                     self.point_notch(notch.then_some((x, y)));
                     self.point_cards(cards.then_some((x, y)));
+                    self.point_stage(stage.then_some((x, y)));
                     if notch {
                         self.carry(x, y);
                     }
@@ -1931,6 +1947,7 @@ impl PointerHandler for Shell {
                     }
                     self.point_top(None);
                     self.point_cards(None);
+                    self.point_stage(None);
                     if notch {
                         self.point_notch(None);
                     }
@@ -1952,10 +1969,12 @@ impl PointerHandler for Shell {
                         if button == LEFT_BUTTON {
                             self.click_popup(x, y);
                         }
+                    } else if stage && button == LEFT_BUTTON {
+                        self.click_stage(x, y);
                     } else if cards && button == LEFT_BUTTON {
                         self.click_cards(x, y);
                     } else if button == RIGHT_BUTTON {
-                        self.open(Kind::Switches(if cards { MORE_PAGE } else { 0 }));
+                        self.open(Kind::Switches(if cards || stage { MORE_PAGE } else { 0 }));
                     } else {
                         self.close();
                     }
@@ -2128,7 +2147,7 @@ impl Dispatch<OrgKdePlasmaWindowManagement, ()> for Shell {
         match event {
             Event::WindowWithUuid { uuid, .. } => {
                 let handle = manager.get_window_by_uuid(uuid.clone(), qh, ());
-                shell.windows.push(Window { handle, uuid, about: About::default() });
+                shell.windows.push(Window { handle, uuid, parent: None, about: About::default() });
             }
             Event::StackingOrderUuidChanged { uuids } => shell.stack = uuids.split(';').map(String::from).collect(),
             _ => {}
@@ -2147,6 +2166,9 @@ impl Dispatch<OrgKdePlasmaWindow, ()> for Shell {
     ) {
         use org_kde_plasma_window::Event;
         let Some(at) = shell.windows.iter().position(|w| w.handle.id() == handle.id()) else { return };
+        if let Event::ParentWindow { parent } = &event {
+            shell.windows[at].parent = parent.as_ref().map(|p| p.id());
+        }
         let about = &mut shell.windows[at].about;
         match event {
             Event::TitleChanged { title } => about.title = title,
@@ -2155,6 +2177,7 @@ impl Dispatch<OrgKdePlasmaWindow, ()> for Shell {
             Event::Geometry { x, y, width, height } => about.at = (x, y, width as i32, height as i32),
             Event::VirtualDesktopEntered { id } => about.desks.push(id),
             Event::VirtualDesktopLeft { is } => about.desks.retain(|d| *d != is),
+            Event::ParentWindow { .. } => {}
             Event::InitialState => about.known = true,
             Event::Unmapped => {
                 handle.destroy();

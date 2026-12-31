@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 use tiny_skia::{IntSize, Pixmap};
+use zbus::Message;
 use zbus::blocking::Connection;
 use zbus::zvariant::{Fd, OwnedValue, Value};
 
@@ -31,10 +32,32 @@ pub struct Seen {
 /// KWin only does this for programs whose desktop file asks for it.
 pub fn screen() -> Result<Seen, Box<dyn Error>> {
     let bus = Connection::session()?;
+    let options = HashMap::from([("native-resolution", Value::from(true))]);
+    let picture = taken(|pipe| bus.call_method(Some(NAME), PATH, Some(NAME), "CaptureActiveScreen", &(options, pipe)))?;
+    let name = bus.call_method(Some(KWIN), "/KWin", Some("org.kde.KWin"), "activeOutputName", &());
+    let output = name.ok().and_then(|m| m.body().deserialize().ok()).unwrap_or_default();
+    Ok(Seen { picture, desk: desk(&bus).unwrap_or_default(), output })
+}
+
+/// A window with its frame, small enough for the left edge.
+pub fn window(uuid: &str) -> Result<Pixmap, Box<dyn Error>> {
+    let bus = Connection::session()?;
+    let options = HashMap::from([("include-decoration", Value::from(true)), ("include-shadow", Value::from(false))]);
+    let picture = taken(|pipe| bus.call_method(Some(NAME), PATH, Some(NAME), "CaptureWindow", &(uuid, options, pipe)))?;
+    let flat = picture.data().chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+    let image = RgbImage::from_raw(picture.width(), picture.height(), flat).ok_or("no picture")?;
+    // Twice as large as it is shown, for sharp screens.
+    let scale = (260.0 / picture.width() as f32).min(164.0 / picture.height() as f32).min(1.0);
+    let side = |side: u32| ((side as f32 * scale) as u32).max(1);
+    let small = imageops::thumbnail(&image, side(picture.width()), side(picture.height()));
+    icons::premultiplied(&small.into()).ok_or_else(|| "no small picture".into())
+}
+
+/// Hands KWin a pipe and reads the picture out of it.
+fn taken(ask: impl FnOnce(Fd<'_>) -> zbus::Result<Message>) -> Result<Pixmap, Box<dyn Error>> {
     let (mut ours, theirs) = UnixStream::pair()?;
     ours.set_read_timeout(Some(Duration::from_secs(5)))?;
-    let options: HashMap<&str, Value<'_>> = HashMap::from([("native-resolution", Value::from(true))]);
-    let answer = bus.call_method(Some(NAME), PATH, Some(NAME), "CaptureActiveScreen", &(options, Fd::from(theirs.as_fd())))?;
+    let answer = ask(Fd::from(theirs.as_fd()))?;
     // KWin has its own copy. With this one open, the picture would never end.
     drop(theirs);
     let facts: HashMap<String, OwnedValue> = answer.body().deserialize()?;
@@ -48,10 +71,7 @@ pub fn screen() -> Result<Seen, Box<dyn Error>> {
     }
     let mut data = vec![0; stride * height];
     ours.read_exact(&mut data)?;
-    let picture = turned(&data, number("format")?, width, height, stride).ok_or("an unknown kind of picture")?;
-    let name = bus.call_method(Some(KWIN), "/KWin", Some("org.kde.KWin"), "activeOutputName", &());
-    let output = name.ok().and_then(|m| m.body().deserialize().ok()).unwrap_or_default();
-    Ok(Seen { picture, desk: desk(&bus).unwrap_or_default(), output })
+    Ok(turned(&data, number("format")?, width, height, stride).ok_or("an unknown kind of picture")?)
 }
 
 fn desk(bus: &Connection) -> Option<String> {

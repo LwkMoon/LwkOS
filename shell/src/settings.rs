@@ -105,6 +105,10 @@ pub struct Settings {
     pub buttons_left: bool,
     /// Screenshots go to the clipboard too, not only to the folder.
     pub shot_copy: bool,
+    /// One app in the middle, all others on the left.
+    pub stage: bool,
+    /// Picture in picture goes into a corner and stays over everything.
+    pub pip: bool,
     /// The cards on the desktop.
     pub day: bool,
     pub calendar: bool,
@@ -186,6 +190,8 @@ impl Default for Settings {
             record_mic: false,
             corners: false,
             snap: true,
+            stage: false,
+            pip: true,
             covers: true,
             clipboard: true,
             files: true,
@@ -212,7 +218,7 @@ pub const NOTCH_PAGE: usize = 3;
 pub const MORE_PAGE: usize = 4;
 
 /// Every switch: its name in the file, what the panel calls it, and its page.
-pub const SWITCHES: [(&str, &str, usize); 38] = [
+pub const SWITCHES: [(&str, &str, usize); 40] = [
     ("cursor_light", "Light under the cursor", 0),
     ("halo", "Gold halo", 0),
     ("stars", "Stars around the eclipse", 0),
@@ -250,6 +256,8 @@ pub const SWITCHES: [(&str, &str, usize); 38] = [
     ("sounds", "Sounds", MORE_PAGE),
     ("find_projects", "Projects in the launcher", MORE_PAGE),
     ("snap", "Snap windows at the edges", MORE_PAGE),
+    ("stage", "Stage Manager", MORE_PAGE),
+    ("pip", "Small videos in the corner", MORE_PAGE),
     ("shot_copy", "Copy screenshots as well", MORE_PAGE),
 ];
 
@@ -319,6 +327,8 @@ impl Settings {
             "files" => &mut self.files,
             "corners" => &mut self.corners,
             "snap" => &mut self.snap,
+            "stage" => &mut self.stage,
+            "pip" => &mut self.pip,
             "pops" => &mut self.pops,
             "notices" => &mut self.notices,
             "quiet" => &mut self.quiet,
@@ -349,9 +359,10 @@ impl Settings {
         };
         // Only when it has changed: this makes KWin read everything again.
         static LAST: AtomicU8 = AtomicU8::new(u8::MAX);
-        let now = u8::from(self.buttons_left) + 2 * u8::from(self.snap);
+        let now = u8::from(self.buttons_left) + 2 * u8::from(self.snap) + 4 * u8::from(self.pip);
         if LAST.swap(now, Ordering::Relaxed) != now {
             let snap = if self.snap { "true" } else { "false" };
+            set("Plugins", "lwkwindowsEnabled", if self.pip { "true" } else { "false" });
             set("Windows", "ElectricBorderTiling", snap);
             set("Windows", "ElectricBorderMaximize", snap);
             let (left, right) = if self.buttons_left { ("XIA", "") } else { ("", "IAX") };
@@ -523,12 +534,13 @@ pub fn command(args: &[String]) -> i32 {
         },
         ["windows"] => return windows(),
         ["screens"] => return said("screens"),
+        ["stage"] => return said("stage"),
         ["screens", way] if Way::parse(way).is_some() => return said(&format!("screens {way}")),
         [word] if WORDS.contains(&word) => return said(word),
         ["reset"] => s = Settings::default(),
         _ => {
             eprintln!(
-                "lwk list\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk weather <city>|off\nlwk github <name>|off\nlwk projects <folder> ...\nlwk screens beside|same|other|own\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
+                "lwk list\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk weather <city>|off\nlwk github <name>|off\nlwk projects <folder> ...\nlwk screens beside|same|other|own\nlwk stage\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
                 WORDS.join("|")
             );
             return 2;

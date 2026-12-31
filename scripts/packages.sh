@@ -86,6 +86,9 @@ if [ -n "$glass" ]; then
     # All windows at a glance.
     mkdir -p out/pack/lwkglass/usr/share/kwin/effects
     cp -r views out/pack/lwkglass/usr/share/kwin/effects/lwkviews
+    # Picture in picture.
+    mkdir -p out/pack/lwkglass/usr/share/kwin/scripts
+    cp -r windows out/pack/lwkglass/usr/share/kwin/scripts/lwkwindows
     # Command and Tab.
     # KWin looks here first. The other place needs a plugin that Debian ships elsewhere.
     install -Dm644 switcher/WindowSwitcher.qml \
