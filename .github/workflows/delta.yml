@@ -1,0 +1,39 @@
+# Finds out what changed between two ISOs, so a slow line only has to carry that.
+name: delta
+on:
+  push:
+    branches: [delta]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: delta
+  cancel-in-progress: true
+jobs:
+  delta:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          read -r old new < delta.txt
+          (sudo apt-get update -qq && sudo apt-get install -y -qq rdiff zstd >/dev/null) &
+          gh run download "$old" -R "$GITHUB_REPOSITORY" -n lwkos-iso -D old &
+          gh run download "$new" -R "$GITHUB_REPOSITORY" -n lwkos-iso -D new &
+          wait
+          mkdir out
+          rdiff -b 1024 signature old/*.iso sig
+          rdiff delta sig new/*.iso delta
+          zstd -q -10 -T0 --long=27 delta -o out/delta.zst
+          (cd old && sha256sum *.iso) | cut -c1-64 > out/old.sha256
+          (cd new && sha256sum *.iso) | cut -c1-64 > out/new.sha256
+          ls -l old new sig delta out
+          cat out/*.sha256
+      - uses: actions/upload-artifact@v7
+        with:
+          name: delta
+          path: out
+          compression-level: 0
