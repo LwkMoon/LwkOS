@@ -1,0 +1,7 @@
+[Libinput][Defaults][Touchpad]
+# Like a Mac: the page follows the fingers, a tap is a click, and two
+# fingers are the right button.
+NaturalScroll=true
+TapToClick=true
+ClickMethod=2
+DisableWhileTyping=true

@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "KWin/Effect",
+    "KPlugin": {
+        "Authors": [{ "Name": "LwkMoon" }],
+        "Category": "Window Management",
+        "Description": "All windows at a glance, and the desktops above them",
+        "EnabledByDefault": true,
+        "Id": "lwkviews",
+        "License": "MIT",
+        "Name": "LwkViews"
+    },
+    "X-KDE-Ordering": 60,
+    "X-Plasma-API": "declarativescript"
+}
