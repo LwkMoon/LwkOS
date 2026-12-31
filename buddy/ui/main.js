@@ -21,6 +21,7 @@ import { createTour } from './tour.js';
 import { createCheckup } from './checkup.js';
 import { createShortcuts } from './shortcuts.js';
 import { createTranslate } from './translate.js';
+import { drawPet, known, mood } from './pets.js';
 import { NAMES } from './desk.js';
 import { brief, isDue, wantsBrief } from './brief.js';
 import { createTell } from './tell.js';
@@ -39,7 +40,7 @@ const form = document.querySelector('#chat');
 const buddy = new Buddy();
 const effects = new Effects();
 const settings = { outfit: 'special', size: 'medium', stay: false, quiet: false, met: false, mind: 'claude', brain: 'sonnet', dailyLimit: 100, day: '', count: 0,
-  access: 'none', wake: false, wakeWords: 'hey buddy', wakeBattery: false, into: 'English', second: 'Urdu', music: true, songs: true, mumble: false, city: null, diskTold: 0,
+  access: 'none', wake: false, wakeWords: 'hey buddy', wakeBattery: false, into: 'English', second: 'Urdu', pet: 'none', music: true, songs: true, mumble: false, city: null, diskTold: 0,
   copies: false, updates: true, quizDay: '', morning: '', evening: '',
   distractions: ['youtube', 'netflix', 'tiktok', 'instagram', 'facebook', 'x', 'twitter', 'reddit', 'twitch', 'prime video', 'disney+', 'steam'] };
 
@@ -261,7 +262,7 @@ const tell = createTell({ speech, talk, menu: () => menu });
 let lastMenu = '';
 const menuState = () => ({
     asleep: buddy.state === 'sleep', home: buddy.state === 'home', stay: buddy.stay,
-    drive: buddy.drive, quiet: buddy.quiet, outfit: settings.outfit, size: settings.size,
+    drive: buddy.drive, quiet: buddy.quiet, outfit: settings.outfit, pet: settings.pet, size: settings.size,
     talking: talk.open, ...talk.menu(), brain: settings.brain, watching: sidekick.watching,
     ...hands.menu(), ...soul.menu(), ...skills.menu(), ...study.menu(), ...news.menu(), fresh: tour.fresh, brief: settings.brief !== false, shortcuts: shortcuts.count,
 });
@@ -301,6 +302,7 @@ function choose(payload) {
   else if (kind === 'offer') talk.offer();
   else if (kind === 'talk') talk.toggle();
   else if (kind === 'signin') talk.signIn();
+  else if (kind === 'pet' && known(value)) { settings.pet = value; if (value !== 'none') announce('petHere'); }
   else if (kind === 'watch') sidekick.toggle();
   else if (kind === 'memory') invoke('mind_open_memory');
   else {
@@ -347,7 +349,8 @@ function draw(dt) {
   const rgb = tint.map(Math.round), pose = buddy.look(), tag = hands.label();
   const plant = sidekick.work.active.length < 3 ? soul.plant : null, helpers = !['home', 'held', 'air', 'away', 'hang'].includes(buddy.state);
   // Leaves, lights and stars drift on their own, but slowly.
-  const drift = pose.eyes === 'dizzy' ? 60 : helpers && sidekick.work.active.length > 1 ? 8 : plant || soul.dream || theme.sparkle || buddy.tent || buddy.state === 'away' ? 5 : 0;
+  const pet = settings.pet !== 'none' && !sidekick.work.active.length && !['home', 'held', 'air', 'away', 'hang'].includes(buddy.state);
+  const drift = pose.eyes === 'dizzy' ? 60 : helpers && sidekick.work.active.length > 1 ? 8 : pet && buddy.state === 'walk' ? 24 : pet && buddy.state !== 'sleep' ? 8 : plant || soul.dream || theme.sparkle || buddy.tent || buddy.state === 'away' ? 5 : 0;
   const seen = picture(pose, buddy.k), next = [seen, rgb, tag, buddy.state, Math.round(buddy.sink * buddy.k), !!buddy.ground, Math.round(buddy.tent * 200), Math.floor(buddy.clock * drift), setPhoto.count].join('|');
   if (next === drawn && !effects.busy) return;
   drawn = effects.busy ? '' : next;
@@ -361,6 +364,12 @@ function draw(dt) {
     ctx.save();
     ctx.translate(buddy.state === 'home' ? Math.min(106, 120 / scale - 18) : 80, 0);
     drawPlant(ctx, plant.kind, plant.grown, plant.thirsty, buddy.clock, theme.outline);
+    ctx.restore();
+  }
+  if (pet) {
+    ctx.save();
+    ctx.translate(-84, 0);
+    drawPet(ctx, settings.pet, mood({ state: buddy.state, clock: buddy.clock }), theme.outline);
     ctx.restore();
   }
   if (buddy.tent > 0) drawTent(ctx, buddy.tent, pose, settings.outfit, rgb, buddy.clock);

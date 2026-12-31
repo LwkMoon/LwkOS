@@ -45,6 +45,7 @@ export const LINES = {
   markLong: ['(all of it is copied)'],
   typedNone: ['no app to type into, so i copied it.'],
   typed: ['typed it.', 'there. my handwriting is worse.'],
+  petHere: ['we have a pet now?? best day.', 'i will share my snacks. maybe.'],
   switchOn: ['{x}: on.', 'ok, {x} is on.'],
   switchOff: ['{x}: off.', 'ok, {x} is off.'],
   nightOn: ['warm light. cozy.'],

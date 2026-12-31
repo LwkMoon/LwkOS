@@ -365,7 +365,10 @@ def buddy():
         time.sleep(2)
         print("      " + inside("cat /home/lwk/.lwkbuddy/shortcuts.json"))
         check(inside(as_user("lwk list") + " | grep -cE 'date *on|glass *bend'") == "2", "he learns a shortcut and does it again")
-        for page in ("shortcuts", "words", "voice"):
+        inside(as_user("lwkbuddy pet:cat"))
+        time.sleep(4)
+        shot("10-pet")
+        for page in ("shortcuts", "words", "voice", "outfits"):
             inside(as_user(f"lwkbuddy open:{page}"))
             time.sleep(1.6)
             shot(f"10-page-{page}")

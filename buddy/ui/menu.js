@@ -2,6 +2,7 @@
 // anywhere else closes it, like any other menu.
 import { invoke } from './host.js';
 import { drawBuddy, OUTFITS, REST } from './draw.js';
+import { PETS, drawPet, mood } from './pets.js';
 import { WARDROBE } from './life.js';
 
 
@@ -157,7 +158,7 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
         row('pocket', 'Pockets', turn('pockets'), { side: count(s.pockets), more: true }),
         row('card', 'Postcards', turn('postcards'), { side: count(s.postcards), more: true })),
       group(
-        row('shirt', 'Outfits', turn('outfits'), { side: `${s.outfits.filter((o) => o[2]).length}/${s.outfits.length}`, more: true }),
+        row('shirt', 'Outfits and pets', turn('outfits'), { side: `${s.outfits.filter((o) => o[2]).length}/${s.outfits.length}`, more: true }),
         row('room', 'His room', turn('room'), { more: true }),
         row('week', 'Your week with him', turn('week'), { more: true }),
         row('book', 'His scrapbook', act('scrapbook')),
@@ -204,7 +205,7 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
       group(row('talk', 'My Claude Code', act('claude'), { side: !s.claude ? 'not here yet' : s.free ? 'use it' : s.signedOut ? 'sign in' : 'in use' })),
       note(s.claude ? 'The smartest one. Only this one can go on research trips and use your PC for you. It uses your own Claude plan.' : 'The smartest one. It needs a paid Claude plan. He can get it for you: a window opens and shows every step.'),
       s.freeKey && group(row('bye', 'Forget my Gemini key', act('unfree')))]],
-    outfits: (s) => ['Outfits', [el('div', { className: 'wardrobe' }, ...s.outfits.map(([id, label, earned]) => {
+    outfits: (s) => ['Outfits and pets', [el('div', { className: 'wardrobe' }, ...s.outfits.map(([id, label, earned]) => {
       const c = el('canvas', { width: 144, height: 144 }), g = c.getContext('2d');
       g.translate(72, 138); g.scale(0.84, 0.84);
       drawBuddy(g, { ...REST, lid: 0.1, mouth: earned ? 'cat' : 'flat' }, id, OUTFITS[id].glow);
@@ -212,7 +213,14 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
       // Some of them ask for a code instead.
       const code = !earned && WARDROBE.some((w) => w.id === id && w.lock);
       return el('button', { className: s.outfit === id ? 'on' : '', disabled: !earned && !code, title: label, onclick: code ? act('secret') : act(`outfit:${id}`, true) }, c, el('span', { textContent: label.replace(/^\?+\s*/, '') }));
-    })), note('Got a secret code? Click any of the ones that ask for it. New codes are hidden in Moon\'s reels.')]],
+    })), note('Got a secret code? Click any of the ones that ask for it. New codes are hidden in Moon\'s reels.'),
+      note('Somebody to keep him company:'),
+      el('div', { className: 'wardrobe' }, ...PETS.map(([id, name]) => {
+        const c = el('canvas', { width: 144, height: 144 }), g = c.getContext('2d');
+        g.translate(id === 'cat' ? 66 : 72, 128); g.scale(1.9, 1.9);
+        drawPet(g, id, mood({ state: 'idle', clock: 1.1 }), OUTFITS[s.outfit].outline);
+        return el('button', { className: s.pet === id ? 'on' : '', title: name, onclick: act(`pet:${id}`, true) }, c, el('span', { textContent: name }));
+      }))]],
   };
 
   // ---- Showing --------------------------------------------------------------
