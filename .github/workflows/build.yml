@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [shell, glass]
+        part: [shell, glass, buddy]
     steps:
       - uses: actions/checkout@v7
       - run: sh scripts/packages.sh --deps ${{ matrix.part }}
@@ -60,7 +60,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [direct, screens, bios, uefi]
+        mode: [direct, screens, buddy, bios, uefi]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8

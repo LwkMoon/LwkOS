@@ -350,7 +350,7 @@ fn clock(seconds: f64) -> String {
 }
 
 impl Notch {
-    fn goal(&self, track: bool) -> (f32, f32) {
+    pub fn goal(&self, track: bool) -> (f32, f32) {
         match &self.pop {
             _ if self.open => (WIDE, self.tab.height()),
             Some(p) => p.size(),

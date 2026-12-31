@@ -20,6 +20,7 @@ udev
 # The desktop
 lwkshell
 lwkglass
+lwkbuddy
 kwin-wayland
 kwin-style-breeze
 greetd

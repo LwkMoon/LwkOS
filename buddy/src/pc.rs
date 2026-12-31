@@ -1,0 +1,474 @@
+//! What he can do on this PC when he is asked: open apps, find files, the
+//! music, the sound, what was copied. He only opens things from a list he has
+//! just shown.
+
+use crate::apps::{self, App};
+use crate::{brain, parse};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::{HashMap, VecDeque};
+use std::fs;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use zbus::blocking::{Connection, Proxy, fdo::DBusProxy};
+use zbus::zvariant::OwnedValue;
+
+type Answer = Result<Value, String>;
+
+pub fn call(name: &str, args: &Value) -> Answer {
+    let text = |name: &str| args[name].as_str().unwrap_or_default();
+    let number = |name: &str| args[name].as_u64().map(|n| n as usize);
+    Ok(match name {
+        "load_settings" => load("settings").unwrap_or_else(|| json!({})),
+        "save_settings" => return keep("settings", &args["settings"]),
+        "store_load" => stored(text("name")).and_then(load).unwrap_or(Value::Null),
+        "store_save" => return keep(stored(text("name")).ok_or("unknown store")?, &args["value"]),
+        "version" => json!(env!("CARGO_PKG_VERSION")),
+        "health" => health(),
+        "volume" => json!(volume()),
+        "volume_set" => json!(set_volume(args["level"].as_u64(), args["mute"].as_bool())),
+        "tune_now" => song().unwrap_or(Value::Null),
+        "tune_do" => json!(tune(text("what")).is_some()),
+        "apps" => json!(installed()),
+        "app_open" => json!(number("id").and_then(app).is_some_and(|a| a.start())),
+        "site_open" => json!(plain_site(text("site")) && open(&format!("https://{}", text("site")))),
+        "find_files" => json!(found(&Wanted::deserialize(&args["want"]).map_err(|e| e.to_string())?)),
+        "found_open" => json!(number("id").is_some_and(|id| open_found(id, args["folder"].as_bool().unwrap_or(false)))),
+        "pc_show" => json!(show(text("path"))),
+        "taste" => return taste(Path::new(text("path"))),
+        "copies" => json!(copies()),
+        "copied" => json!(copied()),
+        "copy_back" => json!(copy(text("text"))),
+        "distraction" => json!(distraction(&args["words"])),
+        "ring" => json!(run(Command::new("pw-play").arg(crate::senses::runtime().join("lwkos/sounds/notice.wav")))),
+        "project_state" => project(Path::new(text("folder"))).unwrap_or(Value::Null),
+        "postcard_keep" => return postcard(text("day"), text("title"), text("page")),
+        "postcard_list" => json!(postcards()),
+        "postcard_open" => return open_postcard(text("name")),
+        "scrapbook_open" => {
+            let path = folder().join("scrapbook.html");
+            write_whole(&path, text("page").as_bytes())?;
+            json!(open(&path.display().to_string()))
+        }
+        // The desktop starts him. Its own switch decides about that.
+        "wakes_with_windows" => json!(true),
+        "sync_menu" | "talk_key" | "snap_forget" | "wake_with_windows" | "ears_close" | "trip_stop" => Value::Null,
+        "hear" | "ears_level" => json!(0),
+        "work_watching" | "ears_sharp" => json!(false),
+        "news_look" => Value::Null,
+        name if name.starts_with("mind_") || name.starts_with("free_") => return brain::call(name, args),
+        name => return Err(format!("{name}: not on LwkOS yet")),
+    })
+}
+
+fn home() -> PathBuf {
+    std::env::var_os("HOME").map_or_else(PathBuf::new, PathBuf::from)
+}
+
+/// Everything he remembers. It can be read, changed and deleted.
+pub fn folder() -> PathBuf {
+    home().join(".lwkbuddy")
+}
+
+/// Writes beside the file and swaps, so a crash never leaves half of one.
+pub fn write_whole(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    fs::create_dir_all(path.parent().ok_or("no folder")?).map_err(|e| e.to_string())?;
+    let new = path.with_extension("tmp");
+    fs::write(&new, bytes).map_err(|e| e.to_string())?;
+    fs::rename(&new, path).map_err(|e| e.to_string())
+}
+
+const STORES: [&str; 7] = ["reminders", "pockets", "days", "life", "diary", "songs", "study"];
+
+fn stored(name: &str) -> Option<&'static str> {
+    STORES.into_iter().find(|s| *s == name)
+}
+
+fn load(name: &str) -> Option<Value> {
+    serde_json::from_str(&fs::read_to_string(folder().join(format!("{name}.json"))).ok()?).ok()
+}
+
+fn keep(name: &str, value: &Value) -> Answer {
+    write_whole(&folder().join(format!("{name}.json")), value.to_string().as_bytes()).map(|()| Value::Null)
+}
+
+fn run(command: &mut Command) -> bool {
+    apps::run(command.stdout(Stdio::null()).stderr(Stdio::null()))
+}
+
+fn said(program: &str, args: &[&str]) -> Option<String> {
+    let out = Command::new(program).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+pub fn open(what: &str) -> bool {
+    run(Command::new("xdg-open").arg(what))
+}
+
+// ---- Apps and sites ----------------------------------------------------------
+
+static APPS: Mutex<Vec<App>> = Mutex::new(Vec::new());
+
+/// Their names. The place in the list is what `app_open` takes.
+fn installed() -> Vec<String> {
+    let all = apps::installed();
+    let names = all.iter().map(|a| a.name.clone()).collect();
+    if let Ok(mut list) = APPS.lock() {
+        *list = all;
+    }
+    names
+}
+
+fn app(id: usize) -> Option<App> {
+    APPS.lock().ok()?.get(id).cloned()
+}
+
+/// Only plain https addresses.
+fn plain_site(site: &str) -> bool {
+    let host = site.split('/').next().unwrap_or("");
+    host.contains('.')
+        && !host.starts_with(['.', '-'])
+        && site.len() < 200
+        && host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'))
+        && site.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '/' | '~'))
+}
+
+// ---- Files -------------------------------------------------------------------
+
+/// The files he showed last. Nothing outside this list can be opened.
+static SHOWN: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Wanted {
+    words: Vec<String>,
+    exts: Vec<String>,
+    /// Milliseconds since 1970, like in the page.
+    from: Option<u64>,
+    to: Option<u64>,
+}
+
+fn millis(t: std::io::Result<SystemTime>) -> u64 {
+    t.ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64)
+}
+
+fn search(root: &Path, want: &Wanted, patience: Duration) -> Vec<(u64, PathBuf)> {
+    let (start, mut out, mut until) = (Instant::now(), Vec::new(), patience);
+    let mut rooms = VecDeque::from([root.to_path_buf()]);
+    // "reasons" should find "reason" as well.
+    let words: Vec<&str> = want.words.iter().map(|w| if w.len() > 4 { w.trim_end_matches('s') } else { w }).collect();
+    while let Some(room) = rooms.pop_front() {
+        if start.elapsed() > until {
+            break;
+        }
+        let inside_of = room.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let mut likely = Vec::new();
+        for e in fs::read_dir(&room).into_iter().flatten().flatten() {
+            let (Ok(kind), Ok(meta)) = (e.file_type(), e.metadata()) else { continue };
+            let name = e.file_name().to_string_lossy().to_lowercase();
+            if kind.is_symlink() || name.starts_with('.') {
+                continue;
+            }
+            if kind.is_dir() {
+                if matches!(name.as_str(), "node_modules" | "target" | "__pycache__" | "venv") {
+                    continue;
+                }
+                if words.iter().any(|w| name.contains(w)) {
+                    likely.push(e.path())
+                } else {
+                    rooms.push_back(e.path())
+                }
+                continue;
+            }
+            let ext = name.rsplit_once('.').map_or("", |(_, x)| x);
+            // A download keeps the date it was made, so the day it arrived counts as well.
+            let (changed, made) = (millis(meta.modified()), millis(meta.created()));
+            let inside = |t: u64| want.from.is_none_or(|f| t >= f) && want.to.is_none_or(|l| t < l);
+            if (want.exts.is_empty() || want.exts.iter().any(|x| x == ext))
+                && words.iter().all(|w| name.contains(w) || (room != root && inside_of.contains(w)))
+                && (inside(changed) || inside(made))
+            {
+                // Several words in one name is hardly a coincidence, so look around a little more and leave it at that.
+                if out.is_empty() && words.len() > 1 {
+                    until = until.min(start.elapsed() + Duration::from_secs(3));
+                }
+                out.push((changed.max(made), e.path()));
+            }
+        }
+        // A folder with the right name goes first.
+        likely.into_iter().for_each(|l| rooms.push_front(l));
+    }
+    out.sort_by(|a, b| b.0.cmp(&a.0));
+    out.truncate(25);
+    out
+}
+
+/// Looks through the own folders by name, kind and date. Never inside the files.
+fn found(want: &Wanted) -> Vec<Value> {
+    let files = search(&home(), want, Duration::from_secs(20));
+    let home = home().display().to_string();
+    // Numbers are never used twice, so an old card cannot open a newer file.
+    let Ok(mut shown) = SHOWN.lock() else { return Vec::new() };
+    let first = shown.len();
+    let tell = |(i, (at, p)): (usize, &(u64, PathBuf))| {
+        let folder = p.parent().map(|f| f.display().to_string().replacen(&home, "~", 1)).unwrap_or_default();
+        json!({ "id": first + i, "at": at, "name": p.file_name().unwrap_or_default().to_string_lossy(), "folder": folder })
+    };
+    let out = files.iter().enumerate().map(tell).collect();
+    shown.extend(files.into_iter().map(|f| f.1));
+    out
+}
+
+/// Documents and pictures open. Anything that could run is only shown in its folder.
+fn harmless(path: &Path) -> bool {
+    const KINDS: [&str; 32] = [
+        "pdf", "txt", "md", "csv", "doc", "docx", "ppt", "pptx", "xls", "xlsx", "odt", "rtf", "epub", "png", "jpg", "jpeg", "gif", "webp",
+        "bmp", "heic", "mp4", "mov", "mkv", "webm", "avi", "mp3", "wav", "m4a", "flac", "ogg", "opus", "zip",
+    ];
+    KINDS.contains(&path.extension().unwrap_or_default().to_string_lossy().to_lowercase().as_str())
+}
+
+fn open_found(id: usize, folder: bool) -> bool {
+    let Some(path) = SHOWN.lock().ok().and_then(|s| s.get(id).cloned()) else { return false };
+    let what = if folder || !harmless(&path) { path.parent().unwrap_or(&path) } else { &path };
+    open(&what.display().to_string())
+}
+
+/// A file his brain found: only ever shown in its folder, never opened.
+fn show(path: &str) -> bool {
+    let path = PathBuf::from(path.trim().trim_matches('"'));
+    path.is_absolute() && path.exists() && path.parent().is_some_and(|f| open(&f.display().to_string()))
+}
+
+const BITE: usize = 60_000;
+const BIG: u64 = 12 * 1024 * 1024;
+
+/// Looks at something that was handed to him.
+fn taste(path: &Path) -> Answer {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let of = |kind: &str| Ok(json!({ "name": name, "kind": kind, "text": "", "cut": false }));
+    let meta = fs::metadata(path).map_err(|e| e.to_string())?;
+    if meta.is_dir() {
+        return of("folder");
+    }
+    if parse::is_secret(&name) {
+        return of("secret");
+    }
+    if meta.len() == 0 {
+        return of("empty");
+    }
+    if meta.len() > BIG {
+        return of("big");
+    }
+    match path.extension().unwrap_or_default().to_string_lossy().to_lowercase().as_str() {
+        "png" | "jpg" | "jpeg" | "gif" | "webp" => return of("image"),
+        "pdf" => return of("pdf"),
+        _ => {}
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(path).and_then(|f| f.take(BITE as u64 * 4).read_to_end(&mut bytes)).map_err(|e| e.to_string())?;
+    match parse::as_text(&bytes).filter(|t| !t.trim().is_empty()) {
+        Some(text) => {
+            let end = text.char_indices().nth(BITE).map(|(i, _)| i);
+            Ok(json!({ "name": name, "kind": "text", "text": &text[..end.unwrap_or(text.len())], "cut": end.is_some() }))
+        }
+        None => of("unknown"),
+    }
+}
+
+// ---- What was copied ---------------------------------------------------------
+
+const POCKET: usize = 20_000;
+
+/// Only asked when he is told to hold copies too.
+fn copied() -> Option<String> {
+    let kinds = said("wl-paste", &["--list-types"])?;
+    // Password managers mark their copies as private. Those are never picked up.
+    if kinds.contains("x-kde-passwordManagerHint") || !kinds.contains("text/plain") {
+        return None;
+    }
+    let text: String = said("wl-paste", &["--no-newline", "--type", "text/plain;charset=utf-8"])?.chars().take(POCKET).collect();
+    (!text.trim().is_empty()).then_some(text)
+}
+
+/// Another number whenever something else was copied.
+fn copies() -> u32 {
+    static LAST: Mutex<Option<String>> = Mutex::new(None);
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    let now = copied();
+    if let Ok(mut last) = LAST.lock() {
+        if *last != now {
+            *last = now;
+            COUNT.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+    COUNT.load(Ordering::Relaxed)
+}
+
+fn copy(text: &str) -> bool {
+    let child = Command::new("wl-copy").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+    let Ok(mut child) = child else { return false };
+    let sent = child.stdin.take().is_some_and(|mut to| to.write_all(text.as_bytes()).is_ok());
+    child.wait().is_ok_and(|s| s.success()) && sent
+}
+
+// ---- How the PC is doing -----------------------------------------------------
+
+fn health() -> Value {
+    let read = |p: &Path, name: &str| fs::read_to_string(p.join(name)).map(|t| t.trim().to_string()).unwrap_or_default();
+    let (mut battery, mut plugged) = (None, false);
+    for p in fs::read_dir("/sys/class/power_supply").into_iter().flatten().flatten().map(|e| e.path()) {
+        match read(&p, "type").as_str() {
+            "Battery" if read(&p, "scope") != "Device" => battery = read(&p, "capacity").parse::<u8>().ok().map(|b| b.min(100)),
+            "Mains" => plugged |= read(&p, "online") == "1",
+            _ => {}
+        }
+    }
+    let disk = said("df", &["-B1", "--output=avail,size", &home().display().to_string()]).unwrap_or_default();
+    let mut sizes = disk.lines().nth(1).unwrap_or("").split_whitespace().map(|n| n.parse::<f64>().unwrap_or(0.0));
+    let mut gb = || (sizes.next().unwrap_or(0.0) / 1_073_741_824.0 * 10.0).round() / 10.0;
+    let (free, total) = (gb(), gb());
+    json!({ "battery": battery, "plugged": plugged || battery.is_none(), "free_gb": free, "total_gb": total })
+}
+
+/// The app in front, compared here with the list. It is never kept or passed on.
+fn distraction(words: &Value) -> Option<String> {
+    let words: Vec<String> = Vec::deserialize(words).ok()?;
+    let all: Value = serde_json::from_str(&said("lwk", &["windows"])?).ok()?;
+    let front = all.as_array()?.iter().find(|w| w["front"] == true)?;
+    let app = front["app"].as_str()?.to_lowercase();
+    // Not every browser is called the same everywhere.
+    let known = ["opera", "firefox", "chromium", "chrome", "brave", "vivaldi", "librewolf"].into_iter().find(|b| app.contains(b));
+    parse::distraction(known.unwrap_or(&app), front["title"].as_str()?, &words)
+}
+
+/// How long a project has gone without a commit. Looks only, never changes anything.
+fn project(folder: &Path) -> Option<Value> {
+    if !folder.is_absolute() {
+        return None;
+    }
+    let git = |args: &[&str]| {
+        let mut command = Command::new("git");
+        command.arg("-C").arg(folder).args(["-c", "core.fsmonitor=false"]).args(args);
+        command.env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0").stdin(Stdio::null()).stderr(Stdio::null());
+        command.output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+    };
+    let last: u64 = git(&["log", "-1", "--format=%ct"])?.trim().parse().ok()?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
+    Some(json!({ "changed": git(&["status", "--porcelain"])?.lines().count(), "since": now.saturating_sub(last) }))
+}
+
+// ---- Sound and music ---------------------------------------------------------
+
+/// 0 to 100, and whether it is muted.
+fn volume() -> Option<(u32, bool)> {
+    heard(&said("wpctl", &["get-volume", "@DEFAULT_AUDIO_SINK@"])?)
+}
+
+fn heard(line: &str) -> Option<(u32, bool)> {
+    let level: f32 = line.split_whitespace().nth(1)?.parse().ok()?;
+    Some(((level * 100.0).round().clamp(0.0, 100.0) as u32, line.contains("MUTED")))
+}
+
+fn set_volume(level: Option<u64>, mute: Option<bool>) -> bool {
+    let sink = "@DEFAULT_AUDIO_SINK@";
+    let a = level.is_none_or(|l| said("wpctl", &["set-volume", sink, &format!("{}%", l.min(100))]).is_some());
+    let b = mute.is_none_or(|m| said("wpctl", &["set-mute", sink, if m { "1" } else { "0" }]).is_some());
+    a && b
+}
+
+/// The player that really plays, rather than one that was paused an hour ago.
+fn player(bus: &Connection) -> Option<Proxy<'static>> {
+    let names = DBusProxy::new(bus).ok()?.list_names().ok()?;
+    let players = names.iter().filter(|n| n.starts_with("org.mpris.MediaPlayer2."));
+    let all: Vec<Proxy> =
+        players.filter_map(|n| Proxy::new(bus, n.to_string(), "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player").ok()).collect();
+    let plays = |p: &Proxy| p.get_property::<String>("PlaybackStatus").is_ok_and(|s| s == "Playing");
+    let at = all.iter().position(plays).unwrap_or(0);
+    all.into_iter().nth(at)
+}
+
+fn song() -> Option<Value> {
+    let bus = Connection::session().ok()?;
+    let player = player(&bus)?;
+    let about: HashMap<String, OwnedValue> = player.get_property("Metadata").ok()?;
+    let title = String::try_from(about.get("xesam:title")?.try_clone().ok()?).ok()?;
+    let artists = about.get("xesam:artist").and_then(|a| a.try_clone().ok()).and_then(|a| Vec::<String>::try_from(a).ok());
+    let playing = player.get_property::<String>("PlaybackStatus").is_ok_and(|s| s == "Playing");
+    (!title.trim().is_empty()).then(|| json!({ "title": title, "artist": artists.unwrap_or_default().join(", "), "playing": playing }))
+}
+
+fn tune(what: &str) -> Option<()> {
+    let order = match what {
+        "next" => "Next",
+        "prev" => "Previous",
+        "play" => "Play",
+        "pause" => "Pause",
+        _ => return None,
+    };
+    let bus = Connection::session().ok()?;
+    player(&bus)?.call_method(order, &()).ok().map(|_| ())
+}
+
+// ---- Postcards ---------------------------------------------------------------
+
+fn postcard(day: &str, title: &str, page: &str) -> Answer {
+    let folder = folder().join("postcards");
+    let base = format!("{}-{}", parse::slug(day), parse::slug(title));
+    let name = |n: u32| if n == 1 { format!("{base}.html") } else { format!("{base}-{n}.html") };
+    let name = (1..100).map(name).find(|n| !folder.join(n).exists()).ok_or("too many")?;
+    write_whole(&folder.join(&name), page.as_bytes())?;
+    Ok(json!(name))
+}
+
+/// The newest first.
+fn postcards() -> Vec<String> {
+    let all = fs::read_dir(folder().join("postcards")).into_iter().flatten().flatten();
+    let html = all.filter(|e| e.path().extension().is_some_and(|x| x == "html"));
+    let mut all: Vec<_> =
+        html.map(|e| (e.metadata().and_then(|m| m.modified()).ok(), e.file_name().to_string_lossy().into_owned())).collect();
+    all.sort_by(|a, b| b.cmp(a));
+    all.into_iter().take(8).map(|(_, n)| n).collect()
+}
+
+fn open_postcard(name: &str) -> Answer {
+    let path = folder().join("postcards").join(name);
+    if Path::new(name).components().count() != 1 || !name.ends_with(".html") || !path.is_file() {
+        return Err("no such postcard".into());
+    }
+    Ok(json!(open(&path.display().to_string())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_plain_sites() {
+        assert!(plain_site("lwkmoon.dev") && plain_site("github.com/LwkMoon/LwkOS"));
+        assert!(["localhost", "a.b/?q=1", "-a.b", "a.b/$(x)", "file:///etc", ""].iter().all(|s| !plain_site(s)));
+    }
+
+    #[test]
+    fn programs_are_only_shown() {
+        assert!(harmless(Path::new("/a/b.PDF")) && harmless(Path::new("song.mp3")));
+        assert!(["a.sh", "a.desktop", "a.exe", "a.html", "a"].iter().all(|f| !harmless(Path::new(f))));
+    }
+
+    #[test]
+    fn hears_the_volume() {
+        assert_eq!(heard("Volume: 0.45"), Some((45, false)));
+        assert_eq!(heard("Volume: 1.20 [MUTED]"), Some((100, true)));
+        assert_eq!(heard("nothing"), None);
+    }
+
+    #[test]
+    fn keeps_only_his_own_files() {
+        assert!(stored("reminders").is_some() && stored("../../.ssh/id").is_none());
+        assert!(call("something_else", &Value::Null).is_err());
+    }
+}

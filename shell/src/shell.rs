@@ -1,5 +1,6 @@
 //! The dock, the menu bar, the menus and the wallpaper.
 
+mod buddy;
 mod cards;
 mod clips;
 mod files;
@@ -333,6 +334,7 @@ pub fn run(drive: bool) -> Fallible<()> {
         downloads: Stack::default(),
         cards: None,
         stage: stage::Stage::default(),
+        buddy: buddy::Buddy::default(),
         main: None,
         walls: Vec::new(),
         way: None,
@@ -601,6 +603,7 @@ struct Shell {
     way: Option<Way>,
     /// One app in the middle, the others on the left.
     stage: stage::Stage,
+    buddy: buddy::Buddy,
     /// The cards on the desktop, and whether they are on the right.
     cards: Option<(Sheet, Widgets, bool)>,
     /// Where the cursor is on the dock.
@@ -672,6 +675,7 @@ impl Shell {
                 "record" => self.shoot(pick::Ask::Film, Duration::ZERO),
                 "text" => self.shoot(pick::Ask::Text, Duration::ZERO),
                 "emoji" => self.toggle(Kind::Emoji),
+                "buddy" => self.call_buddy(),
                 "screens" => self.arrange(None),
                 "stage" => {
                     self.settings.stage = !self.settings.stage;
@@ -917,6 +921,7 @@ impl Shell {
         }
         self.tick_notch();
         self.tick_film();
+        self.tick_buddy();
         // `lwk` may have changed the file.
         let now = changed();
         if now != self.read_at {
@@ -1582,6 +1587,7 @@ impl Shell {
             eprintln!("lwkshell could not draw: {e}");
             self.signal.stop();
         }
+        self.tell_buddy();
     }
 
     fn show_back(&mut self) -> Fallible<()> {

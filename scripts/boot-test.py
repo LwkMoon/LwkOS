@@ -13,7 +13,7 @@ from PIL import Image, ImageChops
 iso, mode, out = sys.argv[1:4]
 os.makedirs(out, exist_ok=True)
 # These boot without the start menu and can be asked from inside.
-INNER = mode in ("direct", "screens")
+INNER = mode in ("direct", "screens", "buddy")
 out = os.path.abspath(out)
 WIDTH, HEIGHT = 1366, 768
 qmp_path = f"/tmp/lwk-{mode}.sock"
@@ -234,7 +234,81 @@ def screens():
     for line in inside("journalctl -b --no-pager | grep -iE 'lwkshell|screens' | tail -12").splitlines():
         print("      " + line[-170:])
 
-if up and mode == "screens":
+def buddy():
+    """Lwk: he is there, stands on things, and goes when he is told."""
+    talk = f"{as_user('env WAYLAND_DISPLAY=wayland-0 LWK_TALK=1 lwkbuddy call')} > /run/buddy.log 2>&1 &"
+    alive = lambda: inside("pgrep -c -x lwkbuddy || true")
+    whole = (0, 32, WIDTH, HEIGHT)
+    def where(a, b):
+        """What has changed between two pictures: his place, his pixels, and his box."""
+        change = ImageChops.difference(a.crop(whole), b.crop(whole)).convert("L").point(lambda p: 255 if p > 24 else 0)
+        box = change.getbbox()
+        return box and (box[0], box[1] + 32, box[2], box[3] + 32), sum(change.histogram()[255:])
+    # The clock on the desktop would count as him.
+    inside(as_user("lwk off day"))
+    time.sleep(12)
+    check(alive() == "1", "the shell wakes him")
+    shot("1-first")
+    print("      " + inside("cat /run/user/1000/lwkos-desk.json; echo; od -An -td4 -N 68 /run/user/1000/lwkos-senses; ls -l /run/user/1000/lwkos-senses"))
+    print("      " + inside("ps -o rss,pcpu,comm -C lwkbuddy,WebKitWebProces,WebKitNetworkPr,lwkshell,kwin_wayland").replace("\n", "\n      "))
+    inside(as_user("lwk off buddy"))
+    gone = until_true(lambda: alive() == "0", 12)
+    check(gone, "his switch sends him away")
+    time.sleep(2)
+    bare = shot("2-without")
+    inside(as_user("lwk on buddy"))
+    check(until_true(lambda: alive() == "1", 8), "and brings him back")
+    time.sleep(4)
+    places = []
+    for i in range(12):
+        time.sleep(1.5)
+        image = shot(f"3-meet-{i:02}")
+        places.append(where(bare, image))
+    print(f"      he was at {places}")
+    check(sum(1 for box, n in places if n > 1500) > 8, "he can be seen")
+    # Now with his thoughts written down.
+    inside("pkill -x lwkbuddy; sleep 1; " + "rm -f /run/buddy.log")
+    inside(as_user("lwkbuddy quit"))
+    until_true(lambda: alive() == "0", 8)
+    inside(as_user("lwk off buddy"))
+    inside("mkdir -p /home/lwk/.lwkbuddy; echo '{\"met\": true, \"stay\": true}' > /home/lwk/.lwkbuddy/settings.json; chown -R lwk: /home/lwk/.lwkbuddy")
+    time.sleep(2)
+    bare = shot("4-without")
+    inside(talk)
+    time.sleep(9)
+    here = shot("5-stays")
+    box, n = where(bare, here)
+    print(f"      he stays at {box}")
+    print("      " + inside("cat /run/buddy.log").replace("\n", "\n      ")[:3000])
+    check(box is not None and box[3] > HEIGHT - 90, "he stands at the bottom or on the dock")
+    if box:
+        x = (box[0] + box[2]) // 2
+        click(x, box[3] - 40, "right")
+        time.sleep(2)
+        shot("6-menu")
+        keys("esc")
+        time.sleep(1)
+        move(200, 200)
+        inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot") + " > /dev/null 2>&1 &")
+        time.sleep(4)
+        shot("7-window")
+        before = inside("cat /proc/$(pgrep -x lwkbuddy)/stat /proc/$(pgrep -x WebKitWebProces | head -1)/stat | cut -d' ' -f14,15").split()
+        time.sleep(10)
+        after = inside("cat /proc/$(pgrep -x lwkbuddy)/stat /proc/$(pgrep -x WebKitWebProces | head -1)/stat | cut -d' ' -f14,15").split()
+        used = [int(b) - int(a) for a, b in zip(before, after)]
+        print(f"      processor in ten quiet seconds, in hundredths: {used}")
+        shot("8-later")
+    print("      " + inside("ps -o rss,pcpu,comm -C lwkbuddy,WebKitWebProces,WebKitNetworkPr,lwkshell,kwin_wayland").replace("\n", "\n      "))
+    print("      " + inside("journalctl -b --no-pager | grep -iE 'buddy|senses|webkit|coredump' | tail -25").replace("\n", "\n      "))
+    check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
+
+if up and INNER and mode != "buddy":
+    # He walks through every picture.
+    inside(as_user("lwk off buddy"))
+    time.sleep(3)
+if up and mode == "buddy":
+    buddy()
+elif up and mode == "screens":
     screens()
 elif up:
     if mode == "direct":

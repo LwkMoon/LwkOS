@@ -1,26 +1,27 @@
 #!/bin/sh
-# Builds LwkShell and LwkGlass, and packs them as .deb files into out/.
+# Builds LwkShell, LwkGlass and LwkBuddy, and packs them as .deb files into out/.
 # Runs inside Debian 13.
 #
-# packages.sh [--deps] [shell] [glass]
+# packages.sh [--deps] [shell] [glass] [buddy]
 #
-# --deps installs what is needed first. Without a name it builds both.
+# --deps installs what is needed first. Without a name it builds all.
 set -eu
 cd "$(dirname "$0")/.."
 export DEBIAN_FRONTEND=noninteractive
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' shell/Cargo.toml | head -1)
 mkdir -p out
 
-deps= shell= glass=
+deps= shell= glass= buddy=
 for word in "$@"; do
     case $word in
         --deps) deps=1 ;;
         shell) shell=1 ;;
         glass) glass=1 ;;
+        buddy) buddy=1 ;;
         *) echo "unknown: $word" >&2; exit 2 ;;
     esac
 done
-[ -n "$shell$glass" ] || shell=1 glass=1
+[ -n "$shell$glass$buddy" ] || shell=1 glass=1 buddy=1
 
 if [ -n "$deps" ]; then
     # The font is in contrib.
@@ -32,6 +33,8 @@ if [ -n "$deps" ]; then
     [ -z "$glass" ] || apt-get install -y -qq --no-install-recommends \
         build-essential cmake extra-cmake-modules kwin-dev libdrm-dev libepoxy-dev libkdecorations3-dev \
         libwayland-dev ninja-build pkg-config qt6-base-private-dev >/dev/null
+    [ -z "$buddy" ] || apt-get install -y -qq --no-install-recommends \
+        build-essential cargo libgtk-layer-shell-dev libwebkit2gtk-4.1-dev nodejs pkg-config rust-clippy rustc >/dev/null
 fi
 
 pack() { # name, section, depends, description
@@ -96,5 +99,16 @@ if [ -n "$glass" ]; then
     # A KWin plugin only fits the KWin it was built for.
     kwin=$(dpkg-query -W -f '${Version}' kwin-dev)
     pack lwkglass kde "kwin-wayland (= $kwin), qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtcore" "Glass for KWin that bends what is behind it" glass/COPYING
+fi
+if [ -n "$buddy" ]; then
+    (
+        cd buddy
+        node --test tests/*.test.js
+        cargo clippy --release --locked --all-targets -- -D warnings
+        cargo test --release --locked
+        cargo build --release --locked
+    )
+    install -Dm755 buddy/target/release/lwkbuddy out/pack/lwkbuddy/usr/bin/lwkbuddy
+    pack lwkbuddy x11 "libc6, libwebkit2gtk-4.1-0, libgtk-3-0t64, libgtk-layer-shell0, fonts-ibm-plex, fonts-noto-color-emoji, gstreamer1.0-plugins-good, lwkglass, lwkshell, pipewire-bin, wireplumber, wl-clipboard, xdg-utils" "Lwk, the buddy who lives on the desktop" LICENSE
 fi
 find out/pack -type f -exec ls -l {} +

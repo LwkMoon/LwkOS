@@ -107,6 +107,8 @@ pub struct Settings {
     pub shot_copy: bool,
     /// One app in the middle, all others on the left.
     pub stage: bool,
+    /// Lwk, who lives on the desktop.
+    pub buddy: bool,
     /// Picture in picture goes into a corner and stays over everything.
     pub pip: bool,
     /// The cards on the desktop.
@@ -191,6 +193,7 @@ impl Default for Settings {
             corners: false,
             snap: true,
             stage: false,
+            buddy: true,
             pip: true,
             covers: true,
             clipboard: true,
@@ -218,7 +221,7 @@ pub const NOTCH_PAGE: usize = 3;
 pub const MORE_PAGE: usize = 4;
 
 /// Every switch: its name in the file, what the panel calls it, and its page.
-pub const SWITCHES: [(&str, &str, usize); 40] = [
+pub const SWITCHES: [(&str, &str, usize); 41] = [
     ("cursor_light", "Light under the cursor", 0),
     ("halo", "Gold halo", 0),
     ("stars", "Stars around the eclipse", 0),
@@ -248,6 +251,7 @@ pub const SWITCHES: [(&str, &str, usize); 40] = [
     ("notices", "Pop-ups for notifications", NOTCH_PAGE),
     ("quiet", "Do not disturb", NOTCH_PAGE),
     ("auto_hide", "Hide it behind windows", NOTCH_PAGE),
+    ("buddy", "Lwk, the buddy", MORE_PAGE),
     ("day", "Clock and weather on the desktop", MORE_PAGE),
     ("calendar", "Calendar on the desktop", MORE_PAGE),
     ("music", "Music on the desktop", MORE_PAGE),
@@ -262,7 +266,7 @@ pub const SWITCHES: [(&str, &str, usize); 40] = [
 ];
 
 /// What `lwk` can tell the running desktop.
-pub const WORDS: [&str; 23] = [
+pub const WORDS: [&str; 24] = [
     "launcher",
     "switches",
     "drive",
@@ -286,6 +290,7 @@ pub const WORDS: [&str; 23] = [
     "emoji",
     "record",
     "text",
+    "buddy",
 ];
 
 impl Settings {
@@ -328,6 +333,7 @@ impl Settings {
             "corners" => &mut self.corners,
             "snap" => &mut self.snap,
             "stage" => &mut self.stage,
+            "buddy" => &mut self.buddy,
             "pip" => &mut self.pip,
             "pops" => &mut self.pops,
             "notices" => &mut self.notices,
