@@ -606,7 +606,8 @@ elif up:
     check(differs(still, shot("13-meta"), MIDDLE) > 30000, "the Windows key opens the launcher")
     keys("esc")
     time.sleep(1)
-    check(differs(still, shot("14-end"), MIDDLE) < 3000, "Escape closes it")
+    # Above the ground, where the buddy may walk by.
+    check(differs(still, shot("14-end"), (400, 190, 960, 540)) < 3000, "Escape closes it")
     TOP = (400, 0, 966, 300)
     if mode == "direct":
         check(inside("id -u") == "0", "the tests reach the inside")
