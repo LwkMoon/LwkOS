@@ -145,6 +145,8 @@ pub struct Settings {
     pub date: bool,
     pub percent: bool,
     pub seconds: bool,
+    /// Half past seven in the evening is 7:30 PM, not 19:30.
+    pub twelve: bool,
     /// Icons of apps in the menu bar.
     pub tray: bool,
     /// A light while an app uses the microphone or the camera.
@@ -227,6 +229,7 @@ impl Default for Settings {
             date: true,
             percent: true,
             seconds: false,
+            twelve: false,
             tray: true,
             watch: true,
             mac_keys: true,
@@ -263,7 +266,7 @@ impl Default for Settings {
             quiet: false,
             auto_hide: true,
             wallpaper: String::new(),
-            pinned: ["foot", "lwkmonitor", "lwkstore"].map(String::from).into(),
+            pinned: ["foot", "lwkmonitor", "lwkstore", "lwksettings"].map(String::from).into(),
         }
     }
 }
@@ -274,7 +277,7 @@ pub const NOTCH_PAGE: usize = 3;
 pub const MORE_PAGE: usize = 4;
 
 /// Every switch: its name in the file, what the panel calls it, and its page.
-pub const SWITCHES: [(&str, &str, usize); 42] = [
+pub const SWITCHES: [(&str, &str, usize); 43] = [
     ("cursor_light", "Light under the cursor", 0),
     ("halo", "Gold halo", 0),
     ("stars", "Stars around the eclipse", 0),
@@ -292,6 +295,7 @@ pub const SWITCHES: [(&str, &str, usize); 42] = [
     ("date", "Date", 2),
     ("percent", "Battery percentage", 2),
     ("seconds", "Seconds", 2),
+    ("twelve", "Clock with AM and PM", 2),
     ("tray", "Icons of apps", 2),
     ("watch", "Light for camera and microphone", 2),
     ("notch", "Notch", NOTCH_PAGE),
@@ -365,6 +369,7 @@ impl Settings {
             "date" => &mut self.date,
             "percent" => &mut self.percent,
             "seconds" => &mut self.seconds,
+            "twelve" => &mut self.twelve,
             "tray" => &mut self.tray,
             "watch" => &mut self.watch,
             "lock" => &mut self.lock,
@@ -478,6 +483,7 @@ impl Settings {
             (&["--group", "Daemon"], "LockOnResume", self.lock.to_string()),
             (&LOOK, "wallpaper", picture),
             (&LOOK, "hint", hint.into()),
+            (&LOOK, "clock", if self.twelve { "h:mm AP" } else { "HH:mm" }.into()),
         ];
         static LAST: Mutex<String> = Mutex::new(String::new());
         let Ok(mut last) = LAST.lock() else { return };
@@ -524,6 +530,17 @@ fn quiet(command: &mut Command) {
     if let Err(e) = command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status() {
         eprintln!("could not run {:?}: {e}", command.get_program());
     }
+}
+
+/// The time, the way it was chosen.
+pub fn time(twelve: bool, seconds: bool) -> String {
+    let how = match (twelve, seconds) {
+        (false, false) => "%H:%M",
+        (false, true) => "%H:%M:%S",
+        (true, false) => "%-I:%M %p",
+        (true, true) => "%-I:%M:%S %p",
+    };
+    chrono::Local::now().format(how).to_string()
 }
 
 /// Everything LwkOS remembers is in here.
@@ -656,8 +673,18 @@ pub fn command(args: &[String]) -> i32 {
             }
         },
         ["windows"] => return windows(),
+        // Everything at once, for LwkSettings.
+        ["json"] => {
+            let switches: Vec<_> = SWITCHES.iter().map(|(name, label, _)| serde_json::json!({ "name": name, "label": label })).collect();
+            let all = serde_json::json!({ "settings": s, "switches": switches, "wallpapers": icons::wallpapers(), "live": live() });
+            println!("{all}");
+            return 0;
+        }
         ["store", ref what @ ..] => {
             return i32::from(!apps::run(Command::new("lwkstore").arg(what.join(" "))));
+        }
+        ["settings", ref what @ ..] => {
+            return i32::from(!apps::run(Command::new("lwksettings").arg(what.join(" "))));
         }
         // For apps that are opened a second time.
         ["front", id] => return said(&format!("front {id}")),
@@ -668,7 +695,7 @@ pub fn command(args: &[String]) -> i32 {
         ["reset"] => s = Settings::default(),
         _ => {
             eprintln!(
-                "lwk list\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk power quiet|normal|fast\nlwk rest <minutes>|never\nlwk weather <city>|off\nlwk github <name>|off\nlwk projects <folder> ...\nlwk screens beside|same|other|own\nlwk store <what to look for>\nlwk stage\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
+                "lwk list\nlwk json\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk power quiet|normal|fast\nlwk rest <minutes>|never\nlwk weather <city>|off\nlwk github <name>|off\nlwk projects <folder> ...\nlwk screens beside|same|other|own\nlwk store <what to look for>\nlwk settings <what to look for>\nlwk stage\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
                 WORDS.join("|")
             );
             return 2;

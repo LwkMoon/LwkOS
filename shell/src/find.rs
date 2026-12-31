@@ -75,6 +75,7 @@ pub fn favourites(list: &[App], used: &Used, pinned: &[String], most: usize) -> 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
     Switches,
+    Settings,
     Wallpaper,
     TestDrive,
     Lock,
@@ -95,8 +96,13 @@ struct Page {
     act: Act,
 }
 
-const PAGES: [Page; 12] = [
-    Page { name: "Switches", also: "settings options preferences glass halo clock stars dock", act: Act::Switches },
+const PAGES: [Page; 13] = [
+    Page {
+        name: "All settings",
+        also: "options preferences control panel keyboard language trackpad mouse time zone about",
+        act: Act::Settings,
+    },
+    Page { name: "Switches", also: "glass halo clock stars dock", act: Act::Switches },
     Page { name: "Next wallpaper", also: "background desktop picture", act: Act::Wallpaper },
     Page { name: "Test drive", also: "fps speed smooth benchmark", act: Act::TestDrive },
     Page { name: "Lock", also: "password away screen", act: Act::Lock },

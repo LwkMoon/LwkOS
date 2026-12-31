@@ -69,6 +69,16 @@ pub fn folder(c: &mut Canvas, x: f32, y: f32, u: f32, ink: Color) {
     c.line(&[at(-9.0, 7.0), at(-9.0, -7.0), at(-2.5, -7.0), at(0.0, -4.0), at(9.0, -4.0), at(9.0, 7.0), at(-9.0, 7.0)], 1.8 * u, ink);
 }
 
+/// What LwkSettings looks like.
+pub fn sliders(c: &mut Canvas, r: Rect, ink: Color) {
+    let u = r.w / 40.0;
+    for (row, at) in [(-7.0, 4.0), (0.0, -4.5), (7.0, 2.0)] {
+        let y = r.cy() + row * u;
+        c.line(&[(r.cx() - 10.0 * u, y), (r.cx() + 10.0 * u, y)], 2.2 * u, ink);
+        c.dot(r.cx() + at * u, y, 3.4 * u, ink);
+    }
+}
+
 /// What LwkStore looks like.
 pub fn bag(c: &mut Canvas, r: Rect, ink: Color) {
     let u = r.w / 40.0;

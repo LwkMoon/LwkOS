@@ -19,6 +19,7 @@ export const NAMES = {
   date: ['date'],
   percent: ['battery percentage', 'battery percent', 'percentage'],
   seconds: ['seconds'],
+  twelve: ['am and pm', 'am pm', '12 hour clock', 'twelve hour clock'],
   tray: ['app icons', 'icons of apps', 'tray'],
   watch: ['camera light', 'microphone light', 'light for camera and microphone'],
   notch: ['notch'],
@@ -74,7 +75,9 @@ export function deskWant(t) {
   if (/^(?:pick|get|copy) (?:a|the|me a) colou?r(?: from (?:the|my) screen)?$|^colou?r picker$/.test(t)) return act('deskColor', 'color');
   if (/^(?:copy|read|get|grab) (?:the |some )?text (?:from|on|off) (?:the|my|this) (?:screen|picture|image|video)$/.test(t)) return act('deskText', 'text');
   if (/^(?:open |show )?(?:the )?emojis?(?: picker)?$/.test(t)) return act('done', 'emoji');
-  if (/^(?:open |show )(?:me )?(?:the )?(?:all )?(?:switches|settings)$/.test(t)) return act('done', 'switches');
+  if (/^(?:open |show )(?:me )?(?:the )?(?:all )?switches$/.test(t)) return act('done', 'switches');
+  if (/^(?:(?:open |show )(?:me )?(?:the )?(?:all )?(?:lwk ?|pc |system )?settings|lwk ?settings)$/.test(t)) return act('done', 'settings');
+  if (/^(?:change |set )(?:my |the )?(?:keyboard(?: language| layout)?|time ?zone|trackpad|touchpad)$/.test(t)) return act('done', 'settings');
   if (/^(?:open |show )(?:the )?launcher$/.test(t)) return act('done', 'launcher');
   if (/^mute (?:my |the )?mic(?:rophone)?$/.test(t)) return act('done', 'mic');
   if ((m = t.match(/^(?:make |set )?(?:the )?glass(?: to)? (bend(?:ing|y)?|frost(?:ed|y)?|solid)$/))) return act('done', 'glass', m[1].startsWith('b') ? 'bend' : m[1].startsWith('f') ? 'frost' : 'solid');

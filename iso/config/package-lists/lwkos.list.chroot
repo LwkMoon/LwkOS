@@ -23,6 +23,7 @@ lwkglass
 lwkbuddy
 lwkmonitor
 lwkstore
+lwksettings
 kwin-wayland
 # Night light and recording the screen are in here.
 kwin-common
@@ -34,6 +35,9 @@ libgles2
 breeze-cursor-theme
 fonts-ibm-plex
 fonts-jetbrains-mono
+# Urdu, Hindi, Arabic and most others, and then Chinese and Japanese
+fonts-noto-core
+fonts-droid-fallback
 xkb-data
 hicolor-icon-theme
 
@@ -47,6 +51,10 @@ pipewire-alsa
 wireplumber
 rtkit
 libspa-0.2-bluetooth
+
+# The right time
+systemd-timesyncd
+tzdata
 
 # Networks
 network-manager

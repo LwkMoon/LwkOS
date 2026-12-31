@@ -252,6 +252,64 @@ def screens():
     for line in inside("journalctl -b --no-pager | grep -iE 'lwkshell|screens' | tail -12").splitlines():
         print("      " + line[-170:])
 
+def settings():
+    """LwkSettings: every page, and what it changes really changes."""
+    def there():
+        try:
+            return {w["app"]: w for w in json.loads(inside(as_user("lwk windows")))}
+        except ValueError:
+            return {}
+    for name in ("day", "music", "battery", "buddy"):
+        inside(as_user(f"lwk off {name}"))
+    inside(as_user("lwk settings"))
+    check(until_true(lambda: "lwksettings" in there(), 15), f"LwkSettings opens: {list(there())}")
+    time.sleep(3)
+    for page in ("look", "bar", "notch", "keys", "screen", "power", "private", "about"):
+        inside(as_user(f"lwk settings {page}"))
+        time.sleep(1.2)
+        shot(f"set-{page}")
+    at = there().get("lwksettings") or {"x": 0, "y": 0}
+    spot = lambda x, y: click(at["x"] + x, at["y"] + y)
+    inside(as_user("lwk settings seconds"))
+    time.sleep(1.5)
+    spot(939, 180)
+    check(until_true(lambda: inside(as_user("lwk list") + " | grep -c 'seconds *on'") == "1", 5), "a click on a switch turns it on")
+    shot("set-search")
+    # One more language, picked by typing a part of its name.
+    inside(as_user("lwk settings keys"))
+    time.sleep(1.5)
+    spot(500, 330)
+    write("urdu")
+    time.sleep(1)
+    shot("set-urdu")
+    spot(500, 374)
+    time.sleep(2)
+    shot("set-languages")
+    print("      " + inside("cat /home/lwk/.config/kxkbrc").replace("\n", " "))
+    list_of = lambda: inside(as_user("busctl --user call org.kde.keyboard /Layouts org.kde.KeyboardLayouts getLayoutsList"))
+    now = lambda: inside(as_user("busctl --user call org.kde.keyboard /Layouts org.kde.KeyboardLayouts getLayout"))
+    check("pk" in list_of() and '"us"' in list_of(), f"the keyboard knows two languages: {list_of()}")
+    before = now()
+    chord("ctrl", "meta_l", "k")
+    check(until_true(lambda: now() != before, 4), f"Control, Command and K goes to the next one: {before} to {now()}")
+    chord("ctrl", "meta_l", "k")
+    check(until_true(lambda: now() == before, 4), "and back")
+    inside(as_user("lwk settings time"))
+    time.sleep(2)
+    spot(500, 174)
+    write("karachi")
+    time.sleep(1)
+    spot(500, 218)
+    check(until_true(lambda: inside("timedatectl show -p Timezone --value") == "Asia/Karachi", 6), "the time zone needs no password")
+    inside(as_user("lwk on twelve"))
+    time.sleep(1.5)
+    shot("set-time")
+    print("      " + inside("timedatectl; cat /etc/adjtime").replace("\n", " "))
+    print("      " + inside("ps -o rss,pcpu,comm -C lwksettings,WebKitWebProces; journalctl -b --no-pager | grep -i lwksettings | tail -6").replace("\n", "\n      "))
+    inside("pkill -x lwksettings")
+    inside(as_user("lwk off twelve"))
+    inside(as_user("lwk off seconds"))
+
 def store():
     """LwkStore: gets its list, finds an app, puts it on the PC, opens it and removes it."""
     def there():
@@ -695,6 +753,7 @@ if up and mode == "buddy":
 elif up and mode == "screens":
     screens()
 elif up and mode == "monitor":
+    settings()
     monitor()
 elif up and mode == "store":
     store()
@@ -1397,8 +1456,9 @@ elif up:
         inside(as_user("mkdir -p /home/lwk/Downloads /home/lwk/Projects/LwkDock /home/lwk/Projects/Other"))
         inside(as_user("cp /run/share/cover.png /home/lwk/Downloads/moon.png") + "; cd /home/lwk/Downloads; touch a.pdf b.deb song.mp3 notes.txt half.zip.part; chown -R lwk /home/lwk/Downloads")
         plain = shot("100-desktop")
-        # After the moon, the terminal and the monitor.
-        folder_at = find_moon(plain)[0] + 3 * 52
+        # After the moon and what is pinned.
+        pinned = len(json.loads(inside(as_user("lwk json")))["settings"]["pinned"])
+        folder_at = find_moon(plain)[0] + (pinned + 1) * 52
         click(folder_at, HEIGHT - 39)
         time.sleep(2)
         check(differs(plain, shot("101-downloads"), (folder_at - 200, 280, min(folder_at + 200, WIDTH), 680)) > 15000, "the downloads open over the dock")

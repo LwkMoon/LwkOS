@@ -202,7 +202,9 @@ fn fitting(words: &[&str]) -> bool {
         | ["screens", "beside" | "same" | "other" | "own"] => true,
         ["store", what] => what.chars().count() <= 60 && !what.starts_with('-'),
         ["weather", city] => city.chars().count() <= 60 && !city.starts_with('-'),
-        [word] => ["lock", "record", "color", "text", "emoji", "switches", "launcher", "mic", "brighter", "darker"].contains(word),
+        [word] => {
+            ["settings", "lock", "record", "color", "text", "emoji", "switches", "launcher", "mic", "brighter", "darker"].contains(word)
+        }
         _ => false,
     }
 }

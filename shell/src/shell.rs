@@ -29,7 +29,7 @@ use crate::pace::Pace;
 use crate::paint::{Canvas, Rect, Type};
 use crate::projects;
 use crate::screens::{self, Way};
-use crate::settings::{MORE_PAGE, Settings, path};
+use crate::settings::{self, MORE_PAGE, Settings, path};
 use crate::shot::{self, Seen};
 use crate::signs;
 use crate::sounds::{self, Sound};
@@ -930,7 +930,7 @@ impl Shell {
     }
 
     fn tick(&mut self) {
-        let time = chrono::Local::now().format(if self.settings.seconds { "%H:%M:%S" } else { "%H:%M" }).to_string();
+        let time = settings::time(self.settings.twelve, self.settings.seconds);
         if time != self.time {
             self.time = time;
             self.dirty_cards();
@@ -1159,6 +1159,10 @@ impl Shell {
     fn act(&mut self, act: Act) {
         match act {
             Act::Switches => self.open(Kind::Switches(0)),
+            Act::Settings => {
+                self.close();
+                spawn(&mut Command::new("lwksettings"));
+            }
             Act::Wallpaper => self.next_wallpaper(),
             Act::TestDrive => self.start_drive(),
             Act::Shot => {
@@ -1655,7 +1659,10 @@ impl Shell {
         }
 
         let items = self.items();
-        let clock = self.font.width(if self.settings.seconds { "00:00:00" } else { "00:00" }, 15.0) + 14.0;
+        let clock = self.font.width(
+            &format!("{}{}", if self.settings.seconds { "00:00:00" } else { "00:00" }, if self.settings.twelve { " PM" } else { "" }),
+            15.0,
+        ) + 14.0;
         let slots: Vec<Slot> = items
             .iter()
             .map(|i| Slot { width: if *i == Item::Clock { clock } else { ICON }, grow: 1.0, swells: *i != Item::Clock })

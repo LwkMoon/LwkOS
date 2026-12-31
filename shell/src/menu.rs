@@ -160,6 +160,7 @@ pub fn moon() -> Vec<Row> {
     vec![
         Row::Do(Order::Launcher, "Launcher".into()),
         act(Act::Switches),
+        act(Act::Settings),
         act(Act::Wallpaper),
         Row::Line,
         act(Act::Lock),

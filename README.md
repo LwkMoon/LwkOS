@@ -16,6 +16,7 @@ LwkOS is built on Debian 13. The kernel, the drivers and the packages come from 
 | `switcher/` | **LwkSwitcher**: the open apps in a row while you hold the keys |
 | `monitor/` | **LwkMonitor**, the task manager: live graphs, every app with its parts, end, force, pause |
 | `store/` | **LwkStore**, the app store: everything on Flathub, searched on the PC, one click to get, open, update and remove |
+| `settings/` | **LwkSettings**, everything that can be changed in one window, with a search |
 | `buddy/` | **LwkBuddy**, the one who lives in it |
 | `windows/` | **LwkWindows**, a script for KWin: small videos stay in a corner |
 | `iso/` | The recipe for the ISO |
@@ -59,6 +60,7 @@ The Windows key is Command, like on a Mac. Nothing needs Alt.
 | Windows + Shift + 9 | He types what you say |
 | Control + Shift + Escape | LwkMonitor |
 | Control + Windows + Q | Lock |
+| Control + Windows + K | The next language of the keyboard |
 
 In a terminal, Control and C still stops a program. `lwk off mac_keys` gives the normal keys back.
 

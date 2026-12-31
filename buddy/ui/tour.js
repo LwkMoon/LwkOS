@@ -26,7 +26,7 @@ export const CHAPTERS = [
   { id: 'bar', name: 'Menu bar', icon: 'gear', stops: [
     stop('bar', 'right', 'the menu bar. click the right side for wi-fi, bluetooth, sound, brightness, night light and your second screen.', { quick: true, about: ['menu bar', 'control center', 'control centre', 'wifi', 'wi-fi', 'bluetooth', 'internet', 'connect', 'brightness', 'headphones'], switches: ['top_bar'] }),
     stop('apps', 'right', 'every app has its own volume in there. so the game can be quiet while your music isn\'t.', { about: ['volume of', 'volume for', 'each app', 'mixer'] }),
-    stop('shows', 'right', 'what the bar shows is up to you: the title of the window, the date, seconds, battery percent, and the icons of apps like discord.', { about: ['seconds', 'date', 'percent', 'tray', 'window title'], switches: ['title', 'date', 'percent', 'seconds', 'tray'] }),
+    stop('shows', 'right', 'what the bar shows is up to you: the title of the window, the date, seconds, battery percent, am and pm, and the icons of apps like discord.', { about: ['seconds', 'date', 'percent', 'tray', 'window title'], switches: ['title', 'date', 'percent', 'seconds', 'twelve', 'tray'] }),
     stop('watch', 'right', 'when a gold light shows up there, something is using your camera or your microphone. click it and you see who.', { about: ['camera', 'microphone', 'gold light', 'spy', 'listening'], switches: ['watch'] }),
     stop('lock', 'right', 'going away? control, windows key and q locks the pc. after ten minutes without you the screen goes dark by itself, never during a video. a switch turns the password off.', { about: ['lock', 'lock the pc', 'lock screen', 'password', 'screen goes dark', 'screen turns off'], switches: ['lock'], keys: ['Control + Windows + Q'] }),
     stop('power', 'right', 'power has three steps. quiet saves the battery, normal is normal, and fast gives everything it has. click it in the panel on the right.', { about: ['save battery', 'battery saver', 'power mode', 'performance mode', 'battery last longer'] }),
@@ -90,8 +90,10 @@ export const CHAPTERS = [
     stop('extras', null, 'i also do reminders, focus time, study questions, research trips and postcards. right click me, it\'s all in there.', { about: ['remind', 'focus time', 'study', 'quiz', 'trip', 'postcard'] }),
   ] },
   { id: 'end', name: 'Switches, and what is missing', icon: 'gear', stops: [
-    stop('switches', 'left', 'almost everything i showed you can be turned off. click the moon, then switches. or type lwk list in the terminal.', { quick: true, about: ['turn off', 'disable', 'switches', 'settings', 'options'] }),
-    stop('missing', null, 'to be honest: there\'s no installer, no app store, and no windows or android apps yet. moon is on it. ask me again after an update.', { quick: true, about: ['exe', 'apk', 'android app', 'windows app', 'app store', 'windows program', 'game'] }),
+    stop('switches', 'left', 'almost everything i showed you can be turned off. click the moon, then switches for the quick ones, or settings for everything.', { quick: true, about: ['turn off', 'disable', 'switches', 'options'] }),
+    stop('settings', 'dock', 'lwksettings has it all in one window, with a search. your own wallpaper, how the trackpad scrolls, more languages for the keyboard, when the night light comes, the time zone, and what is inside this pc.', { about: ['settings', 'preferences', 'control panel', 'trackpad speed', 'time zone', 'mouse speed', 'scroll the other way'] }),
+    stop('languages', null, 'you can type in more than one language. add urdu or hindi in the settings, then control, windows key and k goes to the next one.', { about: ['keyboard language', 'layout', 'urdu', 'hindi', 'type in'], keys: ['Control + Windows + K'] }),
+    stop('missing', null, 'to be honest: there\'s no installer yet, and no windows or android apps. moon is on it. ask me again after an update.', { quick: true, about: ['exe', 'apk', 'android app', 'windows app', 'windows program', 'game'] }),
     stop('done', null, 'that\'s all of it. "show me around" in my menu opens any part again. or just ask me how something works.', { quick: true }),
   ] },
 ];

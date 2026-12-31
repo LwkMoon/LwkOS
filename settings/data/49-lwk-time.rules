@@ -1,0 +1,5 @@
+// Whoever sits in front of the PC may say where on the earth it is.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.timedate1.set-timezone" && subject.local && subject.active)
+        return polkit.Result.YES;
+});

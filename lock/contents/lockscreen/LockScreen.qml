@@ -72,7 +72,7 @@ Item {
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: Qt.formatTime(root.now, "HH:mm")
+            text: Qt.formatTime(root.now, root.setting("clock", "HH:mm"))
             color: root.cream
             font { family: root.face; pixelSize: 148 * root.unit; weight: Font.DemiBold; features: { "tnum": 1 } }
         }

@@ -1,0 +1,223 @@
+import { invoke } from './host.js';
+import { PLACES, find, hour, long, room } from './places.js';
+
+const $ = (id) => document.getElementById(id);
+const page = $('page'), search = $('find').querySelector('input');
+/** What the desktop remembers, and the things that are only asked for when their page is open. */
+let desk = null, place = 'look';
+const known = {};
+
+/** An element. Text stays text, so a name can never become part of the page. */
+function el(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'style') e.style.cssText = v;
+    else if (v !== null && v !== undefined && v !== false) e.setAttribute(k === 'cls' ? 'class' : k, v === true ? '' : v);
+  }
+  e.append(...kids.flat().filter((x) => x !== null && x !== undefined && x !== ''));
+  return e;
+}
+function icon(d) {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  s.setAttribute('viewBox', '0 0 24 24'); p.setAttribute('d', d); s.append(p);
+  return s;
+}
+const CROSS = 'M7 7l10 10M17 7L7 17';
+
+const label = (row) => row.label ?? desk?.switches.find((s) => s.name === row.name)?.label ?? row.name;
+const say = (e) => {
+  document.querySelector('#say')?.remove();
+  const box = el('p', { id: 'say', role: 'status' }, String(e || 'That did not work.'));
+  document.body.append(box);
+  setTimeout(() => box.remove(), 5000);
+};
+
+/** Changes something, and draws the page again with what is true now. */
+async function lwk(...words) {
+  try { desk = await invoke('lwk', { words }); } catch (e) { say(e); }
+  draw();
+}
+const learn = async (name, ask, args) => { try { known[name] = await invoke(ask, args); } catch (e) { say(e); } draw(); };
+/** Asks once, and draws again when the answer is there. */
+function once(name) {
+  if (known[name] === undefined) { known[name] = null; learn(name, name); }
+  return known[name];
+}
+
+// ---- Rows --------------------------------------------------------------------
+
+const line = (row, control, tall = false) => el('div', { cls: tall ? 'line tall' : 'line' },
+  el('div', {}, el('b', {}, label(row)), row.more && !['walls', 'about', 'hours', 'warmth', 'zone', 'layouts', 'projects', 'touchpad', 'mouse'].includes(row.kind) ? el('p', {}, row.more) : ''), control ?? '');
+const toggle = (name, on, change) => el('button', { cls: 'toggle', role: 'switch', 'aria-checked': String(!!on), 'aria-label': name, 'data-key': name, onclick: () => change(!on) });
+const choose = (name, options, now, change) => el('div', { cls: 'pickone', role: 'radiogroup', 'aria-label': name },
+  options.map(([value, word]) => el('button', { role: 'radio', 'aria-checked': String(value === now), 'data-key': `${name} ${value}`, onclick: () => value !== now && change(value) }, word)));
+/** Drawn while it moves, told when it is let go. */
+const slide = (name, least, most, step, now, change, cls = '') => {
+  const at = (v) => `${((v - least) / (most - least)) * 100}%`;
+  return el('input', { type: 'range', min: least, max: most, step, value: now, cls, 'aria-label': name, 'data-key': name, style: `--at: ${at(now)}`, oninput: (e) => e.target.style.setProperty('--at', at(e.target.value)), onchange: (e) => change(Number(e.target.value)) });
+};
+/** Typed, and told with Return or when you go on. */
+const write = (name, now, hint, change, cls = 'word') => {
+  const tell = (e) => { const text = e.target.value.trim(); if (text !== now) change(text); };
+  return el('input', { type: 'text', cls, value: now, placeholder: hint, spellcheck: 'false', autocomplete: 'off', 'aria-label': name, 'data-key': name, onchange: tell, onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); if (e.key === 'Escape') { e.target.value = now; e.target.blur(); } } });
+};
+/** A long list to pick from, by typing a part of a name. */
+function pick(name, hint, all, change) {
+  const list = el('div', { cls: 'found', hidden: true });
+  const show = (e) => {
+    const words = e.target.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const fits = words.length ? all.filter(([id, text]) => words.every((w) => `${text} ${id}`.toLowerCase().includes(w))).slice(0, 40) : [];
+    list.hidden = !words.length;
+    list.replaceChildren(...(fits.length ? fits.map(([id, text]) => el('button', { onclick: () => change(id) }, text, text === id ? '' : el('small', {}, id))) : [el('p', { cls: 'line side' }, 'Nothing like that')]));
+  };
+  return [el('input', { type: 'text', cls: 'word', style: 'width: 100%', placeholder: hint, spellcheck: 'false', autocomplete: 'off', 'aria-label': name, 'data-key': name, oninput: show }), list];
+}
+
+const pads = (kind, none) => (row) => {
+  const all = once('pads');
+  if (!all) return line({ label: 'Looking' });
+  const it = all[kind];
+  if (!it) return line({ label: none });
+  const set = (what) => (value) => learn('pads', 'pad', { kind, what, value });
+  const own = (text, more, what) => line({ label: text, more, kind: '' }, toggle(`${kind} ${what}`, it[what], set(what)));
+  return [
+    own('The page follows the fingers', 'Natural scrolling, like on a phone.', 'naturalScroll'),
+    kind === 'touchpad' ? own('A tap is a click', 'With two fingers it is the right button.', 'tapToClick') : own('Left handed', 'The right button clicks.', 'leftHanded'),
+    kind === 'touchpad' ? own('Asleep while you type', 'So your palm does not move the cursor.', 'disableWhileTyping') : null,
+    line({ label: 'Speed' }, slide(`${kind} speed`, -1, 1, 0.1, it.pointerAcceleration ?? 0, set('pointerAcceleration'))),
+  ].filter(Boolean);
+};
+
+const ROWS = {
+  switch: (row) => line(row, toggle(label(row), desk.settings[row.name], (on) => lwk(on ? 'on' : 'off', row.name))),
+  one: (row) => line(row, choose(row.label, row.options, String(desk.settings[row.key]), (v) => lwk(row.key, v))),
+  open: (row) => line(row, el('button', { cls: 'act', 'data-key': row.label, onclick: () => invoke('open', { what: row.what }).catch(say) }, row.word)),
+  fact: (row) => line(row),
+  walls: () => {
+    const now = desk.settings.wallpaper;
+    const first = desk.walls[0]?.path;
+    const button = (text, on, words, look) => el('button', { role: 'radio', 'aria-checked': String(on), 'aria-label': text, 'data-key': `wall ${text}`, onclick: () => lwk('wallpaper', words), cls: look ? null : 'dark' }, look, el('span', {}, text));
+    const file = el('input', { type: 'file', accept: 'image/jpeg,image/png', hidden: true, onchange: (e) => add(e.target.files[0]) });
+    return el('div', { cls: 'line tall' }, el('div', { cls: 'walls', role: 'radiogroup', 'aria-label': 'Wallpaper' },
+      desk.walls.map((w, i) => button(w.name, now === w.path || (now === '' && w.path === first), w.path, el('img', { src: `icon/${i}`, alt: '', loading: 'lazy' }))),
+      button('Eclipse', now === 'eclipse', 'eclipse', null),
+      el('button', { cls: 'add', 'data-key': 'add wall', onclick: () => file.click() }, icon('M12 5v14M5 12h14'), 'Your own picture')), file);
+  },
+  city: (row) => line(row, write(row.label, desk.settings.place?.name ?? '', 'None', (v) => lwk('weather', ...(v ? v.split(/\s+/) : ['off'])))),
+  github: (row) => line(row, write(row.label, desk.settings.github, 'None', (v) => lwk('github', v || 'off'))),
+  hours: () => {
+    const { night_from: from, night_to: to } = desk.settings;
+    const set = (a, b) => (a && b ? lwk('night', a, b) : (say('Write it like 19:00.'), draw()));
+    return line({ label: 'Evening' }, el('div', { cls: 'chips', style: 'align-items: center' }, write('Evening begins', from, '', (v) => set(hour(v), to), 'when'), el('span', { cls: 'side' }, 'to'), write('Evening ends', to, '', (v) => set(from, hour(v)), 'when')));
+  },
+  // Candles are on the left, daylight on the right.
+  warmth: () => line({ label: 'How warm' }, slide('How warm', 2000, 6000, 100, desk.settings.night_warmth, (v) => lwk('night', String(v)), 'warm')),
+  touchpad: pads('touchpad', 'This PC has no trackpad'),
+  mouse: pads('mouse', 'No mouse is plugged in'),
+  layouts: () => {
+    const mine = once('keys'), all = once('layouts');
+    if (!mine || !all) return line({ label: 'Languages' });
+    const names = new Map(all), set = (list) => learn('keys', 'set_keys', { list });
+    return el('div', { cls: 'line tall' }, el('div', {}, el('b', {}, 'Languages'), el('p', {}, mine.length > 1 ? 'Control, Windows and K goes to the next one.' : 'Add a second one, and Control, Windows and K switches between them.')),
+      el('div', { cls: 'chips' }, mine.map((id) => el('span', { cls: 'chip' }, names.get(id) ?? id, mine.length > 1 ? el('button', { 'aria-label': `Remove ${names.get(id) ?? id}`, 'data-key': `no ${id}`, onclick: () => set(mine.filter((m) => m !== id)) }, icon(CROSS)) : el('i', { style: 'width: 6px' })))),
+      mine.length < 4 ? pick('Add a language', 'Add a language, like Urdu or Hindi', all.filter(([id]) => !mine.includes(id)), (id) => set([...mine, id])) : '');
+  },
+  projects: (row) => {
+    const mine = desk.settings.projects, set = (list) => lwk('projects', ...list);
+    const add = el('input', { type: 'text', cls: 'word', style: 'width: 100%', placeholder: 'Add a folder, like ~/Work', spellcheck: 'false', 'aria-label': 'Add a folder', 'data-key': 'add folder', onkeydown: (e) => { const v = e.target.value.trim(); if (e.key === 'Enter' && /^[~/]/.test(v) && !mine.includes(v)) { e.target.value = ''; set([...mine, v]); } } });
+    return el('div', { cls: 'line tall' }, el('div', {}, el('b', {}, row.label), el('p', {}, 'Every folder in one of these is a project.')),
+      el('div', { cls: 'chips' }, mine.map((f) => el('span', { cls: 'chip' }, f, mine.length > 1 ? el('button', { 'aria-label': `Remove ${f}`, 'data-key': `no ${f}`, onclick: () => set(mine.filter((m) => m !== f)) }, icon(CROSS)) : el('i', { style: 'width: 6px' })))), add);
+  },
+  zone: () => {
+    const now = once('zone'), all = once('zones');
+    if (now === null || !all) return line({ label: 'Time zone' });
+    const plain = (z) => z.replaceAll('_', ' ').replaceAll('/', ', ');
+    return el('div', { cls: 'line tall' }, el('div', {}, el('b', {}, 'Time zone'), el('p', {}, `${plain(now)}. The clock sets itself from the internet.`)), pick('Time zone', 'Look for a city, like Karachi', all.map((z) => [z, plain(z)]), (name) => learn('zone', 'set_zone', { name })));
+  },
+  about: () => {
+    const it = once('about');
+    if (!it) return line({ label: 'Looking' });
+    const facts = [['Computer', it.machine], ['Processor', it.processor && `${it.processor.replace(/\((R|TM)\)/g, '').replace(/ CPU| @.*/g, '')}, ${it.threads} threads`], ['Memory', room(it.memory, 1024)], ['Graphics', it.graphics?.join(', ')],
+      ['Disk', it.stick ? 'Runs from a stick. What you change is gone after a restart' : `${room(it.free)} free of ${room(it.disk)}`], ['Kernel', it.kernel], ['Running for', it.on ? long(it.on) : '']];
+    return facts.filter((f) => f[1]).map(([name, text]) => el('div', { cls: 'line' }, el('div', {}, el('b', {}, name)), el('span', { cls: 'side told' }, text)));
+  },
+  reset: (row) => line(row, el('button', { cls: 'act', 'data-key': 'reset', onclick: () => ask('Start over?', 'The look, all switches, the apps in the dock and the wallpaper go back to how they were on the first day. The pictures you added stay in their folder.', 'Start over', () => lwk('reset')) }, 'Start over')),
+};
+
+async function add(file) {
+  if (!file) return;
+  if (file.size > 40e6) return say('That picture is larger than 40 MB.');
+  const read = new FileReader();
+  read.onload = async () => {
+    try { desk = await invoke('wall', { name: file.name, data: read.result.split(',')[1] ?? '' }); } catch (e) { say(e); }
+    draw();
+  };
+  read.readAsDataURL(file);
+}
+
+function ask(title, text, word, yes) {
+  const close = () => { $('ask').hidden = true; $('ask').replaceChildren(); };
+  $('ask').replaceChildren(el('div', { role: 'dialog', 'aria-label': title }, el('h2', {}, title), el('p', {}, text), el('footer', {}, el('button', { onclick: close }, 'Cancel'), el('button', { cls: 'yes', onclick: () => { close(); yes(); } }, word))));
+  $('ask').hidden = false;
+  $('ask').querySelector('button').focus();
+}
+
+// ---- Pages -------------------------------------------------------------------
+
+const box = (list) => el('div', { cls: 'box' }, list.flatMap((row) => ROWS[row.kind](row)));
+
+function draw() {
+  if (!desk) return;
+  const text = search.value.trim();
+  // Where you were stays where it was.
+  const down = page.scrollTop, here = document.activeElement?.dataset?.key, typed = document.activeElement?.type === 'text' ? document.activeElement.value : null;
+  $('places').replaceChildren(...PLACES.map((p) => el('button', { cls: !text && p.id === place ? 'on' : '', 'aria-current': !text && p.id === place ? 'page' : null, onclick: () => go(p.id) }, icon(p.icon), el('span', {}, p.name))));
+  if (text) {
+    const found = Map.groupBy ? Map.groupBy(find(text, label), (r) => r.place) : find(text, label).reduce((m, r) => m.set(r.place, [...(m.get(r.place) ?? []), r]), new Map());
+    page.replaceChildren(el('header', {}, el('h1', {}, found.size ? 'Found' : 'Nothing found')), ...[...found].flatMap(([p, list]) => [el('h2', {}, p.name), box(list)]));
+  } else {
+    const p = PLACES.find((x) => x.id === place);
+    const top = p.id === 'about' ? el('div', { cls: 'moon' }, el('i'), el('div', {}, el('h1', {}, known.about?.system ?? 'LwkOS'), el('p', {}, 'Made by LwkMoon. Free and open source.'))) : el('header', {}, el('h1', {}, p.name), p.about ? el('p', {}, p.about) : '');
+    page.replaceChildren(top, ...p.groups.flatMap(([name, list]) => [name ? el('h2', {}, name) : '', box(list)]).filter(Boolean));
+  }
+  page.scrollTop = down;
+  if (!here) return;
+  const again = [...page.querySelectorAll('[data-key]')].find((e) => e.dataset.key === here);
+  again?.focus({ preventScroll: true });
+  if (again && typed) { again.value = typed; again.dispatchEvent(new Event('input')); }
+}
+
+function go(id) {
+  place = id;
+  search.value = '';
+  // Things that can be plugged in and out are asked for again.
+  for (const name of ['pads', 'about']) delete known[name];
+  draw();
+  page.scrollTop = 0;
+}
+
+/** Opened for something, like `lwksettings night light`. */
+async function called() {
+  const word = await invoke('word');
+  if (PLACES.some((p) => p.id === word)) return go(word);
+  if (word) { search.value = word; draw(); }
+}
+
+search.addEventListener('input', () => { draw(); page.scrollTop = 0; });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('ask').hidden) return $('ask').querySelector('button').click();
+  if (e.key === 'Escape' && document.activeElement === search && search.value) { search.value = ''; return draw(); }
+  if ((e.key === 'f' && e.ctrlKey) || (e.key === '/' && document.activeElement?.type !== 'text')) { e.preventDefault(); search.focus(); search.select(); }
+});
+// Something may have been changed in the menu bar meanwhile.
+addEventListener('focus', async () => {
+  if (!desk || document.activeElement?.type === 'text') return;
+  const now = await invoke('desk').catch(() => null);
+  if (now && JSON.stringify(now) !== JSON.stringify(desk)) { desk = now; draw(); }
+});
+globalThis.lwk.called = called;
+
+try { desk = await invoke('desk'); } catch (e) { page.replaceChildren(el('div', { cls: 'none' }, el('h2', {}, 'The desktop does not answer'), el('p', {}, String(e)))); }
+draw();
+called();

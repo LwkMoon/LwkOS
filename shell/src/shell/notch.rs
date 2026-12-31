@@ -393,7 +393,8 @@ impl Shell {
 
     pub(super) fn hear_notice(&mut self, said: Said) {
         match said {
-            Said::New(notice) => {
+            Said::New(mut notice) => {
+                notice.time = settings::time(self.settings.twelve, false);
                 self.notch.keep(notice.clone());
                 self.pop(Pop::Notice(notice));
             }
