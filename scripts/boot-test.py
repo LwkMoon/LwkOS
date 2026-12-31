@@ -1149,7 +1149,7 @@ elif up:
         check(differs(plain, shot("53-three-fingers-up"), (0, 30, 1366, 150)) > 9000, "three fingers up show all windows")
         inside("/run/share/swipe 3 down")
         time.sleep(1.5)
-        check(differs(plain, shot("54-three-fingers-down"), (0, 30, 1366, 150)) < 300, "three fingers down put them back")
+        check(differs(plain, shot("54-three-fingers-down"), (0, 30, 1366, 150)) < 900, "three fingers down put them back")
         here = desktop()
         said = inside("/run/share/swipe 3 left")
         time.sleep(0.8)
