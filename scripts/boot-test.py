@@ -319,6 +319,18 @@ def monitor():
     inside("pkill -x foot")
     print("      " + inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwkmonitor --start") + " 2>&1").replace("\n", "\n      "))
     check(until_true(lambda: "foot" in there(), 8), "what is switched on starts by itself")
+    # What nobody sees: the firewall, more memory, and how much power is used.
+    said = inside("nft list ruleset | grep -c 'policy drop'; systemctl is-active nftables power-profiles-daemon | tr '\\n' ' '")
+    check(said.split()[0] == "2", f"the firewall is up: {said}")
+    said = inside("zramctl --noheadings --output NAME,ALGORITHM,DISKSIZE; swapon --show=NAME --noheadings; systemctl --no-pager status 'systemd-zram-setup@zram0' | tail -3")
+    check("zram0" in said and "zstd" in said, f"unused memory is compressed: {said[:300]}")
+    profile = lambda: inside("busctl get-property org.freedesktop.UPower.PowerProfiles /org/freedesktop/UPower/PowerProfiles org.freedesktop.UPower.PowerProfiles ActiveProfile")
+    print("      " + profile())
+    inside(as_user("lwk power quiet"))
+    check(until_true(lambda: "power-saver" in profile(), 6), f"quiet saves power: {profile()}")
+    inside(as_user("lwk power normal"))
+    check(until_true(lambda: "balanced" in profile(), 6), "and normal is normal again")
+    check(inside("curl -s -o /dev/null -w '%{http_code}' https://deb.debian.org") == "200", "the internet still works")
     # What it costs while it is open and seen.
     cost = inside("a=$(cat /proc/$(pgrep -x lwkmonitor)/stat | cut -d' ' -f14,15 | tr ' ' '+'); w=$(cat /proc/$(pgrep -x WebKitWebProces | head -1)/stat | cut -d' ' -f14,15 | tr ' ' '+'); "
                   "sleep 10; b=$(cat /proc/$(pgrep -x lwkmonitor)/stat | cut -d' ' -f14,15 | tr ' ' '+'); v=$(cat /proc/$(pgrep -x WebKitWebProces | head -1)/stat | cut -d' ' -f14,15 | tr ' ' '+'); echo $((b-a)) $((v-w))")
