@@ -35,6 +35,8 @@ if mode == "direct":
             # The way into the running system, so tests need nothing in the ISO.
             "systemd.wants=lwktest.service boot=live components username=lwk hostname=lwkos console=ttyS0 systemd.journald.forward_to_console=1 lwk.drive"]
 cmd += ["-cdrom", iso]
+# A sound card, or there would only be a speaker that is not there.
+cmd += ["-audiodev", "none,id=sound", "-device", "ich9-intel-hda", "-device", "hda-duplex,audiodev=sound"]
 share = "/tmp/lwk-share"
 if mode == "direct":
     shutil.rmtree(share, ignore_errors=True)

@@ -82,6 +82,14 @@ fn battery(dir: &Path) -> Option<(u8, bool)> {
 fn sound() -> Option<(f32, bool)> {
     let out =
         Command::new("wpctl").args(["get-volume", "@DEFAULT_AUDIO_SINK@"]).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    // Without any speakers PipeWire makes one up, which nobody can hear.
+    if word("/proc/asound/cards").is_none_or(|t| t.contains("no soundcards")) {
+        let about =
+            Command::new("wpctl").args(["inspect", "@DEFAULT_AUDIO_SINK@"]).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+        if String::from_utf8_lossy(&about.stdout).contains("\"auto_null\"") {
+            return None;
+        }
+    }
     volume(&String::from_utf8_lossy(&out.stdout))
 }
 
