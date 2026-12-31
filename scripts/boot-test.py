@@ -211,7 +211,7 @@ def screens():
     # Something is on it, not only black.
     alive = lambda image: sum(1 for p in image.convert("L").resize((160, 90)).getdata() if p > 24)
     dock = lambda image: gold(image, (image.width // 2 - 200, image.height - 75, image.width // 2 + 200, image.height))
-    print("      " + inside("ls /sys/class/drm; " + as_user("kscreen-doctor -o") + " | sed 's/\\x1b\\[[0-9;]*m//g' | grep -E 'Output|Geometry|enabled'").replace("\n", " | ")[:900])
+    print("      " + inside("ls /sys/class/drm; " + as_user("env WAYLAND_DISPLAY=wayland-0 kscreen-doctor -o") + " | sed 's/\\x1b\\[[0-9;]*m//g' | grep -E 'Output|Geometry|enabled'").replace("\n", " | ")[:900])
     first, tv = shot("1-first"), shot("1-tv", "tv")
     check(alive(tv) > 150, f"the wallpaper is on the TV as well: {alive(tv)}")
     check((dock(first) > 150) != (dock(tv) > 150), f"only one of them has the dock: {dock(first)} {dock(tv)}")
@@ -223,6 +223,14 @@ def screens():
         time.sleep(9)
         first, tv = shot(f"2-{way}-first"), shot(f"2-{way}-tv", "tv")
         a, b = dock(first) > 150, dock(tv) > 150
+        told = inside(as_user("env WAYLAND_DISPLAY=wayland-0 kscreen-doctor --json") + " 2> /dev/null")
+        try:
+            on = [(o["name"], o["pos"]["x"], o["currentModeId"]) for o in json.loads(told)["outputs"] if o["enabled"]]
+        except (ValueError, KeyError) as e:
+            on = [("nobody told", str(e), told[:80])]
+        print(f"      {way}: {on}")
+        want = {"same": 2, "own": 1, "other": 1, "beside": 2}[way]
+        check(len(on) == want and on[0][0] != "nobody told", f"the screens are arranged: {way}")
         print(f"      {way}: dock {dock(first)} {dock(tv)}, something on it {alive(first)} {alive(tv)}, {first.size} {tv.size}")
         if way == "same":
             check(a and b, "the same picture is on both")

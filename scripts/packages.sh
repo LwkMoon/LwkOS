@@ -76,7 +76,7 @@ if [ -n "$shell" ]; then
     chmod 644 out/pack/lwkshell/usr/share/lwkos/emoji.txt
     grep -c . out/pack/lwkshell/usr/share/lwkos/emoji.txt
     grep -m3 -E 'tears of joy|Pakistan|red heart' out/pack/lwkshell/usr/share/lwkos/emoji.txt
-    pack lwkshell x11 "libc6, libxkbcommon0, dbus-bin, libkf6config-bin, fonts-ibm-plex, wl-clipboard, curl, xdg-utils, fonts-noto-color-emoji, pipewire-bin, wireplumber, libkscreen-bin, tesseract-ocr, gstreamer1.0-tools, gstreamer1.0-pipewire, gstreamer1.0-plugins-good, gstreamer1.0-plugins-ugly, gstreamer1.0-libav" "The desktop of LwkOS" LICENSE
+    pack lwkshell x11 "libc6, libxkbcommon0, dbus-bin, libkf6config-bin, fonts-ibm-plex, wl-clipboard, curl, xdg-utils, fonts-noto-color-emoji, pipewire-bin, wireplumber, libkscreen-bin, qt6-wayland, tesseract-ocr, gstreamer1.0-tools, gstreamer1.0-pipewire, gstreamer1.0-plugins-good, gstreamer1.0-plugins-ugly, gstreamer1.0-libav" "The desktop of LwkOS" LICENSE
 fi
 
 if [ -n "$glass" ]; then
