@@ -80,8 +80,9 @@ if [ -n "$glass" ]; then
     mkdir -p out/pack/lwkglass/usr/share/kwin/effects
     cp -r views out/pack/lwkglass/usr/share/kwin/effects/lwkviews
     # Command and Tab.
-    mkdir -p out/pack/lwkglass/usr/share/kwin/tabbox
-    cp -r switcher out/pack/lwkglass/usr/share/kwin/tabbox/lwkswitcher
+    # KWin looks here first. The other place needs a plugin that Debian ships elsewhere.
+    install -Dm644 switcher/WindowSwitcher.qml \
+        out/pack/lwkglass/usr/share/plasma/look-and-feel/lwkswitcher/contents/windowswitcher/WindowSwitcher.qml
     # A KWin plugin only fits the KWin it was built for.
     kwin=$(dpkg-query -W -f '${Version}' kwin-dev)
     pack lwkglass kde "kwin-wayland (= $kwin), qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtcore" "Glass for KWin that bends what is behind it" glass/COPYING

@@ -414,7 +414,7 @@ if up:
         chord("meta_l", "tab")
         time.sleep(1)
         check(differs(before, shot("63-back"), TITLE) < 20, "a short press goes back")
-        for line in inside("ls /run/user/1000/lwkos; journalctl -b --no-pager | grep -iE 'tabbox|switcher|main.qml|screenshot' | tail -12").splitlines():
+        for line in inside("journalctl -b --no-pager | grep -iE 'tabbox|switcher|screenshot|lwk-keys.*(sh|keyd)' | tail -12").splitlines():
             print("      " + line)
 
         # Screenshots like on a Mac.
