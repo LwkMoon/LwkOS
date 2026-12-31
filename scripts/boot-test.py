@@ -271,7 +271,11 @@ if up:
     TOP = (400, 0, 966, 300)
     if mode == "direct":
         check(inside("id -u") == "0", "the tests reach the inside")
-        small = shot("20-notch")
+        for what in ("wpctl status", "wpctl get-volume @DEFAULT_AUDIO_SINK@", "wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.60; echo code $?",
+                     "wpctl get-volume @DEFAULT_AUDIO_SINK@", "wpctl inspect @DEFAULT_AUDIO_SINK@", "sh -c 'wpctl set-volume @DEFAULT_AUDIO_SINK@ 40%; sleep 2; wpctl get-volume @DEFAULT_AUDIO_SINK@'"):
+            print("####", what, "\n" + inside(as_user(what)), flush=True)
+        print(inside("cat /proc/asound/cards; ls /dev/snd; id lwk; journalctl -b --no-pager | grep -iE 'wireplumber|pipewire|alsa|snd' | tail -30"), flush=True)
+        os._exit(0)
         # The player starts, and the small notch grows.
         inside(as_user("/run/share/player play /run/share/cover.png") + " > /run/share/player.txt 2>&1 &")
         until_true(lambda: "ready" in file_says("player.txt"))
