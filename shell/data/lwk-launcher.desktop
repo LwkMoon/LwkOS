@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=LwkOS launcher
+Exec=/usr/bin/lwk launcher
+NoDisplay=true
+StartupNotify=false
+X-KDE-Shortcuts=Meta
+X-KDE-StartupNotify=false

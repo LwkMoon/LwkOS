@@ -1,6 +1,6 @@
 //! The installed apps, read from their .desktop files.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, hash_map::Entry};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::{env, fs, thread};
@@ -18,11 +18,11 @@ pub struct App {
     pub icon: String,
     /// Other words people look for, in small letters.
     pub also: String,
-    exec: Vec<String>,
+    pub exec: Vec<String>,
     /// What its windows call themselves, if that is not the id.
-    class: String,
-    terminal: bool,
-    folder: Option<PathBuf>,
+    pub class: String,
+    pub terminal: bool,
+    pub folder: Option<PathBuf>,
 }
 
 impl App {
@@ -36,7 +36,8 @@ impl App {
     pub fn start(&self) -> bool {
         let mut words = self.exec.clone();
         if self.terminal {
-            words.splice(0..0, ["foot".to_string(), "--".into()]);
+            // Under its own name, so the dock shows its icon and not the terminal's.
+            words.splice(0..0, ["foot".into(), format!("--app-id={}", self.id), format!("--title={}", self.name), "--".into()]);
         }
         let Some((program, args)) = words.split_first() else { return false };
         let mut command = Command::new(program);
@@ -98,11 +99,8 @@ fn read_folder(dir: &Path, before: &str, language: &str, found: &mut HashMap<Str
                 read_folder(&path, &format!("{before}{name}-"), language, found);
             }
         } else if let Some(id) = name.strip_suffix(".desktop").map(|n| format!("{before}{n}")) {
-            if !found.contains_key(&id) {
-                if let Ok(text) = fs::read_to_string(&path) {
-                    let app = parse(&id, &text, language).filter(|_| !TWINS.contains(&id.as_str()));
-                    found.insert(id, app);
-                }
+            if let (Entry::Vacant(place), Ok(text)) = (found.entry(id.clone()), fs::read_to_string(&path)) {
+                place.insert(parse(&id, &text, language).filter(|_| !TWINS.contains(&id.as_str())));
             }
         }
     }

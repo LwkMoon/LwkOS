@@ -1,6 +1,6 @@
 //! The dock, the menu bar, the menus and the wallpaper.
 
-use crate::apps::{self, run as spawn};
+use crate::apps::run as spawn;
 use crate::find::{Act, Hit, Used};
 use crate::icons::{self, Shelf};
 use crate::launcher::{self, Launcher, Step, icon_on_tile};
@@ -8,7 +8,7 @@ use crate::menu::{self, Order, Row, Slide};
 use crate::motion::{HOP, Placed, Slot, Spring, Wave, hop, row};
 use crate::pace::Pace;
 use crate::paint::{Canvas, Rect, Type};
-use crate::settings::{Settings, dir, path};
+use crate::settings::{Settings, path};
 use crate::status::{self, Status};
 use crate::theme::*;
 use crate::top::{self, Spot, Top};

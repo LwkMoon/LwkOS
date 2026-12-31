@@ -1,7 +1,0 @@
-# KWin starts this when the Windows key is pressed on its own.
-[Unit]
-Description=Opens the LwkOS launcher
-
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/lwk launcher
