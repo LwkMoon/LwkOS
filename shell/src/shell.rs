@@ -1388,7 +1388,7 @@ impl Shell {
             Row::Glass(_) => self.settings.glass = self.settings.glass.next(),
             Row::Screens(way) => return self.arrange(Some(way.next())),
             Row::Night(_) => self.settings.night = self.settings.night.next(),
-            Row::Power(_) => self.settings.power = self.settings.power.next(),
+            Row::Power(..) => self.settings.power = self.settings.power.next(),
             Row::Wallpaper(_) => return self.next_wallpaper(),
             Row::Switch(name, ..) => {
                 if let Some(on) = self.settings.switch(name) {

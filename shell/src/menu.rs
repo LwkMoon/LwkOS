@@ -65,7 +65,8 @@ pub enum Row {
     /// Its level.
     Glass(&'static str),
     Night(&'static str),
-    Power(&'static str),
+    /// How much the PC may use, next to what the battery has.
+    Power(String, &'static str),
     /// How several screens are arranged.
     Screens(Way),
     /// The name of the picture.
@@ -120,7 +121,7 @@ pub fn switches(s: &Settings, page: usize) -> Vec<Row> {
             rows.extend([
                 Row::Glass(s.glass.name()),
                 Row::Night(s.night.name()),
-                Row::Power(s.power.name()),
+                Row::Power("Power".into(), s.power.name()),
                 Row::Wallpaper(wallpaper(&s.wallpaper)),
             ]);
         }
@@ -200,9 +201,6 @@ pub fn center(s: &Status, air: &Air, set: &Settings, streams: &Streams, camera: 
     if s.sound.is_none() {
         rows.push(Row::Text("Sound", "No speakers found".into()));
     }
-    if let Some((percent, charging)) = s.battery {
-        rows.push(Row::Text("Battery", format!("{percent}%{}", if charging { ", plugged in" } else { "" })));
-    }
     if !streams.hears.is_empty() {
         rows.push(Row::Text("Microphone", streams.hears.join(", ")));
     }
@@ -210,7 +208,8 @@ pub fn center(s: &Status, air: &Air, set: &Settings, streams: &Streams, camera: 
         rows.push(Row::Text("Camera", name.into()));
     }
     rows.extend(way.map(Row::Screens));
-    rows.extend([Row::Night(set.night.name()), Row::Power(set.power.name())]);
+    let power = s.battery.map(|(percent, charging)| format!("Battery {percent}%{}", if charging { ", plugged in" } else { "" }));
+    rows.extend([Row::Power(power.unwrap_or("Power".into()), set.power.name()), Row::Night(set.night.name())]);
     rows.push(Row::Switch("quiet", "Do not disturb", set.quiet));
     rows.extend([Row::Line, Row::Do(Order::Act(Act::Switches), "All switches".into())]);
     rows
@@ -381,8 +380,8 @@ pub fn draw(c: &mut Canvas, font: &Type, rows: &[Row], slab: Rect, cursor: Optio
                 c.text(font, "Glass", l, y, 14.0, rgb(CREAM, 1.0));
                 pill(c, level);
             }
-            Row::Power(how) => {
-                c.text(font, "Power", l, y, 14.0, rgb(CREAM, 1.0));
+            Row::Power(what, how) => {
+                c.text(font, what, l, y, 14.0, rgb(CREAM, 1.0));
                 pill(c, how);
             }
             Row::Night(when) => {
