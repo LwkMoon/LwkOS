@@ -735,6 +735,7 @@ impl Shell {
         if now != self.read_at {
             self.read_at = now;
             self.settings = Settings::load();
+            self.dress_track();
             self.fit_top();
             self.redraw_all();
         }
@@ -761,6 +762,7 @@ impl Shell {
         }
         self.settings.apply();
         self.fit_keys();
+        self.dress_track();
         self.read_at = changed();
         self.time.clear();
         self.fit_top();

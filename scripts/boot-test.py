@@ -646,10 +646,6 @@ if up:
         time.sleep(4)
         without = cover("76-no-cover")
         inside(as_user("lwk on covers"))
-        # The switch counts from the next track on.
-        inside("pkill -x player")
-        time.sleep(1)
-        inside(as_user(f"/run/share/player play {web}") + " > /run/share/player.txt 2>&1 &")
         time.sleep(8)
         fetched = cover("77-web-cover")
         check(without < 400 < fetched, f"covers come from the net, unless switched off: {without} and {fetched} colours")
