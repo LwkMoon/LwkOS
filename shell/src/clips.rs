@@ -30,7 +30,7 @@ pub fn kind(kinds: &[String]) -> Option<&'static str> {
     if has(&SECRET) {
         return None;
     }
-    TEXTS.into_iter().find(|k| has(k)).or(Some(PICTURE).filter(has))
+    TEXTS.into_iter().find(&has).or(Some(PICTURE).filter(&has))
 }
 
 /// Waits for what the app sends. None if it is empty or endless.

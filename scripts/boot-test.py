@@ -343,6 +343,12 @@ if up:
         def chord(*names):
             qmp("send-key", keys=[{"type": "qcode", "data": n} for n in names])
             time.sleep(1.2)
+        def write(text):
+            named = {" ": "spc", "/": "slash", "-": "minus", ".": "dot", "\n": "ret"}
+            for letter in text:
+                names = ["shift", "dot"] if letter == ">" else [named.get(letter, letter)]
+                qmp("send-key", keys=[{"type": "qcode", "data": n} for n in names])
+                time.sleep(0.15)
         windows = lambda: inside("pgrep -c -x foot || true")
         chord("meta_l", "spc")
         check(gold(shot("40-command-space"), (440, 170, 930, 680)) > 300, "Command and space open the launcher")
@@ -357,7 +363,18 @@ if up:
         check(inside("pgrep -c -x cat || true") == "1", "Command and C leave the program in a terminal alone")
         chord("ctrl", "c")
         check(inside("pgrep -c -x cat || true") == "0", "Control and C still stop it")
-        shot("41-terminal")
+        # To the start of the line, and to its end.
+        write("one")
+        chord("meta_l", "left")
+        write("touch /tmp/lwk-")
+        chord("meta_l", "right")
+        write("two\n")
+        check(until_true(lambda: inside("ls /tmp | grep lwk-") == "lwk-onetwo", 4), "Command and an arrow go to the ends of a line")
+        there = shot("41-terminal")
+        chord("meta_l", "m")
+        check(differs(there, shot("42-minimised"), (300, 200, 1060, 560)) > 15000 and windows() == "1", "Command and M put the window away")
+        click(683, 730)
+        time.sleep(1)
         chord("meta_l", "h")
         shot("42-hidden")
         check(windows() == "1", "Command and H only hide the app")
@@ -365,6 +382,11 @@ if up:
         time.sleep(1)
         chord("meta_l", "q")
         check(until_true(lambda: windows() == "0"), "Command and Q quit it")
+        inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot") + " > /dev/null 2>&1 &")
+        until_true(lambda: windows() == "1")
+        time.sleep(1.5)
+        chord("meta_l", "w")
+        check(until_true(lambda: windows() == "0"), "Command and W close the window")
 
         # Command and Tab, held down like a hand would.
         def button(name, down, kind="key"):
@@ -447,7 +469,7 @@ if up:
         keys("esc")
         time.sleep(1)
         check(count() == "3", "Escape takes none")
-        # What was copied is in the notch, passwords are not.
+        # What was copied is in the notch.
         for text in ("Lowkey until it ships", "second"):
             inside(as_user(f"env WAYLAND_DISPLAY=wayland-0 wl-copy '{text}'"))
             time.sleep(0.6)
@@ -529,6 +551,35 @@ if up:
         check(differs(plain, shot("51-all-windows"), (0, 30, 1366, 150)) > 9000, "Control and up show all windows")
         chord("ctrl", "up")
         check(differs(plain, shot("52-back"), (0, 30, 1366, 150)) < 300, "and put them back")
+        # Each window has a terminal of its own, so its name tells them apart.
+        for _ in range(2):
+            write("tty >>/tmp/lwk-ttys\n")
+            chord("meta_l", "grave_accent")
+        ttys = inside("cat /tmp/lwk-ttys").split()
+        check(len(ttys) == 2 and len(set(ttys)) == 2, f"Command and ` go to the next window of the app: {ttys}")
+        # The lower corners, only when they are switched on.
+        def corner(x):
+            for i in range(12):
+                move(x + (0.4 if i % 2 else 0), HEIGHT - 1)
+                time.sleep(0.05)
+            time.sleep(0.8)
+        move(683, 60)
+        time.sleep(1)
+        plain = shot("52-ready")
+        TOP = (0, 30, 1366, 150)
+        corner(0)
+        check(differs(plain, shot("52-corner-off"), TOP) < 300, "the corners do nothing by themselves")
+        move(683, 60)
+        inside(as_user("lwk on corners"))
+        time.sleep(2)
+        for x, name in ((0, "left"), (WIDTH - 1, "right")):
+            corner(x)
+            check(differs(plain, shot(f"52-corner-{name}"), TOP) > 5000, f"switched on, the lower {name} one shows the windows")
+            move(683, 60)
+            keys("esc")
+            time.sleep(1)
+        inside(as_user("lwk off corners"))
+        plain = shot("52-after")
         inside("modprobe uinput; /run/share/swipe 3 up")
         time.sleep(0.8)
         check(differs(plain, shot("53-three-fingers-up"), (0, 30, 1366, 150)) > 9000, "three fingers up show all windows")
