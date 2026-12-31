@@ -24,14 +24,14 @@ test('opening things', () => {
   assert.equal(want('Can you open up the calculator app for me?').name, 'calculator');
   assert.equal(want('go to github.com/LwkMoon').site, 'github.com/lwkmoon');
   assert.equal(want('open the door'), null);
-  const apps = ['Uninstall Spotify', 'Spotify', 'Google Chrome', 'Visual Studio Code', 'Visual Studio Installer', 'Calculator', 'Paint', 'Paint 3D', 'System monitor', 'Word'];
+  const apps = ['Uninstall Spotify', 'Spotify', 'Google Chrome', 'Visual Studio Code', 'Visual Studio Installer', 'Calculator', 'Paint', 'Paint 3D', 'LwkMonitor', 'Word'];
   const pick = (w) => apps[bestApp(apps, w)] ?? null;
   assert.equal(pick('spotify'), 'Spotify');
   assert.equal(pick('spotifi'), 'Spotify');
   assert.equal(pick('chrome'), 'Google Chrome');
   assert.equal(pick('vs code'), 'Visual Studio Code');
   assert.equal(pick('paint'), 'Paint');
-  assert.equal(pick('task manager'), 'System monitor');
+  assert.equal(pick('task manager'), 'LwkMonitor');
   assert.equal(pick('photoshop'), null);
   assert.equal(pick('p'), null);
 });

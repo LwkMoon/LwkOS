@@ -13,7 +13,7 @@ from PIL import Image, ImageChops
 iso, mode, out = sys.argv[1:4]
 os.makedirs(out, exist_ok=True)
 # These boot without the start menu and can be asked from inside.
-INNER = mode in ("direct", "screens", "buddy")
+INNER = mode in ("direct", "screens", "buddy", "monitor")
 out = os.path.abspath(out)
 WIDTH, HEIGHT = 1366, 768
 qmp_path = f"/tmp/lwk-{mode}.sock"
@@ -252,6 +252,71 @@ def screens():
     for line in inside("journalctl -b --no-pager | grep -iE 'lwkshell|screens' | tail -12").splitlines():
         print("      " + line[-170:])
 
+def monitor():
+    """LwkMonitor: opens, shows the truth, and ends what it is told to end."""
+    def there():
+        try:
+            return {w["app"]: w for w in json.loads(inside(as_user("lwk windows")))}
+        except ValueError:
+            return {}
+    inside(as_user("lwk off day") + "; " + as_user("lwk off music") + "; " + as_user("lwk off battery"))
+    qmp("send-key", keys=[{"type": "qcode", "data": k} for k in ("ctrl", "shift", "esc")])
+    check(until_true(lambda: "lwkmonitor" in there(), 15), f"Control, Shift and Escape open it: {list(there())}")
+    time.sleep(7)
+    first = shot("1-open")
+    at = there().get("lwkmonitor") or {"x": 0, "y": 0, "width": 1000, "height": 640}
+    print(f"      {at}")
+    print("      " + inside("ps -o rss,pcpu,comm -C lwkmonitor,WebKitWebProces,WebKitNetworkPr").replace("\n", "\n      "))
+    check(sum(1 for p in first.crop((at["x"], at["y"], at["x"] + at["width"], at["y"] + at["height"])).convert("L").getdata() if p > 150) > 3000, "it says something")
+    x = lambda n: at["x"] + n
+    y = lambda n: at["y"] + n
+    # Something that keeps one core busy, and something that sleeps.
+    inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot -T Busy sh -c 'while :; do :; done'") + " > /dev/null 2>&1 &")
+    until_true(lambda: "foot" in there(), 10)
+    inside(as_user("env sleep 4711") + " > /dev/null 2>&1 &")
+    time.sleep(2)
+    # Back to the front, through the dock's own way.
+    inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwkmonitor") + " > /dev/null 2>&1 &")
+    time.sleep(8)
+    busy = shot("2-busy")
+    check(inside("pgrep -c -x lwkmonitor || true") == "1", "opened twice it is still one")
+    # The tiles stand next to each other below the title.
+    for i, name in enumerate(("memory", "disk", "internet")):
+        click(x(300 + i * 230), y(80))
+        time.sleep(2.5)
+        shot(f"3-{name}")
+    click(x(70), y(80))
+    # Typing searches, the arrow picks, Delete ends.
+    write("4711")
+    time.sleep(1.5)
+    shot("4-nothing")
+    for _ in range(4):
+        keys("backspace")
+    write("sleep")
+    time.sleep(2.5)
+    shot("5-search")
+    keys("down")
+    time.sleep(2.5)
+    shot("6-picked")
+    keys("esc")
+    time.sleep(1)
+    keys("down")
+    time.sleep(1.5)
+    # The list has to have the keyboard, not the search field.
+    click(x(450), y(560))
+    keys("up")
+    time.sleep(1.5)
+    keys("delete")
+    ended = until_true(lambda: inside("pgrep -f 'sleep 4711' | wc -l") == "0", 6)
+    time.sleep(1)
+    shot("7-ended")
+    check(ended, "it ends what was picked")
+    # What it costs while it is open and seen.
+    cost = inside("a=$(cat /proc/$(pgrep -x lwkmonitor)/stat | cut -d' ' -f14,15 | tr ' ' '+'); w=$(cat /proc/$(pgrep -x WebKitWebProces | head -1)/stat | cut -d' ' -f14,15 | tr ' ' '+'); "
+                  "sleep 10; b=$(cat /proc/$(pgrep -x lwkmonitor)/stat | cut -d' ' -f14,15 | tr ' ' '+'); v=$(cat /proc/$(pgrep -x WebKitWebProces | head -1)/stat | cut -d' ' -f14,15 | tr ' ' '+'); echo $((b-a)) $((v-w))")
+    print(f"      hundredths of a second in 10 s, program and page: {cost}")
+    check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
+
 def buddy():
     """Lwk: he is there, stands on things, and goes when he is told."""
     talk = f"{as_user('env WAYLAND_DISPLAY=wayland-0 LWK_TALK=1 lwkbuddy call')} > /run/buddy.log 2>&1 &"
@@ -455,6 +520,8 @@ if up and mode == "buddy":
     buddy()
 elif up and mode == "screens":
     screens()
+elif up and mode == "monitor":
+    monitor()
 elif up:
     if mode == "direct":
         moving = []
@@ -665,10 +732,10 @@ elif up:
         chord("meta_l", "w")
         check(until_true(lambda: windows() == "0"), "Command and W close the window")
 
-        # The system monitor needs 80 by 24 letters.
+        # Many programs in a terminal need 80 by 24 letters.
         inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot sh -c 'sleep 1; stty size >/tmp/letters'"))
         said = inside("cat /tmp/letters").split()
-        check(len(said) == 2 and int(said[0]) >= 24 and int(said[1]) >= 80, f"a new terminal has room for the system monitor: {said}")
+        check(len(said) == 2 and int(said[0]) >= 24 and int(said[1]) >= 80, f"a new terminal has room for full screen programs: {said}")
 
         # Command and Tab, held down like a hand would.
         def button(name, down, kind="key"):
@@ -678,9 +745,9 @@ elif up:
         started = " > /dev/null 2>&1 &"
         inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot") + started)
         time.sleep(1.5)
-        inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot --app-id=btop --title=btop btop") + started)
-        check(until_true(lambda: windows() == "2"), "two apps are open")
-        time.sleep(2)
+        inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwkmonitor") + started)
+        check(until_true(lambda: len(listed()) == 2, 15), "two apps are open")
+        time.sleep(4)
         TITLE = (30, 0, 300, 30)
         before = shot("60-two-apps")
         button("meta_l", True)
@@ -768,7 +835,7 @@ elif up:
         check(said == "Lowkey until it ships", f"a click in the clipboard copies it again: {said}")
         move(683, 600)
         time.sleep(1)
-        inside("pkill -x btop; pkill -x foot")
+        inside("pkill -x lwkmonitor; pkill -x foot")
         until_true(lambda: windows() == "0")
         # The shelf: a file lies there, goes into a terminal, and comes back.
         inside(as_user("touch '/home/lwk/a file.txt'"))

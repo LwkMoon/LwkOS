@@ -122,7 +122,7 @@ impl Canvas {
         self.line(&[(x + u, y + 7.0 * u), (x + 10.0 * u, y + 7.0 * u)], 2.4 * u, rgb(GOLD, 1.0));
     }
 
-    /// The sign of the system monitor.
+    /// The sign of LwkMonitor.
     pub fn bars(&mut self, r: Rect) {
         let u = r.w / 42.0;
         for (i, (h, ink)) in [(7.0, CREAM), (13.0, AMBER), (19.0, GOLD), (10.0, CREAM)].into_iter().enumerate() {

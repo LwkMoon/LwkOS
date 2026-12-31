@@ -210,7 +210,7 @@ impl Default for Settings {
             quiet: false,
             auto_hide: true,
             wallpaper: String::new(),
-            pinned: ["foot", "btop"].map(String::from).into(),
+            pinned: ["foot", "lwkmonitor"].map(String::from).into(),
         }
     }
 }
@@ -347,7 +347,10 @@ impl Settings {
     }
 
     pub fn load() -> Self {
-        fs::read_to_string(path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+        let mut s: Self = fs::read_to_string(path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        // LwkMonitor took the place of the one that was there first.
+        s.pinned.iter_mut().filter(|p| *p == "btop").for_each(|p| *p = "lwkmonitor".into());
+        s
     }
 
     /// Written next to the file and then moved, so it is never half there.

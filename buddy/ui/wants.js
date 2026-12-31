@@ -125,7 +125,7 @@ const apart = (a, b) => {
   }
   return row[b.length];
 };
-const NICK = { chrome: 'google chrome', 'vs code': 'visual studio code', vscode: 'visual studio code', code: 'visual studio code', opera: 'opera gx', console: 'terminal', shell: 'terminal', 'task manager': 'system monitor', calc: 'calculator' };
+const NICK = { chrome: 'google chrome', 'vs code': 'visual studio code', vscode: 'visual studio code', code: 'visual studio code', opera: 'opera gx', console: 'terminal', shell: 'terminal', 'task manager': 'lwkmonitor', 'activity monitor': 'lwkmonitor', 'system monitor': 'lwkmonitor', monitor: 'lwkmonitor', calc: 'calculator' };
 
 /** Which app you meant. -1 when nothing is close enough, because opening the wrong thing is worse. */
 export function bestApp(names, wanted) {
