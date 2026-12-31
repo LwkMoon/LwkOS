@@ -17,6 +17,7 @@ import { createSkills } from './skills.js';
 import { createStudy } from './study.js';
 import { createNews } from './news.js';
 import { createMeet } from './meet.js';
+import { createTour } from './tour.js';
 import { createTell } from './tell.js';
 import { createWeek } from './week.js';
 
@@ -56,7 +57,7 @@ function react(event) {
   if (event.type === 'hidden') soul.hidden();
   if (event.type === 'say') {
     if (talk.open || sidekick.asking || (speech.active && speech.slow)) return; // Real words come first.
-    if (hands.busy || hands.looking || soul.busy || meet.on) return;
+    if (hands.busy || hands.looking || soul.busy || meet.on || tour.on) return;
     if ((buddy.quiet || buddy.guard) && event.key !== 'drive') return;
     if (!event.force && Math.random() < 0.45) return;
     speech.say((event.key === 'idle' && soul.idea()) || line(event.key));
@@ -198,7 +199,7 @@ const talk = createTalk({
   save: () => { lastMenu = ''; syncMenu(); },
   news: () => sidekick.work.summary() + hands.summary() + soul.summary() + skills.summary() + study.summary(),
   secret: (text) => soul.secret(text),
-  local: (text) => soul.local(text) ?? study.local(text) ?? hands.local(text) ?? skills.local(text),
+  local: (text) => tour.local(text) ?? soul.local(text) ?? study.local(text) ?? hands.local(text) ?? skills.local(text),
   told: () => soul.chatted(),
   asking: () => sidekick.asking,
   tagged: (reply) => { hands.tagged(reply); skills.tagged(reply); study.tagged(reply); },
@@ -244,6 +245,7 @@ const news = createNews({
 });
 
 const meet = createMeet({ buddy, speech, talk, settings, menu: () => menu, save: () => { lastMenu = ''; syncMenu(); } });
+const tour = createTour({ buddy, speech, talk, settings, menu: () => menu, save: () => { lastMenu = ''; syncMenu(); } });
 const week = createWeek({ buddy, speech, talk, settings, menu: () => menu, soul: () => soul, hands: () => hands, skills: () => skills });
 const tell = createTell({ speech, talk, menu: () => menu });
 
@@ -252,7 +254,7 @@ const menuState = () => ({
     asleep: buddy.state === 'sleep', home: buddy.state === 'home', stay: buddy.stay,
     drive: buddy.drive, quiet: buddy.quiet, outfit: settings.outfit, size: settings.size,
     talking: talk.open, ...talk.menu(), brain: settings.brain, watching: sidekick.watching,
-    ...hands.menu(), ...soul.menu(), ...skills.menu(), ...study.menu(), ...news.menu(),
+    ...hands.menu(), ...soul.menu(), ...skills.menu(), ...study.menu(), ...news.menu(), fresh: tour.fresh,
 });
 
 function syncMenu() {
@@ -272,7 +274,7 @@ function syncMenu() {
 function choose(payload) {
   wake();
   const at = payload.indexOf(':'), kind = at < 0 ? payload : payload.slice(0, at), value = payload.slice(at + 1);
-  if (hands.chose(kind, value) || soul.chose(kind, value) || skills.chose(kind, value) || study.chose(kind) || news.chose(kind) || meet.chose(kind) || week.chose(kind) || tell.chose(kind)) return;
+  if (hands.chose(kind, value) || soul.chose(kind, value) || skills.chose(kind, value) || study.chose(kind) || news.chose(kind) || meet.chose(kind) || tour.chose(kind, value) || week.chose(kind) || tell.chose(kind)) return;
   if (kind === 'outfit') {
     wear(value);
     react({ type: 'say', key: value, force: true });
@@ -284,6 +286,7 @@ function choose(payload) {
   else if (kind === 'free' || payload === 'mind:free') talk.pickFree();
   else if (kind === 'claude' || payload === 'mind:claude') talk.pickClaude();
   else if (kind === 'unfree') talk.dropFree();
+  else if (kind === 'open') menu.open(value);
   else if (kind === 'offer') talk.offer();
   else if (kind === 'talk') talk.toggle();
   else if (kind === 'signin') talk.signIn();
@@ -297,7 +300,7 @@ function choose(payload) {
 }
 listen('menu', ({ payload }) => { menu.close(true); choose(payload); });
 
-const menu = createMenu({ buddy, state: menuState, choose, relayout: fit, about: () => soul.about(), feet: () => feet, extras: { ...skills.pages, ...study.pages, ...news.pages, ...week.pages, ...tell.pages, ...talk.pages, opened: () => { skills.opened(); menu.refresh(); } } });
+const menu = createMenu({ buddy, state: menuState, choose, relayout: fit, about: () => soul.about(), feet: () => feet, extras: { ...skills.pages, ...study.pages, ...news.pages, ...week.pages, ...tell.pages, ...talk.pages, ...tour.pages, opened: () => { skills.opened(); menu.refresh(); } } });
 
 // ---- Input ----------------------------------------------------------------
 
@@ -396,6 +399,8 @@ async function watchDesktop() {
     news.tick();
     week.tick();
     meet.tick();
+    tour.tick();
+    guide();
     syncMenu();
     // While nothing is going on there is little to look out for.
     await sleep(buddy.calm === 2 ? 800 : buddy.calm && !buddy.music && !buddy.emote && !speech.active && !talk.open && performance.now() - movedAt > 1000 ? 600 : 300);
@@ -450,6 +455,15 @@ function lastSeen() {
   return buddy.world.windows.find((w) => w.id === buddy.ground?.id) ?? null;
 }
 
+/** Asks once whether you want to be shown around, after you two met and when nothing is going on. */
+let guided = performance.now();
+function guide() {
+  if (!settings.met || settings.tourAsked === tour.offer() || meet.on || tour.on || buddy.quiet || hands.busy || talk.open || menu.screen || speech.active || buddy.state !== 'idle' || performance.now() - guided < 20_000) return;
+  const ask = tour.offer();
+  settings.tourAsked = ask;
+  if (ask) hands.show({ pose: { lid: 0.02, mouth: 'cat', tilt: 0.06 }, text: line(ask), done: () => tour.start(ask === 'tourNew' ? 'new' : 'quick') });
+}
+
 async function start() {
   Object.assign(settings, await invoke('load_settings'));
   if (!OUTFITS[settings.outfit]) settings.outfit = 'special';
@@ -472,7 +486,7 @@ async function start() {
   news.start();
   talk.wakeUp().then(() => setTimeout(() => {
     // Only once, and never in the middle of saying hi. After that it waits in his menu.
-    if (!talk.signedOut || settings.askedBrain || meet.on) return;
+    if (!talk.signedOut || settings.askedBrain || meet.on || tour.on) return;
     settings.askedBrain = true;
     hands.show({ pose: { lid: 0.02, mouth: 'wobble', tilt: -0.08 }, text: `${line('noBrainYet')}\n(poke me to see how)`, done: () => talk.offer() });
   }, 40_000));

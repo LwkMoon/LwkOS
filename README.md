@@ -14,6 +14,7 @@ LwkOS is built on Debian 13. The kernel, the drivers and the packages come from 
 | `glass/` | **LwkGlass**, an effect for KWin: glass that bends and blurs what is behind it, with a light that follows the cursor |
 | `views/` | **LwkViews**, an effect for KWin: all windows and desktops at a glance |
 | `switcher/` | **LwkSwitcher**: the open apps in a row while you hold the keys |
+| `buddy/` | **LwkBuddy**, the one who lives in it |
 | `windows/` | **LwkWindows**, a script for KWin: small videos stay in a corner |
 | `iso/` | The recipe for the ISO |
 | `scripts/` | Builds the packages and the ISO, and tests it in a virtual machine |
@@ -26,6 +27,7 @@ LwkOS is built on Debian 13. The kernel, the drivers and the packages come from 
 - **Windows**: halves and quarters at the edges, picture in picture, and Stage Manager, which keeps one app in the middle
 - **From the screen**: screenshots, recordings with sound, the text in any picture without the internet, and colors
 - **On the desktop**: a clock with the weather, a calendar, the music and the battery
+- **Lwk, the buddy**: he walks on your dock and your windows, shows you around, opens apps, finds files, flips every switch, reminds you, quizzes you, and gets tired. To talk he needs a brain: Gemini with a free key, or your own Claude Code. He sees none of your files until you allow it
 - **A second screen or a TV**: side by side, the same picture, or alone
 - **Launcher**: apps, sums, your projects, and emoji with their own window
 
@@ -49,6 +51,7 @@ The Windows key is Command, like on a Mac. Nothing needs Alt.
 | Control + Windows + Space | Emoji and symbols |
 | Control + Shift + Windows + arrows | Half of the screen. Two arrows: a quarter |
 | Control + Windows + F | Fill the screen |
+| Control + Windows + B | Lwk, the buddy, comes to you |
 
 In a terminal, Control and C still stops a program. `lwk off mac_keys` gives the normal keys back.
 

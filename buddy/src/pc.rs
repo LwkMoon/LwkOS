@@ -61,6 +61,7 @@ pub fn call(name: &str, args: &Value) -> Answer {
         "ears_sharp" => json!(false),
         // New versions of him come with the rest of the system.
         "news_look" => Value::Null,
+        "desk" => json!(desk(&args["words"])),
         "bite" => return hands::bite(Path::new(text("path"))),
         "snap" => json!(hands::snap()),
         "snap_copy" => json!(hands::size()),
@@ -147,6 +148,24 @@ fn installed() -> Vec<String> {
 
 fn app(id: usize) -> Option<App> {
     APPS.lock().ok()?.get(id).cloned()
+}
+
+/// Tells the desktop. Only what can be undone with one more word: nothing is reset, and no file is touched.
+fn desk(words: &Value) -> bool {
+    let words: Vec<&str> = words.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    fitting(&words) && run(Command::new("lwk").args(&words))
+}
+
+fn fitting(words: &[&str]) -> bool {
+    match words {
+        ["on" | "off", name] => name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'),
+        ["glass", "bend" | "frost" | "solid"]
+        | ["night", "off" | "evening" | "always"]
+        | ["screens", "beside" | "same" | "other" | "own"] => true,
+        ["weather", city] => city.chars().count() <= 60 && !city.starts_with('-'),
+        [word] => ["record", "color", "text", "emoji", "switches", "launcher", "mic", "brighter", "darker"].contains(word),
+        _ => false,
+    }
 }
 
 /// Where Moon can be told something. Nothing is sent from here: that is still up to you.
@@ -512,6 +531,12 @@ mod tests {
     fn programs_are_only_shown() {
         assert!(harmless(Path::new("/a/b.PDF")) && harmless(Path::new("song.mp3")));
         assert!(["a.sh", "a.desktop", "a.exe", "a.html", "a"].iter().all(|f| !harmless(Path::new(f))));
+    }
+
+    #[test]
+    fn the_desktop_only_hears_harmless_words() {
+        assert!(fitting(&["on", "stage"]) && fitting(&["weather", "new york"]) && fitting(&["color"]));
+        assert!([&["reset"][..], &["wallpaper", "/etc/passwd"], &["on", "--x"], &["quit"], &[]].iter().all(|w| !fitting(w)));
     }
 
     #[test]

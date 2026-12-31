@@ -1,6 +1,8 @@
 // Understands the plain ways of asking for things on this PC, typed or spoken, so they cost nothing.
 // Null means it was something else. No system calls in here.
 
+import { deskWant } from './desk.js';
+
 const DAY = 86_400_000;
 const KINDS = {
   pdf: ['pdf'], word: ['docx', 'doc'], document: ['pdf', 'docx', 'doc', 'txt', 'md', 'odt', 'rtf'], spreadsheet: ['xlsx', 'xls', 'csv'], excel: ['xlsx', 'xls', 'csv'],
@@ -83,8 +85,9 @@ function find(t, now) {
 }
 
 export function want(text, now = Date.now()) {
-  const t = plain(text);
+  const t = plain(text), d = deskWant(t);
   let m;
+  if (d) return d;
   if (/^(?:what|which|name|who)(?:'s| is| are| sings| made)?(?: (?:the|this|that|name|of))* (?:song|track|music)(?: (?:is|called|that's|that|this|it|playing|right|now))*$/.test(t) || /^what(?:'s| is) playing$/.test(t) || /^what(?:'s| am i) (?:listening to|this called)$/.test(t)) return { type: 'song' };
   if (/^(?:skip|next)(?: (?:this|it|that|the))?(?: ?(?:song|track|one))?$/.test(t) || /^play the next (?:song|one|track)$/.test(t)) return { type: 'tune', act: 'next' };
   if (/^(?:previous|go back|last)(?: (?:a|the|one))? ?(?:song|track)$/.test(t) || /^play the (?:last|previous) (?:song|one|track)(?: again)?$/.test(t)) return { type: 'tune', act: 'prev' };

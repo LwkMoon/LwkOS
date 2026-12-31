@@ -41,12 +41,13 @@ macro_rules! page {
 }
 
 /// He carries his page with him.
-static PAGE: [(&str, &[u8]); 38] = page![
+static PAGE: [(&str, &[u8]); 40] = page![
     "brain.js",
     "cards.js",
     "chat.js",
     "clip.js",
     "clock.js",
+    "desk.js",
     "draw.js",
     "extras.js",
     "fx.js",
@@ -74,6 +75,7 @@ static PAGE: [(&str, &[u8]); 38] = page![
     "study.js",
     "talk.js",
     "tell.js",
+    "tour.js",
     "voice.js",
     "wants.js",
     "weather.js",

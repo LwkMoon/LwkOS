@@ -123,8 +123,7 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
       buddy.openChat();
       relayout();
       form.classList.add('on');
-      const spoken = settings.talkKey === 'rctrl' && Math.random() < 0.3 && 'or hold right ctrl and say it';
-      input.placeholder = shown?.hint ?? (spoken || HINTS[Math.floor(Math.random() * HINTS.length)]);
+      input.placeholder = shown?.hint ?? HINTS[Math.floor(Math.random() * HINTS.length)];
       // When you talk out loud, whatever you were typing in keeps the keyboard.
       if (!quietly) {
         await invoke('take_focus', { on: true });

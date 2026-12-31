@@ -7,6 +7,7 @@ import { setPhoto } from './draw.js';
 import { line } from './lines.js';
 import { drawRoom, HIGH, WIDE } from './room.js';
 import { bestApp, explain, size, SITES, Taste, want } from './wants.js';
+import { allowed } from './desk.js';
 
 
 const MIN = 60_000;
@@ -60,7 +61,7 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
     async tagged({ pc, show }) {
       if (show && !(await invoke('pc_show', { path: show }))) say(line('showLost'));
       const w = pc && (want(pc) ?? (/^find /i.test(pc) ? want(`${pc} file`) : null));
-      if (!w || !['open', 'tune', 'volume', 'shot', 'find', 'disk'].includes(w.type)) return;
+      if (!w || !['open', 'tune', 'volume', 'shot', 'find', 'disk', 'desk'].includes(w.type) || (w.type === 'desk' && !allowed(w))) return;
       const said = await run({ ...w, site: null });
       if (w.type === 'find' && !files.length) say(line('foundNone', Math.random, { x: w.kind }));
       else if (said === null) say(line('openLost', Math.random, { x: w.name ?? 'that' }));
@@ -178,6 +179,7 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
     if (w.type === 'find') return find(w);
     if (w.type === 'shot') return shot();
     if (w.type === 'disk') return investigate();
+    if (w.type === 'desk') return desk(w);
     if (w.type === 'love') return love();
     const top = taste.top(5);
     return top.length ? line('songTop', Math.random, { x: top.map((s) => s.title.toLowerCase()).join(', ') }) : line('songTopNone');
@@ -189,6 +191,13 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
     taste.hear(s);
     const n = taste.entry?.today ?? 0;
     return `${taste.name.toLowerCase()}.${n > 1 ? ` ${ordinal(n)} time today.` : ''}${taste.entry?.loved ? ' your favorite. i know.' : ''}`;
+  }
+
+  async function desk(w) {
+    if (!(await invoke('desk', { words: w.words }))) return line('deskNo');
+    // What comes now needs your mouse, not his box.
+    if (['record', 'color', 'text', 'emoji', 'launcher', 'switches'].includes(w.words[0])) setTimeout(() => talk.end(), 900);
+    return line(w.say, Math.random, { x: w.name ?? '' });
   }
 
   async function love() {

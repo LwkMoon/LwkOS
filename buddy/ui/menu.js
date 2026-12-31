@@ -136,9 +136,10 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
   const PAGES = {
     main: (s, _, tools) => ['', [
       s.signedOut && group(row('spark', 'Get him a brain', turn('mind'), { side: s.joining ? 'waiting...' : 'free', more: true })),
+      group(row('look', 'Show me around', turn('tour'), { side: s.fresh ? `${s.fresh} new` : '', more: true })),
       s.news && group(row('card', `There is a newer him: ${s.news}`, turn('news'), { more: true })),
       el('div', { className: 'tiles' },
-        tile('talk', s.talking ? 'Stop' : 'Talk', act('talk'), 'Tap your talk key twice, or hold it and speak'),
+        tile('talk', s.talking ? 'Stop' : 'Talk', act('talk'), 'Or double click him'),
         tile('look', 'Show him', act('look'), 'A picture of your screen, or a part of it'),
         tile('come', 'Come here', act('call'), 'Control + Windows key + B'),
         tile('tent', s.home ? 'Come out' : 'Go home', act('home'), 'Into his tent'),
@@ -184,9 +185,6 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
         row('', 'Dance when music plays', act('dance', true), { on: s.music }), row('', 'Talk about my music', act('songs', true), { on: s.songs }),
         row('', 'Mumble when he types', act('mumble', true), { on: s.mumble }),
         row('', 'Watch my Claude Code', act('watch', true), { on: s.watching })),
-      choice('Talk', 'key', s.key, [['rctrl', 'R. Ctrl'], ['f8', 'F8'], ['f9', 'F9'], ['off', 'Off']]),
-      note(s.key === 'off' ? 'Pick a key to talk to him with.' : `Hold ${{ rctrl: 'the right Ctrl key', f8: 'F8', f9: 'F9' }[s.key]} and speak, or tap it twice to type.`),
-      group(row('mic', 'Sharper ears', act('sharp', true), { side: s.sharp || 'get, 70 MB' })),
       choice('Size', 'size', s.size, [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']]),
       group(row('spark', 'His brain', turn('mind'), { side: s.free ? 'Gemini' : 'Claude Code', more: true })),
       s.free ? null : choice('Mode', 'brain', s.brain, [['haiku', 'Quick'], ['sonnet', 'Smart'], ['opus', 'Deep']]),

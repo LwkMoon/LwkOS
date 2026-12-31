@@ -6,7 +6,6 @@ use crate::brain::{clip, number, prompt, tell};
 use crate::pc::folder;
 use crate::work::describe;
 use serde_json::{Value, json};
-use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -237,7 +236,7 @@ fn leave(mut child: Child, patience: Duration) {
     let _ = child.wait();
 }
 
-fn start(mind: &mut Mind, model: &str, access: Access) -> Result<(), String> {
+fn start(his: &mut Mind, model: &str, access: Access) -> Result<(), String> {
     let exe = find().ok_or("missing")?;
     let (room, file) = room("prompt.md", &prompt(&access.explained()))?;
     let mut child = command(&exe)
@@ -253,8 +252,8 @@ fn start(mind: &mut Mind, model: &str, access: Access) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let id = number();
     let (stdin, stdout) = (child.stdin.take().ok_or("no stdin")?, child.stdout.take().ok_or("no stdout")?);
-    mind.running = Some(Running { id, turn: 0, hushed: false, model: model.into(), access, wishes: Vec::new(), child, stdin });
-    if !std::mem::replace(&mut mind.watched, true) {
+    his.running = Some(Running { id, turn: 0, hushed: false, model: model.into(), access, wishes: Vec::new(), child, stdin });
+    if !std::mem::replace(&mut his.watched, true) {
         thread::spawn(rest_when_quiet);
     }
     thread::spawn(move || {

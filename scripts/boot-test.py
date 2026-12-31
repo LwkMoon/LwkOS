@@ -146,6 +146,11 @@ def keys(*names):
         qmp("send-key", keys=[{"type": "qcode", "data": name}])
         time.sleep(0.15)
 
+def write(words):
+    names = {" ": "spc", "'": "apostrophe", ".": "dot"}
+    for letter in words:
+        keys(names.get(letter, letter))
+
 def gold(image, box):
     return sum(1 for r, g, b in image.crop(box).getdata() if r > 190 and 110 < g < 225 and b < 160 and r - b > 70)
 
@@ -306,6 +311,52 @@ def buddy():
         used = [int(b) - int(a) for a, b in zip(before, after)]
         print(f"      processor in ten quiet seconds, in hundredths: {used}")
         shot("8-later")
+        # Every page of his menu, one after the other.
+        for page in ("tour", "mind", "key", "settings", "outfits", "room", "play", "clip"):
+            inside(as_user(f"lwkbuddy open:{page}"))
+            time.sleep(1.6)
+            shot(f"9-{page}")
+        keys("esc")
+        time.sleep(1)
+        # He needs no brain for this.
+        def wish(words, name):
+            inside(as_user("lwkbuddy talk"))
+            time.sleep(1.5)
+            write(words)
+            time.sleep(0.4)
+            keys("ret")
+            time.sleep(2.5)
+            shot(name)
+            inside(as_user("lwkbuddy talk"))
+            time.sleep(1)
+        wish("turn on seconds", "10-wish")
+        check(inside(as_user("lwk list") + " | grep -c 'seconds *on'") == "1", "he turns a switch on when he is asked")
+        wish("glass solid", "10-wish-glass")
+        check("solid" in inside("cat /home/lwk/.config/lwkos/settings.json").lower(), "and makes the glass solid")
+        wish("open terminal", "10-wish-open")
+        check(inside("pgrep -c -x foot || true") == "2", "he opens an app")
+        wish("how do i record my screen", "10-wish-how")
+        wish("find big files", "10-wish-find")
+        wish("what's eating my disk", "10-wish-disk")
+        time.sleep(8)
+        shot("10-disk")
+        inside("pkill -x foot")
+    # The tour, with him free to walk.
+    inside(as_user("lwkbuddy stay"))
+    time.sleep(3)
+    for chapter, stops in (("quick", 1), ("dock", 1), ("notch", 1)):
+        inside(as_user(f"lwkbuddy tour:{chapter}"))
+        time.sleep(9)
+        shot(f"11-tour-{chapter}")
+    # Opening the notch counts as done, and he goes on by himself.
+    move(WIDTH // 2, 4)
+    time.sleep(3)
+    shot("11-tour-opened")
+    move(200, 300)
+    time.sleep(8)
+    shot("11-tour-next")
+    check('"notch"' in inside("cat /home/lwk/.lwkbuddy/settings.json"), "he saw that the notch was opened")
+    inside(as_user("lwkbuddy tour:stop"))
     print("      " + inside("ps -o rss,pcpu,comm -C lwkbuddy,WebKitWebProces,WebKitNetworkPr,lwkshell,kwin_wayland").replace("\n", "\n      "))
     print("      " + inside("journalctl -b --no-pager | grep -iE 'buddy|senses|webkit|coredump' | tail -25").replace("\n", "\n      "))
     check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
