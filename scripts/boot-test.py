@@ -629,6 +629,31 @@ if up:
         check(desktop() == here, "and back")
         time.sleep(1)
 
+        # A player that only gives an address for its cover, like Spotify.
+        web = "https://raw.githubusercontent.com/LwkMoon/LwkOS/main/iso/config/includes.chroot/usr/share/backgrounds/lwkos/lwkmoon.jpg"
+        def cover(name):
+            move(683, 15)
+            time.sleep(1.2)
+            click(488, 19)
+            time.sleep(1)
+            seen = len(set(shot(name).crop((485, 48, 589, 152)).getdata()))
+            move(683, 600)
+            time.sleep(1.2)
+            return seen
+        inside("pkill -x player")
+        inside(as_user("lwk off covers"))
+        inside(as_user(f"/run/share/player play {web}") + " > /run/share/player.txt 2>&1 &")
+        time.sleep(4)
+        without = cover("76-no-cover")
+        inside(as_user("lwk on covers"))
+        # The switch counts from the next track on.
+        inside("pkill -x player")
+        time.sleep(1)
+        inside(as_user(f"/run/share/player play {web}") + " > /run/share/player.txt 2>&1 &")
+        time.sleep(8)
+        fetched = cover("77-web-cover")
+        check(without < 400 < fetched, f"covers come from the net, unless switched off: {without} and {fetched} colours")
+
         # An app puts its icon into the menu bar, left of the arrow.
         bare = shot("29-no-icon")
         inside(as_user("/run/share/player tray") + " > /run/share/tray.txt 2>&1 &")

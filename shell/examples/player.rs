@@ -1,7 +1,7 @@
 //! Stands in for apps while the desktop is tested: a player that plays
 //! nothing, an app that sends a notification, and one with an icon.
 //!
-//! player play [cover.png]
+//! player play [cover.png or https://...]
 //! player notify
 //! player tray
 
@@ -77,7 +77,8 @@ impl Player {
         m.insert("xesam:title".into(), TITLES[self.track].into());
         m.insert("xesam:artist".into(), vec!["LwkMoon"].into());
         if !self.cover.is_empty() {
-            m.insert("mpris:artUrl".into(), format!("file://{}", self.cover).into());
+            let url = if self.cover.starts_with("https://") { self.cover.clone() } else { format!("file://{}", self.cover) };
+            m.insert("mpris:artUrl".into(), url.into());
         }
         m
     }
