@@ -13,7 +13,7 @@ const SIDE: u32 = 128;
 const SIZES: [&str; 8] = ["128x128", "256x256", "scalable", "96x96", "64x64", "512x512", "48x48", "32x32"];
 
 /// The installed apps and their icons.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Shelf {
     pub apps: Vec<App>,
     pub icons: HashMap<String, Pixmap>,
@@ -79,7 +79,7 @@ fn stored(path: &Path) -> Option<Pixmap> {
     premultiplied(&open(path)?.resize(SIDE, SIDE, FilterType::Triangle))
 }
 
-fn premultiplied(image: &DynamicImage) -> Option<Pixmap> {
+pub fn premultiplied(image: &DynamicImage) -> Option<Pixmap> {
     let image = image.to_rgba8();
     let size = IntSize::from_wh(image.width(), image.height())?;
     let mut data = image.into_raw();
@@ -94,6 +94,15 @@ fn premultiplied(image: &DynamicImage) -> Option<Pixmap> {
 
 fn open(path: &Path) -> Option<DynamicImage> {
     ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()
+}
+
+/// Saves a drawing. Nobody ever sees half a file.
+pub fn write(map: &Pixmap, path: &Path) -> Option<()> {
+    let data = map.pixels().iter().map(|p| p.demultiply()).flat_map(|p| [p.red(), p.green(), p.blue(), p.alpha()]).collect();
+    let image = image::RgbaImage::from_raw(map.width(), map.height(), data)?;
+    let half = path.with_extension("half");
+    image.save_with_format(&half, image::ImageFormat::Png).ok()?;
+    fs::rename(half, path).ok()
 }
 
 /// Fills `out` with a picture that covers it all. False if it cannot be read.
@@ -154,6 +163,11 @@ mod tests {
         let icon = load(&png).unwrap();
         let p = icon.pixel(60, 60).unwrap();
         assert_eq!((p.red(), p.alpha()), (100, 128));
+
+        let again = dir.join("c.png");
+        write(&icon, &again).unwrap();
+        let p = load(&again).unwrap().pixel(60, 60).unwrap();
+        assert!((98..=101).contains(&p.red()) && p.alpha() == 128);
 
         fs::write(&png, "no picture").unwrap();
         assert!(load(&png).is_none());

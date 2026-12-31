@@ -17,6 +17,17 @@ library=org.lwkmoon.frame
 theme=
 ButtonsOnLeft=XIA
 ButtonsOnRight=
+ShowToolTips=false
+
+[TabBox]
+LayoutName=lwkswitcher
+# One for each app, like Command and Tab on a Mac.
+ApplicationsMode=1
+HighlightWindows=false
+
+[TabBoxAlternative]
+LayoutName=lwkswitcher
+HighlightWindows=false
 
 [Windows]
 Placement=Centered

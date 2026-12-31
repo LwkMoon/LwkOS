@@ -56,6 +56,8 @@ pub struct Settings {
     pub mac_keys: bool,
     /// Close, minimise and maximise are on the left of a window.
     pub buttons_left: bool,
+    /// Screenshots go to the clipboard too, not only to the folder.
+    pub shot_copy: bool,
     pub stars: bool,
     pub notch: bool,
     pub wave: bool,
@@ -87,6 +89,7 @@ impl Default for Settings {
             tray: true,
             mac_keys: true,
             buttons_left: true,
+            shot_copy: true,
             stars: true,
             notch: true,
             wave: true,
@@ -105,12 +108,13 @@ pub const PAGES: [&str; 4] = ["Look", "Dock", "Menu bar", "Notch"];
 pub const NOTCH_PAGE: usize = 3;
 
 /// Every switch: its name in the file, what the panel calls it, and its page.
-pub const SWITCHES: [(&str, &str, usize); 21] = [
+pub const SWITCHES: [(&str, &str, usize); 22] = [
     ("cursor_light", "Light under the cursor", 0),
     ("halo", "Gold halo", 0),
     ("stars", "Stars around the eclipse", 0),
     ("mac_keys", "Keys like on a Mac", 0),
     ("buttons_left", "Window buttons on the left", 0),
+    ("shot_copy", "Copy screenshots as well", 0),
     ("swell", "Swelling icons", 1),
     ("labels", "Names over the icons", 1),
     ("dots", "Dots under open apps", 1),
@@ -130,9 +134,26 @@ pub const SWITCHES: [(&str, &str, usize); 21] = [
 ];
 
 /// What `lwk` can tell the running desktop.
-pub const WORDS: [&str; 16] = [
-    "launcher", "switches", "drive", "notch", "louder", "quieter", "mute", "mic", "brighter", "darker", "play", "next", "previous", "wifi",
-    "quit", "hide",
+pub const WORDS: [&str; 19] = [
+    "launcher",
+    "switches",
+    "drive",
+    "notch",
+    "louder",
+    "quieter",
+    "mute",
+    "mic",
+    "brighter",
+    "darker",
+    "play",
+    "next",
+    "previous",
+    "wifi",
+    "quit",
+    "hide",
+    "screenshot",
+    "snip",
+    "capture",
 ];
 
 impl Settings {
@@ -152,6 +173,7 @@ impl Settings {
             "tray" => &mut self.tray,
             "mac_keys" => &mut self.mac_keys,
             "buttons_left" => &mut self.buttons_left,
+            "shot_copy" => &mut self.shot_copy,
             "stars" => &mut self.stars,
             "notch" => &mut self.notch,
             "wave" => &mut self.wave,

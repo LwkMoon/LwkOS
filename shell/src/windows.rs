@@ -9,6 +9,8 @@ const HIDDEN: u32 = 1 << 12;
 
 pub struct Window {
     pub handle: OrgKdePlasmaWindow,
+    /// What KWin calls it when it tells which one lies on top.
+    pub uuid: String,
     pub about: About,
 }
 
@@ -19,6 +21,8 @@ pub struct About {
     pub flags: u32,
     /// Where it is on the screen: x, y, width and height.
     pub at: (i32, i32, i32, i32),
+    /// The desktops it is on. None means all.
+    pub desks: Vec<String>,
     /// Everything about it has arrived.
     pub known: bool,
 }
@@ -31,6 +35,10 @@ impl About {
     pub fn covers(&self, from: i32, to: i32, down: i32) -> bool {
         let (x, y, w, _) = self.at;
         self.shown() && self.flags & MINIMIZED == 0 && x < to && x + w > from && y < down
+    }
+    /// Whether it can be seen on a desktop.
+    pub fn on(&self, desk: &str) -> bool {
+        self.flags & MINIMIZED == 0 && (self.desks.is_empty() || desk.is_empty() || self.desks.iter().any(|d| d == desk))
     }
     pub fn active(&self) -> bool {
         self.flags & ACTIVE != 0 && self.flags & MINIMIZED == 0
@@ -79,6 +87,13 @@ mod tests {
         assert_eq!(click(&[(4, &open), (6, &front)]), Do::Show(4));
         assert_eq!(click(&[(4, &open), (6, &away)]), Do::Show(4));
         assert_eq!(click(&[(4, &away), (6, &away)]), Do::Show(6));
+    }
+
+    #[test]
+    fn windows_on_other_desktops() {
+        let here = About { desks: vec!["a".into()], ..window(0) };
+        assert!(here.on("a") && !here.on("b") && here.on(""));
+        assert!(window(0).on("b") && !window(MINIMIZED).on("b"));
     }
 
     #[test]

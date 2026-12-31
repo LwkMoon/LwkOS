@@ -13,7 +13,7 @@ use crate::theme::*;
 use crate::top::{battery, network, speaker};
 use chrono::{Datelike, Days, Local, Months, NaiveDate};
 use std::time::{Duration, Instant};
-use tiny_skia::Color;
+use tiny_skia::{Color, Pixmap};
 
 /// The room it may use on the screen.
 pub const WIDTH: u32 = 520;
@@ -78,6 +78,8 @@ pub enum Pop {
     Blue(String, bool, Option<u8>),
     /// The time is up. True after work, false after a break.
     Timer(bool),
+    /// A screenshot, small, and whether it was copied. None if there is none.
+    Shot(Option<Pixmap>, bool),
     Notice(Notice),
 }
 
@@ -87,6 +89,7 @@ impl Pop {
             Pop::Notice(n) if n.buttons().next().is_some() => (420.0, 112.0),
             Pop::Notice(_) => (420.0, 74.0),
             Pop::Timer(_) => (340.0, 44.0),
+            Pop::Shot(Some(_), _) => (340.0, 80.0),
             _ => (300.0, 44.0),
         }
     }
@@ -96,6 +99,7 @@ impl Pop {
         match self {
             Pop::Notice(n) => n.stays,
             Pop::Timer(_) => Some(Duration::from_secs(10)),
+            Pop::Shot(..) => Some(Duration::from_secs(4)),
             Pop::Sound(..) | Pop::Light(_) => Some(Duration::from_millis(1600)),
             _ => Some(Duration::from_millis(2600)),
         }
@@ -103,7 +107,7 @@ impl Pop {
 
     /// The answer to something you just did. Quiet mode lets it through.
     pub fn own(&self) -> bool {
-        matches!(self, Pop::Sound(..) | Pop::Light(_) | Pop::Mic(_) | Pop::Timer(_))
+        matches!(self, Pop::Sound(..) | Pop::Light(_) | Pop::Mic(_) | Pop::Timer(_) | Pop::Shot(..))
     }
 
     /// Hovering keeps it open instead of opening the notch.
@@ -700,6 +704,18 @@ impl Notch {
                 words(if *work { "Time for a break" } else { "Back to work" }, "Click to start", white);
                 signs::clock(c, x, y, rgb(GOLD, 1.0));
                 self.spots.push((r, Press::Go));
+            }
+            Pop::Shot(Some(small), copied) => {
+                let picture = Rect::new(r.x + 14.0, r.y + 12.0, 100.0, r.h - 24.0);
+                c.cover(small, picture, 8.0);
+                c.outline(picture.grow(-0.5), 8.0, 1.0, rgb(AMBER, 0.5));
+                let x = r.x + 128.0;
+                c.text(shown.font, if *copied { "Saved and copied" } else { "Screenshot saved" }, x, r.cy() - 10.0, 14.0, white);
+                c.text(shown.font, "Pictures, Screenshots", x, r.cy() + 11.0, 12.5, rgb(DIM, 1.0));
+            }
+            Pop::Shot(None, _) => {
+                words("No screenshot", "Something went wrong", rgb(RED, 1.0));
+                signs::cross(c, x, y, rgb(RED, 1.0));
             }
             Pop::Notice(n) => self.notice(c, shown, n, r),
         }

@@ -1,0 +1,10 @@
+{
+    "KPackageStructure": "KWin/WindowSwitcher",
+    "KPlugin": {
+        "Authors": [{ "Name": "LwkMoon" }],
+        "Description": "The open apps as tiles of the dock",
+        "Id": "lwkswitcher",
+        "License": "MIT",
+        "Name": "LwkSwitcher"
+    }
+}

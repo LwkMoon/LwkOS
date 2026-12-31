@@ -16,6 +16,7 @@ mod pace;
 mod paint;
 mod settings;
 mod shell;
+mod shot;
 mod signs;
 mod status;
 mod theme;

@@ -79,6 +79,7 @@ pub enum Act {
     Sleep,
     Restart,
     Off,
+    Shot,
 }
 
 struct Page {
@@ -88,13 +89,14 @@ struct Page {
     act: Act,
 }
 
-const PAGES: [Page; 6] = [
+const PAGES: [Page; 7] = [
     Page { name: "Switches", also: "settings options preferences glass halo clock stars dock", act: Act::Switches },
     Page { name: "Next wallpaper", also: "background desktop picture", act: Act::Wallpaper },
     Page { name: "Test drive", also: "fps speed smooth benchmark", act: Act::TestDrive },
     Page { name: "Sleep", also: "suspend standby", act: Act::Sleep },
     Page { name: "Restart", also: "reboot", act: Act::Restart },
     Page { name: "Shut down", also: "power off poweroff", act: Act::Off },
+    Page { name: "Take a screenshot", also: "snip capture picture screen print", act: Act::Shot },
 ];
 
 impl Act {

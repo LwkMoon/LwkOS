@@ -98,7 +98,7 @@ def inside(what, wait=30):
     return file_says(f"out-do-{asked}").strip()
 
 def as_user(what):
-    return "runuser -u lwk -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus " + what
+    return "runuser -u lwk -- env HOME=/home/lwk XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus " + what
 
 def file_says(name):
     path = f"{share}/{name}"
@@ -365,6 +365,91 @@ if up:
         time.sleep(1)
         chord("meta_l", "q")
         check(until_true(lambda: windows() == "0"), "Command and Q quit it")
+
+        # Command and Tab, held down like a hand would.
+        def button(name, down, kind="key"):
+            data = {"button": name, "down": down} if kind == "btn" else {"key": {"type": "qcode", "data": name}, "down": down}
+            qmp("input-send-event", events=[{"type": kind, "data": data}])
+            time.sleep(0.12)
+        started = " > /dev/null 2>&1 &"
+        inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot") + started)
+        time.sleep(1.5)
+        inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot --app-id=btop --title=btop btop") + started)
+        check(until_true(lambda: windows() == "2"), "two apps are open")
+        time.sleep(2)
+        TITLE = (30, 0, 300, 30)
+        before = shot("60-two-apps")
+        button("meta_l", True)
+        button("tab", True)
+        button("tab", False)
+        time.sleep(1)
+        held = shot("61-switcher")
+        button("meta_l", False)
+        time.sleep(1)
+        after = shot("62-switched")
+        check(differs(before, held, (480, 290, 890, 480)) > 15000, "Command and Tab show the open apps")
+        check(differs(before, after, TITLE) > 40, "and go to the other one")
+        chord("meta_l", "tab")
+        time.sleep(1)
+        check(differs(before, shot("63-back"), TITLE) < 20, "a short press goes back")
+        for line in inside("ls /run/user/1000/lwkos; journalctl -b --no-pager | grep -iE 'tabbox|switcher|main.qml|screenshot' | tail -12").splitlines():
+            print("      " + line)
+
+        # Screenshots like on a Mac.
+        folder = "/home/lwk/Pictures/Screenshots"
+        count = lambda: inside(f"ls {folder} 2>/dev/null | wc -l")
+        def newest():
+            time.sleep(0.5)
+            inside(f'cp "$(ls -t {folder}/*.png | head -1)" /run/share/newest.png; chmod 644 /run/share/newest.png')
+            return Image.open(f"{share}/newest.png").convert("RGB")
+        def drag(a, b):
+            move(*a)
+            time.sleep(0.4)
+            button("left", True, "btn")
+            for i in range(1, 6):
+                move(a[0] + (b[0] - a[0]) * i / 5, a[1] + (b[1] - a[1]) * i / 5)
+                time.sleep(0.1)
+        screen = shot("64-before")
+        chord("meta_l", "shift", "3")
+        check(until_true(lambda: count() == "1"), "Command, Shift and 3 save a screenshot")
+        shot("65-saved")
+        if count() == "1":
+            picture = newest()
+            check(picture.size == (WIDTH, HEIGHT) and differs(screen, picture, (0, 40, 400, 700)) < 2500, f"it shows the screen: {picture.size}")
+            check("image/png" in inside(as_user("env WAYLAND_DISPLAY=wayland-0 wl-paste --list-types")), "and it is on the clipboard")
+        time.sleep(4)
+        chord("meta_l", "shift", "4")
+        time.sleep(1.2)
+        shot("66-part")
+        drag((300, 250), (700, 450))
+        time.sleep(0.4)
+        shot("67-dragged")
+        button("left", False, "btn")
+        check(until_true(lambda: count() == "2"), "Command, Shift and 4 save a part")
+        if count() == "2":
+            size = newest().size
+            check(abs(size[0] - 400) <= 2 and abs(size[1] - 200) <= 2, f"as large as it was drawn: {size}")
+        time.sleep(4)
+        chord("meta_l", "shift", "5")
+        time.sleep(1.2)
+        shot("68-buttons")
+        click(630, HEIGHT - 96)
+        move(683, 300)
+        time.sleep(0.6)
+        shot("69-window")
+        click(683, 300)
+        check(until_true(lambda: count() == "3"), "Command, Shift and 5 save a window")
+        if count() == "3":
+            size = newest().size
+            check(200 < size[0] < WIDTH and 150 < size[1] < HEIGHT, f"only the window: {size}")
+        chord("meta_l", "shift", "4")
+        time.sleep(1)
+        keys("esc")
+        time.sleep(1)
+        check(count() == "3", "Escape takes none")
+        inside("pkill -x btop; pkill -x foot")
+        until_true(lambda: windows() == "0")
+        time.sleep(1)
 
         # All windows at a glance, by keys and by fingers on a touchpad that is not there.
         desktop = lambda: inside(as_user("busctl --user get-property org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager current"))

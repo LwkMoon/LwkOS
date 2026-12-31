@@ -236,6 +236,45 @@ pub fn icon_on_tile(c: &mut Canvas, font: &Type, shelf: &Shelf, id: &str, name: 
     }
 }
 
+/// Leaves the tiles and names of the apps for LwkSwitcher, which is a part of
+/// KWin and could not draw them the same way.
+pub fn leave_tiles(shelf: &Shelf) {
+    let Some(folder) = std::env::var_os("XDG_RUNTIME_DIR").map(|d| std::path::PathBuf::from(d).join("lwkos")) else { return };
+    if std::fs::create_dir_all(&folder).is_err() {
+        return;
+    }
+    let mut font = None;
+    for app in &shelf.apps {
+        for key in tile_keys(&app.id, &app.class) {
+            let tile = folder.join(format!("{key}.png"));
+            if tile.exists() {
+                continue;
+            }
+            let font = font.get_or_insert_with(Type::load);
+            let all = Rect::new(0.0, 0.0, 72.0, 72.0);
+            let wide = font.width(&app.name, 15.0).ceil().clamp(1.0, 600.0) as u32 + 2;
+            let (Some(mut c), Some(mut name)) = (Canvas::new(72, 72, 2), Canvas::new(wide, 22, 2)) else { continue };
+            c.tile(all);
+            icon_on_tile(&mut c, font, shelf, &app.id, &app.name, all);
+            name.text(font, &app.name, 1.0, 11.0, 15.0, rgb(CREAM, 1.0));
+            // The tile last: it says that both are there.
+            let done = crate::icons::write(&name.map, &folder.join(format!("{key}.name.png")));
+            if done.and_then(|_| crate::icons::write(&c.map, &tile)).is_none() {
+                eprintln!("cannot leave the tile of {key}");
+            }
+        }
+    }
+}
+
+/// What the windows of an app may call themselves, in small letters.
+fn tile_keys(id: &str, class: &str) -> Vec<String> {
+    let mut keys: Vec<String> = [id, class, id.rsplit('.').next().unwrap_or(id)].iter().map(|k| k.to_lowercase()).collect();
+    keys.retain(|k| !k.is_empty() && !k.contains('/'));
+    keys.sort();
+    keys.dedup();
+    keys
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -244,6 +283,13 @@ mod tests {
     fn shelf(n: usize) -> Shelf {
         let app = |i| App { id: format!("a{i}"), name: format!("App {i}"), ..App::default() };
         Shelf { apps: (0..n).map(app).collect(), ..Shelf::default() }
+    }
+
+    #[test]
+    fn names_for_the_tiles() {
+        assert_eq!(tile_keys("org.kde.Kate", "kate"), ["kate", "org.kde.kate"]);
+        assert_eq!(tile_keys("foot", ""), ["foot"]);
+        assert!(tile_keys("../a/b", "").is_empty());
     }
 
     #[test]

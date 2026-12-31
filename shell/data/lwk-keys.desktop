@@ -5,7 +5,7 @@ Exec=/usr/bin/lwk
 StartupNotify=false
 X-KDE-StartupNotify=false
 X-KDE-GlobalShortcutType=Service
-Actions=louder;quieter;mute;mic;brighter;darker;play;next;previous;notch;quit;hide;
+Actions=louder;quieter;mute;mic;brighter;darker;play;next;previous;notch;quit;hide;screenshot;snip;capture;
 
 [Desktop Action louder]
 Name=Louder
@@ -66,3 +66,18 @@ X-KDE-Shortcuts=Meta+Q
 Name=Hide the app in front
 Exec=/usr/bin/lwk hide
 X-KDE-Shortcuts=Meta+H
+
+[Desktop Action screenshot]
+Name=Take a screenshot
+Exec=/usr/bin/lwk screenshot
+X-KDE-Shortcuts=Meta+Shift+3,Meta+#,Print
+
+[Desktop Action snip]
+Name=Take a screenshot of a part
+Exec=/usr/bin/lwk snip
+X-KDE-Shortcuts=Meta+Shift+4,Meta+$,Meta+Shift+S
+
+[Desktop Action capture]
+Name=Choose what a screenshot shows
+Exec=/usr/bin/lwk capture
+X-KDE-Shortcuts=Meta+Shift+5,Meta+%

@@ -1,11 +1,13 @@
 //! The dock, the menu bar, the menus and the wallpaper.
 
 mod notch;
+mod pick;
 
 use crate::air::{self, Air, Lock, Net, Radio};
 use crate::apps::run as spawn;
 use crate::find::{Act, Hit, Used};
 use crate::icons::{self, Shelf};
+use crate::launcher::leave_tiles;
 use crate::launcher::{self, Launcher, Step, icon_on_tile};
 use crate::menu::{self, Order, Row, Side, Slide};
 use crate::motion::{HOP, Placed, Slot, Spring, Wave, hop, row};
@@ -15,6 +17,7 @@ use crate::notices::{Said, Voice};
 use crate::pace::Pace;
 use crate::paint::{Canvas, Rect, Type};
 use crate::settings::{Settings, path};
+use crate::shot::Seen;
 use crate::status::{self, Network, Status};
 use crate::theme::*;
 use crate::top::{self, Spot, Top};
@@ -57,6 +60,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant, SystemTime};
 use std::{fs, thread};
+use tiny_skia::Pixmap;
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, delegate_noop,
     globals::registry_queue_init,
@@ -105,6 +109,10 @@ enum News {
     Radio(Result<(), String>),
     /// Whether the microphone is off now.
     Mic(bool),
+    /// The screen, for a screenshot, or why there is none.
+    Shot(Result<Seen, String>, pick::Ask),
+    /// A small one of what was saved.
+    Kept(Result<Pixmap, String>),
 }
 
 pub fn run(drive: bool) -> Fallible<()> {
@@ -207,6 +215,7 @@ pub fn run(drive: bool) -> Fallible<()> {
         bar: Sheet::new(bar),
         top: None,
         popup: None,
+        pick: None,
         compositor,
         layers,
         shm,
@@ -223,6 +232,7 @@ pub fn run(drive: bool) -> Fallible<()> {
         shelf_at: Instant::now(),
         used: Used::load(),
         windows: Vec::new(),
+        stack: Vec::new(),
         front: (String::new(), String::new()),
         status: Status::default(),
         air: Air::default(),
@@ -407,6 +417,8 @@ struct Shell {
     bar: Sheet,
     top: Option<(Sheet, Top)>,
     popup: Option<Popup>,
+    /// Somebody is choosing what a screenshot shows.
+    pick: Option<pick::Pick>,
     compositor: CompositorState,
     layers: LayerShell,
     shm: Shm,
@@ -424,6 +436,8 @@ struct Shell {
     shelf_at: Instant,
     used: Used,
     windows: Vec<Window>,
+    /// Which window lies on top: the last one.
+    stack: Vec<String>,
     /// The app in front, and the title of its window.
     front: (String, String),
     status: Status,
@@ -521,6 +535,9 @@ impl Shell {
                 "play" => self.play("PlayPause"),
                 "next" => self.play("Next"),
                 "previous" => self.play("Previous"),
+                "screenshot" => self.shoot(pick::Ask::Nothing, Duration::ZERO),
+                "snip" => self.shoot(pick::Ask::Part, Duration::ZERO),
+                "capture" => self.shoot(pick::Ask::Buttons, Duration::ZERO),
                 _ => {}
             },
             News::Music(track) => {
@@ -561,6 +578,8 @@ impl Shell {
                 self.dirty_popup();
             }
             News::Mic(off) => self.pop(Pop::Mic(off)),
+            News::Shot(seen, ask) => self.hear_shot(seen, ask),
+            News::Kept(result) => self.shot_done(result),
         }
         self.show();
     }
@@ -568,7 +587,11 @@ impl Shell {
     fn look_for_apps(&mut self) {
         self.shelf_at = Instant::now();
         let to = self.news.clone();
-        thread::spawn(move || to.send(News::Shelf(Shelf::read())));
+        thread::spawn(move || {
+            let shelf = Shelf::read();
+            let _ = to.send(News::Shelf(shelf.clone()));
+            leave_tiles(&shelf);
+        });
     }
 
     /// What a window belongs to: the id of an app, or its own name.
@@ -676,7 +699,8 @@ impl Shell {
     fn sheets(&mut self) -> impl Iterator<Item = &mut Sheet> {
         let top = self.top.as_mut().map(|t| &mut t.0);
         let popup = self.popup.as_mut().map(|p| &mut p.sheet);
-        [Some(&mut self.back), Some(&mut self.bar), top, self.island.as_mut(), popup].into_iter().flatten()
+        let pick = self.pick.as_mut().map(|p| &mut p.sheet);
+        [Some(&mut self.back), Some(&mut self.bar), top, self.island.as_mut(), popup, pick].into_iter().flatten()
     }
 
     fn redraw_all(&mut self) {
@@ -850,6 +874,11 @@ impl Shell {
             Act::Switches => self.open(Kind::Switches(0)),
             Act::Wallpaper => self.next_wallpaper(),
             Act::TestDrive => self.start_drive(),
+            Act::Shot => {
+                self.close();
+                // The menu has to be gone from the screen.
+                self.shoot(pick::Ask::Buttons, Duration::from_millis(350));
+            }
             Act::Sleep => {
                 self.close();
                 spawn(Command::new("systemctl").arg("suspend"));
@@ -1111,6 +1140,10 @@ impl Shell {
     }
 
     fn press(&mut self, event: &KeyEvent) {
+        if self.pick.is_some() {
+            self.press_pick(event);
+            return self.show();
+        }
         if self.popup.as_ref().is_some_and(|p| matches!(p.kind, Kind::Key(_))) {
             self.press_key_for_net(event);
             return self.show();
@@ -1154,7 +1187,7 @@ impl Shell {
     /// Draws whatever changed.
     fn show(&mut self) {
         let result = self.show_back().and_then(|_| self.show_dock()).and_then(|_| self.show_top());
-        let result = result.and_then(|_| self.show_notch()).and_then(|_| self.show_popup());
+        let result = result.and_then(|_| self.show_notch()).and_then(|_| self.show_popup()).and_then(|_| self.show_pick());
         if let Err(e) = result {
             eprintln!("lwkshell could not draw: {e}");
             self.signal.stop();
@@ -1456,6 +1489,8 @@ impl LayerShellHandler for Shell {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
         if self.popup.as_ref().is_some_and(|p| p.sheet.is(layer.wl_surface())) {
             self.close();
+        } else if self.pick.as_ref().is_some_and(|p| p.sheet.is(layer.wl_surface())) {
+            self.pick = None;
         } else {
             // The screen is gone. The session starts the shell again.
             self.signal.stop();
@@ -1475,6 +1510,10 @@ impl PointerHandler for Shell {
     fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
         for e in events {
             let (x, y) = (e.position.0 as f32, e.position.1 as f32);
+            if self.pick.as_ref().is_some_and(|p| p.sheet.is(&e.surface)) {
+                self.point_pick(x, y, &e.kind);
+                continue;
+            }
             let dock = self.bar.is(&e.surface);
             let top = self.top.as_ref().is_some_and(|t| t.0.is(&e.surface));
             let popup = self.popup.as_ref().is_some_and(|p| p.sheet.is(&e.surface));
@@ -1606,6 +1645,9 @@ impl KeyboardHandler for Shell {
             self.close();
             self.show();
         }
+        if self.pick.as_ref().is_some_and(|p| p.sheet.is(surface)) {
+            self.pick = None;
+        }
     }
 
     fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, event: KeyEvent) {
@@ -1671,9 +1713,14 @@ impl Dispatch<OrgKdePlasmaWindowManagement, ()> for Shell {
         _: &Connection,
         qh: &QueueHandle<Self>,
     ) {
-        if let org_kde_plasma_window_management::Event::WindowWithUuid { uuid, .. } = event {
-            let handle = manager.get_window_by_uuid(uuid, qh, ());
-            shell.windows.push(Window { handle, about: About::default() });
+        use org_kde_plasma_window_management::Event;
+        match event {
+            Event::WindowWithUuid { uuid, .. } => {
+                let handle = manager.get_window_by_uuid(uuid.clone(), qh, ());
+                shell.windows.push(Window { handle, uuid, about: About::default() });
+            }
+            Event::StackingOrderUuidChanged { uuids } => shell.stack = uuids.split(';').map(String::from).collect(),
+            _ => {}
         }
     }
 }
@@ -1695,6 +1742,8 @@ impl Dispatch<OrgKdePlasmaWindow, ()> for Shell {
             Event::AppIdChanged { app_id } => about.app = app_id,
             Event::StateChanged { flags } => about.flags = flags,
             Event::Geometry { x, y, width, height } => about.at = (x, y, width as i32, height as i32),
+            Event::VirtualDesktopEntered { id } => about.desks.push(id),
+            Event::VirtualDesktopLeft { is } => about.desks.retain(|d| *d != is),
             Event::InitialState => about.known = true,
             Event::Unmapped => {
                 handle.destroy();
