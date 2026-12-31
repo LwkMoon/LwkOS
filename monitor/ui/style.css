@@ -74,6 +74,14 @@ b, strong, h1, .n { font-variant-numeric: tabular-nums; }
 .who em { flex: none; padding: 1px 7px; border-radius: 6px; font-style: normal; font-size: 11px; color: var(--amber); background: rgba(244, 200, 119, .12); }
 .part .who span { color: #cfc8bb; }
 .title { padding: 12px 16px 5px; color: var(--dim); font-size: 12px; font-weight: 600; }
+#list.starts #heads, #list.starts #rows { display: none; }
+#start { padding: 8px 6px 12px; }
+#start .row { grid-template-columns: minmax(0, 1fr) auto; height: 42px; padding-right: 10px; }
+#start p { margin: 0; padding: 4px 12px 8px; color: var(--dim); }
+.switch { position: relative; width: 38px; height: 22px; border-radius: 11px; background: #3a362f; transition: background .15s; }
+.switch::after { content: ""; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: #bdb6a8; transition: transform .15s, background .15s; }
+.switch.on { background: var(--gold); }
+.switch.on::after { background: #fff; transform: translateX(16px); }
 #none { padding: 28px; text-align: center; color: var(--dim); }
 
 #one { width: 312px; flex: none; display: flex; flex-direction: column; gap: 12px; padding: 14px; overflow-y: auto; border-radius: 16px; background: var(--tile); border: 1px solid var(--line); scrollbar-width: thin; scrollbar-color: #4a4234 transparent; animation: come .16s ease-out; }

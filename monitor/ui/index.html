@@ -11,7 +11,7 @@
     <div id="facts"></div>
   </section>
   <div id="bar">
-    <div class="seg" id="view" role="group" aria-label="Which list"><button data-v="apps">Apps</button><button data-v="all">Everything</button><button data-v="tree">Tree</button></div>
+    <div class="seg" id="view" role="group" aria-label="Which list"><button data-v="apps">Apps</button><button data-v="all">Everything</button><button data-v="tree">Tree</button><button data-v="start">At the start</button></div>
     <label id="find"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/></svg><input type="text" placeholder="Search" aria-label="Search" spellcheck="false" autocomplete="off"></label>
     <span id="count"></span>
     <div class="seg" id="pace" role="group" aria-label="How often"><button data-v="1000" title="Every second">1 s</button><button data-v="2000" title="Every 2 seconds, light on the battery">2 s</button><button data-v="5000" title="Every 5 seconds">5 s</button><button data-v="0" title="Stop the picture">Hold</button></div>
@@ -20,6 +20,7 @@
     <div id="list" tabindex="0" role="grid" aria-label="What is running">
       <div id="heads" role="row"></div>
       <div id="rows"></div>
+      <div id="start" hidden></div>
       <p id="none" hidden>Nothing here is called that.</p>
     </div>
     <aside id="one" hidden></aside>

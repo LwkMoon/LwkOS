@@ -311,6 +311,14 @@ def monitor():
     time.sleep(1)
     shot("7-ended")
     check(ended, "it ends what was picked")
+    # What starts by itself.
+    click(x(262), y(222 + 24))
+    time.sleep(2)
+    shot("8-starts")
+    inside(as_user("mkdir -p /home/lwk/.config/autostart") + "; " + as_user("cp /usr/share/applications/foot.desktop /home/lwk/.config/autostart/"))
+    inside("pkill -x foot")
+    print("      " + inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwkmonitor --start") + " 2>&1").replace("\n", "\n      "))
+    check(until_true(lambda: "foot" in there(), 8), "what is switched on starts by itself")
     # What it costs while it is open and seen.
     cost = inside("a=$(cat /proc/$(pgrep -x lwkmonitor)/stat | cut -d' ' -f14,15 | tr ' ' '+'); w=$(cat /proc/$(pgrep -x WebKitWebProces | head -1)/stat | cut -d' ' -f14,15 | tr ' ' '+'); "
                   "sleep 10; b=$(cat /proc/$(pgrep -x lwkmonitor)/stat | cut -d' ' -f14,15 | tr ' ' '+'); v=$(cat /proc/$(pgrep -x WebKitWebProces | head -1)/stat | cut -d' ' -f14,15 | tr ' ' '+'); echo $((b-a)) $((v-w))")

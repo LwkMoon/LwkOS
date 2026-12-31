@@ -2,6 +2,7 @@
 //! looks is a web page. This gives it a window and tells it the numbers.
 
 mod pulse;
+mod start;
 mod tasks;
 
 #[path = "../../shell/src/apps.rs"]
@@ -15,8 +16,8 @@ use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 use std::{env, fs, thread};
 use webkit2gtk::{
-    SecurityManagerExt, SettingsExt, URISchemeRequest, URISchemeRequestExt, UserContentManager,
-    UserContentManagerExt, WebContext, WebContextExt, WebView, WebViewExt,
+    SecurityManagerExt, SettingsExt, URISchemeRequest, URISchemeRequestExt, UserContentManager, UserContentManagerExt, WebContext,
+    WebContextExt, WebView, WebViewExt,
 };
 
 const ID: &str = "lwkmonitor";
@@ -25,24 +26,17 @@ macro_rules! page {
     ($($name:literal),* $(,)?) => { [$(($name, include_bytes!(concat!("../ui/", $name)).as_slice())),*] };
 }
 
-static PAGE: [(&str, &[u8]); 7] = page![
-    "detail.js",
-    "graph.js",
-    "host.js",
-    "index.html",
-    "main.js",
-    "style.css",
-    "sums.js"
-];
+static PAGE: [(&str, &[u8]); 8] = page!["detail.js", "graph.js", "host.js", "index.html", "main.js", "starts.js", "style.css", "sums.js"];
 
 static LOOKS: Mutex<Option<(pulse::Pulse, tasks::Tasks)>> = Mutex::new(None);
 
 fn main() {
+    // Called once after you log in.
+    if env::args().nth(1).as_deref() == Some("--start") {
+        return start::everything();
+    }
     glib::set_prgname(Some(ID));
-    let app = gtk::Application::new(
-        Some("io.github.lwkmoon.LwkMonitor"),
-        gio::ApplicationFlags::empty(),
-    );
+    let app = gtk::Application::new(Some("io.github.lwkmoon.LwkMonitor"), gio::ApplicationFlags::empty());
     // Opened twice, the first one comes to the front.
     app.connect_activate(|app| match app.active_window() {
         Some(window) => window.present(),
@@ -67,18 +61,9 @@ fn build(app: &gtk::Application) {
     let manager = UserContentManager::new();
     let settings = webkit2gtk::Settings::new();
     settings.set_enable_write_console_messages_to_stdout(env::var_os("LWK_TALK").is_some());
-    let view = WebView::builder()
-        .web_context(&context)
-        .user_content_manager(&manager)
-        .settings(&settings)
-        .build();
+    let view = WebView::builder().web_context(&context).user_content_manager(&manager).settings(&settings).build();
     // The same black as the page, so nothing flashes while it opens.
-    view.set_background_color(&gdk::RGBA::new(
-        11.0 / 255.0,
-        10.0 / 255.0,
-        9.0 / 255.0,
-        1.0,
-    ));
+    view.set_background_color(&gdk::RGBA::new(11.0 / 255.0, 10.0 / 255.0, 9.0 / 255.0, 1.0));
     // The menu of a web page has nothing to do here.
     view.connect_context_menu(|_, _, _, _| true);
     let answers = view.downgrade();
@@ -89,17 +74,11 @@ fn build(app: &gtk::Application) {
         let Ok(v) = serde_json::from_str::<Value>(&said) else {
             return;
         };
-        let (id, name, args) = (
-            v["id"].as_u64().unwrap_or(0),
-            v["name"].as_str().unwrap_or("").to_string(),
-            v["args"].clone(),
-        );
+        let (id, name, args) = (v["id"].as_u64().unwrap_or(0), v["name"].as_str().unwrap_or("").to_string(), v["args"].clone());
         let answers = answers.clone();
         // Reading what 200 programs do takes a moment, so the window goes on meanwhile.
         glib::spawn_future_local(async move {
-            let result = gio::spawn_blocking(move || call(&name, &args))
-                .await
-                .unwrap_or_else(|_| Err("failed".into()));
+            let result = gio::spawn_blocking(move || call(&name, &args)).await.unwrap_or_else(|_| Err("failed".into()));
             let (good, value) = match result {
                 Ok(v) => (true, v),
                 Err(e) => (false, json!(e)),
@@ -119,10 +98,7 @@ fn build(app: &gtk::Application) {
 
 /// JSON is also a value in JavaScript, except that these two end a line there.
 fn safe(value: &Value) -> String {
-    value
-        .to_string()
-        .replace('\u{2028}', "\\u2028")
-        .replace('\u{2029}', "\\u2029")
+    value.to_string().replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029")
 }
 
 /// Hands out the page and the pictures of the apps. There is nothing else to get here.
@@ -136,10 +112,7 @@ fn serve(request: &URISchemeRequest) {
                 let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from_owned(bytes));
                 request.finish(&stream, long, Some(kind));
             }
-            None => request.finish_error(&mut glib::Error::new(
-                gio::IOErrorEnum::NotFound,
-                "no picture",
-            )),
+            None => request.finish_error(&mut glib::Error::new(gio::IOErrorEnum::NotFound, "no picture")),
         };
     }
     match PAGE.iter().find(|p| p.0 == name) {
@@ -152,10 +125,7 @@ fn serve(request: &URISchemeRequest) {
             let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from_static(bytes));
             request.finish(&stream, bytes.len() as i64, Some(kind));
         }
-        None => request.finish_error(&mut glib::Error::new(
-            gio::IOErrorEnum::NotFound,
-            "not here",
-        )),
+        None => request.finish_error(&mut glib::Error::new(gio::IOErrorEnum::NotFound, "not here")),
     }
 }
 
@@ -163,21 +133,15 @@ fn serve(request: &URISchemeRequest) {
 fn picture(id: &str) -> Option<(Vec<u8>, &'static str)> {
     // The desktop made a tile of every app, so it looks the same here.
     let key = id.to_lowercase();
-    let tile =
-        env::var_os("XDG_RUNTIME_DIR").map(|d| PathBuf::from(d).join(format!("lwkos/{key}.png")));
-    if let Some(bytes) = tile
-        .filter(|_| !key.contains(['/', '.']))
-        .and_then(|t| fs::read(t).ok())
-    {
+    let tile = env::var_os("XDG_RUNTIME_DIR").map(|d| PathBuf::from(d).join(format!("lwkos/{key}.png")));
+    if let Some(bytes) = tile.filter(|_| !key.contains(['/', '.'])).and_then(|t| fs::read(t).ok()) {
         return Some((bytes, "image/png"));
     }
     let icon = apps::installed().into_iter().find(|a| a.id == id)?.icon;
     let file = if icon.starts_with('/') {
         PathBuf::from(icon)
     } else {
-        gtk::IconTheme::default()?
-            .lookup_icon(&icon, 64, gtk::IconLookupFlags::empty())?
-            .filename()?
+        gtk::IconTheme::default()?.lookup_icon(&icon, 64, gtk::IconLookupFlags::empty())?.filename()?
     };
     let kind = match file.extension()?.to_str()? {
         "svg" => "image/svg+xml",
@@ -187,13 +151,13 @@ fn picture(id: &str) -> Option<(Vec<u8>, &'static str)> {
     Some((fs::read(file).ok().filter(|b| b.len() < 4_000_000)?, kind))
 }
 
-fn settings() -> Option<PathBuf> {
+pub fn config() -> Option<PathBuf> {
     let home = || Some(PathBuf::from(env::var_os("HOME")?).join(".config"));
-    let folder = env::var_os("XDG_CONFIG_HOME")
-        .filter(|d| !d.is_empty())
-        .map(PathBuf::from)
-        .or_else(home)?;
-    Some(folder.join("lwkos/monitor.json"))
+    env::var_os("XDG_CONFIG_HOME").filter(|d| !d.is_empty()).map(PathBuf::from).or_else(home)
+}
+
+fn settings() -> Option<PathBuf> {
+    Some(config()?.join("lwkos/monitor.json"))
 }
 
 fn call(name: &str, args: &Value) -> Result<Value, String> {
@@ -213,35 +177,23 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
             look["groups"] = all["groups"].clone();
             Ok(look)
         }
-        "about" => tasks.about(
-            args["pid"]
-                .as_u64()
-                .and_then(|p| u32::try_from(p).ok())
-                .ok_or("gone")?,
-        ),
+        "about" => tasks.about(args["pid"].as_u64().and_then(|p| u32::try_from(p).ok()).ok_or("gone")?),
         "act" => tasks::act(args["what"].as_str().unwrap_or(""), &args["who"]),
-        "load" => Ok(settings()
-            .and_then(|p| fs::read_to_string(p).ok())
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or(Value::Null)),
+        "starts" => Ok(start::list()),
+        "start" => start::set(args["id"].as_str().unwrap_or(""), args["on"].as_bool().unwrap_or(false)).map(|()| Value::Null),
+        "load" => {
+            Ok(settings().and_then(|p| fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null))
+        }
         "save" => {
             let path = settings().ok_or("failed")?;
             let _ = path.parent().map(fs::create_dir_all);
-            fs::write(path, args["what"].to_string())
-                .map(|()| Value::Null)
-                .map_err(|e| e.to_string())
+            fs::write(path, args["what"].to_string()).map(|()| Value::Null).map_err(|e| e.to_string())
         }
         "show" => {
             // Opens the folder something is in.
             let file = PathBuf::from(args["file"].as_str().unwrap_or(""));
-            let folder = if file.is_dir() {
-                file
-            } else {
-                file.parent().ok_or("gone")?.to_path_buf()
-            };
-            Ok(json!(
-                folder.is_dir() && apps::run(std::process::Command::new("xdg-open").arg(folder))
-            ))
+            let folder = if file.is_dir() { file } else { file.parent().ok_or("gone")?.to_path_buf() };
+            Ok(json!(folder.is_dir() && apps::run(std::process::Command::new("xdg-open").arg(folder))))
         }
         _ => Err(format!("{name}: unknown")),
     }

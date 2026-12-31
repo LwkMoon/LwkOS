@@ -121,6 +121,15 @@ fn read_folder(dir: &Path, before: &str, language: &str, found: &mut HashMap<Str
 
 /// None if the app should not be shown.
 fn parse(id: &str, text: &str, language: &str) -> Option<App> {
+    describe(id, text, language, true)
+}
+
+/// The same for what starts by itself, which nobody has to see.
+pub fn starter(id: &str, text: &str) -> Option<App> {
+    describe(id, text, &env::var("LANG").unwrap_or_default(), false)
+}
+
+fn describe(id: &str, text: &str, language: &str, seen: bool) -> Option<App> {
     let mut keys: HashMap<&str, &str> = HashMap::new();
     let mut inside = false;
     for line in text.lines().map(str::trim) {
@@ -133,7 +142,7 @@ fn parse(id: &str, text: &str, language: &str) -> Option<App> {
     let get = |key: &str| keys.get(key).copied().unwrap_or_default();
     let yes = |key: &str| get(key) == "true";
     let lists = |key: &str| get(key).split(';').any(|d| d == DESKTOP);
-    if get("Type") != "Application" || yes("NoDisplay") || yes("Hidden") || lists("NotShowIn") {
+    if get("Type") != "Application" || (seen && yes("NoDisplay")) || yes("Hidden") || lists("NotShowIn") {
         return None;
     }
     if !get("OnlyShowIn").is_empty() && !lists("OnlyShowIn") {

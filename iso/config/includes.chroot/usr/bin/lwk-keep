@@ -1,5 +1,7 @@
 #!/bin/sh
 # Starts the shell again if it stops. Open windows stay open.
+# What you want to have open after you log in, once the dock is there.
+(sleep 4; lwkmonitor --start) &
 tries=0
 [ -n "${LWK_DRIVE:-}" ] && drive=--test-drive || drive=
 while [ "$tries" -lt 20 ]; do

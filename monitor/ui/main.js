@@ -3,6 +3,7 @@ import { invoke } from './host.js';
 import { draw } from './graph.js';
 import { bytes, find, group, keep, long, percent, rate, sort, top, tree } from './sums.js';
 import { createDetail } from './detail.js';
+import { createStarts } from './starts.js';
 
 const $ = (q) => document.querySelector(q);
 function el(name, props = {}, ...kids) {
@@ -145,6 +146,7 @@ function lines() {
 }
 
 function list() {
+  if (starts.show(settings.view === 'start')) return;
   let all = lines();
   // Rows don't jump away from under the mouse.
   if (hover && order.length) {
@@ -185,6 +187,7 @@ function current() {
 }
 
 const detail = createDetail({ box: $('#one'), ask: $('#ask'), pic, el, current, again: () => tick(), shut: () => pick(null) });
+const starts = createStarts({ list: $('#list'), el, pic, words: () => words });
 function pick(key) { picked = key; list(); detail.show(); }
 
 // ---- What you do ---------------------------------------------------------------
