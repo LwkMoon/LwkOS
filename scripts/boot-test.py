@@ -35,6 +35,8 @@ if mode == "direct":
             # The way into the running system, so tests need nothing in the ISO.
             "systemd.wants=lwktest.service boot=live components username=lwk hostname=lwkos console=ttyS0 systemd.journald.forward_to_console=1 lwk.drive"]
 cmd += ["-cdrom", iso]
+# A sound card, or there would only be a speaker that is not there.
+cmd += ["-audiodev", "none,id=sound", "-device", "ich9-intel-hda", "-device", "hda-duplex,audiodev=sound"]
 share = "/tmp/lwk-share"
 if mode == "direct":
     shutil.rmtree(share, ignore_errors=True)
@@ -275,6 +277,10 @@ if up:
                      "wpctl get-volume @DEFAULT_AUDIO_SINK@", "wpctl inspect @DEFAULT_AUDIO_SINK@", "sh -c 'wpctl set-volume @DEFAULT_AUDIO_SINK@ 40%; sleep 2; wpctl get-volume @DEFAULT_AUDIO_SINK@'"):
             print("####", what, "\n" + inside(as_user(what)), flush=True)
         print(inside("cat /proc/asound/cards; ls /dev/snd; id lwk; journalctl -b --no-pager | grep -iE 'wireplumber|pipewire|alsa|snd' | tail -30"), flush=True)
+        for key in ("volumedown", "volumedown", "audiomute", "volumeup"):
+            keys(key)
+            time.sleep(2)
+            print("####", key, inside(as_user("wpctl get-volume @DEFAULT_AUDIO_SINK@")), flush=True)
         os._exit(0)
         # The player starts, and the small notch grows.
         inside(as_user("/run/share/player play /run/share/cover.png") + " > /run/share/player.txt 2>&1 &")
