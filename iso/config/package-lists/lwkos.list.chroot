@@ -40,6 +40,7 @@ pipewire
 pipewire-pulse
 pipewire-alsa
 wireplumber
+rtkit
 libspa-0.2-bluetooth
 
 # Networks

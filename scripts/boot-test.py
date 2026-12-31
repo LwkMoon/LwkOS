@@ -293,7 +293,7 @@ if up:
         shot("23-next-track")
         keys("audioplay")
         check(until_true(lambda: "playing true" in file_says("player.txt")), "the play key plays")
-        for x, name in ((563, "24-notices-empty"), (639, "25-calendar"), (645, "26-focus")):
+        for x, name in ((555, "24-notices-empty"), (617, "25-calendar"), (488, "25-home"), (619, "26-focus")):
             click(x, 19)
             time.sleep(1.2)
             shot(name)
@@ -407,7 +407,8 @@ touch /tmp/leases; /run/share/busybox udhcpd /tmp/udhcpd.conf; sleep 3; nmcli de
         print("      " + said.replace("\n", "\n      "))
         state = lambda: inside("nmcli -g GENERAL.STATE dev show wlan0")
         inside(as_user("lwk wifi"))
-        time.sleep(8)
+        until_true(lambda: "LwkMoon" in inside("nmcli -g SSID dev wifi list ifname wlan0"), 30)
+        time.sleep(4)
         shot("30-networks")
         click(1200, 109)
         time.sleep(1.5)
