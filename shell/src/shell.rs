@@ -7,6 +7,7 @@ mod files;
 mod film;
 mod notch;
 mod pick;
+mod rest;
 mod stage;
 mod walls;
 
@@ -324,6 +325,7 @@ pub fn run(drive: bool) -> Fallible<()> {
         cover: (String::new(), None),
         ears: clips::Ears::new(&globals, &qh),
         reels: film::Reels::new(&globals, &qh),
+        rest: rest::Rest::new(&globals, &qh),
         hands: files::Hands::new(&globals, &qh),
         tray: Vec::new(),
         menu: tray::Menu::default(),
@@ -588,6 +590,7 @@ struct Shell {
     ears: clips::Ears,
     /// The recording of the screen.
     reels: film::Reels,
+    rest: rest::Rest,
     hands: files::Hands,
     /// The apps with an icon in the menu bar.
     tray: Vec<tray::Item>,
@@ -648,6 +651,7 @@ impl Shell {
                 "launcher" => self.toggle(Kind::Launcher),
                 "switches" => self.toggle(Kind::Switches(0)),
                 "drive" if self.drive.is_none() => self.start_drive(),
+                "lock" => self.lock(),
                 "notch" => self.toggle_notch(),
                 "wifi" => self.toggle(Kind::Nets),
                 "quit" => {
@@ -937,6 +941,7 @@ impl Shell {
         if now != self.read_at {
             self.read_at = now;
             self.settings = Settings::load();
+            self.fit_rest();
             self.dress_track();
             self.fit_top();
             self.wish();
@@ -967,6 +972,7 @@ impl Shell {
         }
         self.settings.apply();
         self.fit_keys();
+        self.fit_rest();
         self.dress_track();
         self.read_at = changed();
         self.time.clear();
@@ -1165,6 +1171,7 @@ impl Shell {
                 self.close();
                 self.shoot(pick::Ask::Color, Duration::from_millis(350));
             }
+            Act::Lock => self.lock(),
             Act::Sleep => {
                 self.close();
                 spawn(Command::new("systemctl").arg("suspend"));
@@ -2121,6 +2128,8 @@ impl SeatHandler for Shell {
     fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
     fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat, capability: Capability) {
         self.ears.listen(&seat, qh);
+        self.rest.meet(&seat);
+        self.fit_rest();
         self.hands.reach(&seat, qh);
         if capability == Capability::Pointer && self.pointer.is_none() {
             let surface = self.compositor.create_surface(qh);

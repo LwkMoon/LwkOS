@@ -15,4 +15,4 @@ for word in $(cat /proc/cmdline); do
         lwk.drive) export LWK_DRIVE=1 ;;
     esac
 done
-exec systemd-cat -t lwkos kwin_wayland --no-lockscreen --exit-with-session /usr/bin/lwk-keep
+exec systemd-cat -t lwkos kwin_wayland --exit-with-session /usr/bin/lwk-keep

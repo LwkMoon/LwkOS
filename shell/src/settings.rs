@@ -1,9 +1,10 @@
 //! What is switched on. Kept in `~/.config/lwkos/settings.json`.
 
+use crate::icons;
 use crate::screens::Way;
 use crate::today::{self, Place};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -123,6 +124,10 @@ pub struct Settings {
     pub glass: Glass,
     pub night: Night,
     pub power: Power,
+    /// Asks for the password after a break. Off on a stick, which has nothing to protect.
+    pub lock: bool,
+    /// After so many minutes without you the screen goes dark. Zero is never.
+    pub rest: u32,
     /// When the evening begins, and when it is over.
     pub night_from: String,
     pub night_to: String,
@@ -205,6 +210,8 @@ impl Default for Settings {
             glass: Glass::Bend,
             night: Night::Off,
             power: Power::Normal,
+            lock: !live(),
+            rest: 10,
             night_from: "19:00".into(),
             night_to: "06:00".into(),
             night_warmth: 4000,
@@ -266,12 +273,13 @@ pub const NOTCH_PAGE: usize = 3;
 pub const MORE_PAGE: usize = 4;
 
 /// Every switch: its name in the file, what the panel calls it, and its page.
-pub const SWITCHES: [(&str, &str, usize); 41] = [
+pub const SWITCHES: [(&str, &str, usize); 42] = [
     ("cursor_light", "Light under the cursor", 0),
     ("halo", "Gold halo", 0),
     ("stars", "Stars around the eclipse", 0),
     ("mac_keys", "Keys like on a Mac", 0),
     ("buttons_left", "Window buttons on the left", 0),
+    ("lock", "Password after a break", 0),
     ("corners", "All windows from the lower corners", 0),
     ("swell", "Swelling icons", 1),
     ("labels", "Names over the icons", 1),
@@ -311,8 +319,9 @@ pub const SWITCHES: [(&str, &str, usize); 41] = [
 ];
 
 /// What `lwk` can tell the running desktop.
-pub const WORDS: [&str; 27] = [
+pub const WORDS: [&str; 28] = [
     "launcher",
+    "lock",
     "switches",
     "drive",
     "notch",
@@ -357,6 +366,7 @@ impl Settings {
             "seconds" => &mut self.seconds,
             "tray" => &mut self.tray,
             "watch" => &mut self.watch,
+            "lock" => &mut self.lock,
             "mac_keys" => &mut self.mac_keys,
             "buttons_left" => &mut self.buttons_left,
             "shot_copy" => &mut self.shot_copy,
@@ -435,6 +445,7 @@ impl Settings {
         }
         self.apply_night();
         self.power.apply();
+        self.apply_lock();
         set("Effect-lwkglass", "Level", &(self.glass as i32).to_string());
         set("Effect-lwkglass", "CursorLight", if self.cursor_light { "true" } else { "false" });
         set("Effect-lwkviews", "Corners", if self.corners { "true" } else { "false" });
@@ -446,7 +457,40 @@ impl Settings {
     }
 }
 
+/// Whether this runs from a stick.
+pub fn live() -> bool {
+    Path::new("/run/live").exists()
+}
+
 impl Settings {
+    /// KWin locks, and looks for all of this in one file.
+    fn apply_lock(&self) {
+        let picture = match self.wallpaper.as_str() {
+            "" | "eclipse" => icons::wallpapers().into_iter().next().and_then(|p| p.to_str().map(String::from)).unwrap_or_default(),
+            path => path.into(),
+        };
+        const LOOK: [&str; 6] = ["--group", "Greeter", "--group", "LnF", "--group", "General"];
+        let hint = if live() { "On a stick the password is: live" } else { "" };
+        let wanted = [
+            (&["--group", "Daemon"][..], "Autolock", (self.lock && self.rest > 0).to_string()),
+            (&["--group", "Daemon"], "Timeout", self.rest.max(1).to_string()),
+            (&["--group", "Daemon"], "LockOnResume", self.lock.to_string()),
+            (&LOOK, "wallpaper", picture),
+            (&LOOK, "hint", hint.into()),
+        ];
+        static LAST: Mutex<String> = Mutex::new(String::new());
+        let Ok(mut last) = LAST.lock() else { return };
+        let now = format!("{wanted:?}");
+        if *last == now {
+            return;
+        }
+        for (group, key, value) in &wanted {
+            quiet(Command::new("kwriteconfig6").args(["--file", "kscreenlockerrc"]).args(*group).args(["--key", key, value]));
+        }
+        quiet(Command::new("busctl").args(["--user", "call", "org.kde.screensaver", "/ScreenSaver", "org.kde.screensaver", "configure"]));
+        *last = now;
+    }
+
     fn apply_night(&self) {
         let from = clock(&self.night_from).unwrap_or_else(|| "1900".into());
         let to = clock(&self.night_to).unwrap_or_else(|| "0600".into());
@@ -527,6 +571,7 @@ pub fn command(args: &[String]) -> i32 {
             println!("{:<14} {}", "glass", s.glass.name());
             println!("{:<14} {}, {} to {}, {}", "night", s.night.name(), s.night_from, s.night_to, s.night_warmth);
             println!("{:<14} {}", "power", s.power.name());
+            println!("{:<14} {}", "rest", s.rest);
             for (name, ..) in SWITCHES {
                 println!("{name:<14} {}", if s.switch(name).is_some_and(|on| *on) { "on" } else { "off" });
             }
@@ -568,6 +613,14 @@ pub fn command(args: &[String]) -> i32 {
                 return 2;
             }
         },
+        ["rest", "never"] => s.rest = 0,
+        ["rest", minutes] => match minutes.parse() {
+            Ok(m @ 0..=240) => s.rest = m,
+            _ => {
+                eprintln!("Say after how many minutes the screen goes dark, or never.");
+                return 2;
+            }
+        },
         ["weather", "off"] => s.place = None,
         ["weather", ref city @ ..] if !city.is_empty() => match today::find(&city.join(" ")) {
             Some(place) => s.place = Some(place),
@@ -606,7 +659,7 @@ pub fn command(args: &[String]) -> i32 {
         ["reset"] => s = Settings::default(),
         _ => {
             eprintln!(
-                "lwk list\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk power quiet|normal|fast\nlwk weather <city>|off\nlwk github <name>|off\nlwk projects <folder> ...\nlwk screens beside|same|other|own\nlwk stage\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
+                "lwk list\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk power quiet|normal|fast\nlwk rest <minutes>|never\nlwk weather <city>|off\nlwk github <name>|off\nlwk projects <folder> ...\nlwk screens beside|same|other|own\nlwk stage\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
                 WORDS.join("|")
             );
             return 2;

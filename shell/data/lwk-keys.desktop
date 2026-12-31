@@ -5,7 +5,12 @@ Exec=/usr/bin/lwk
 StartupNotify=false
 X-KDE-StartupNotify=false
 X-KDE-GlobalShortcutType=Service
-Actions=louder;quieter;mute;mic;brighter;darker;play;next;previous;notch;quit;hide;screenshot;snip;capture;color;emoji;text;buddy;talk;translate;dictate;monitor;
+Actions=lock;louder;quieter;mute;mic;brighter;darker;play;next;previous;notch;quit;hide;screenshot;snip;capture;color;emoji;text;buddy;talk;translate;dictate;monitor;
+
+[Desktop Action lock]
+Name=Lock
+Exec=/usr/bin/lwk lock
+X-KDE-Shortcuts=Meta+Ctrl+Q
 
 [Desktop Action louder]
 Name=Louder

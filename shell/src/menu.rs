@@ -161,6 +161,7 @@ pub fn moon() -> Vec<Row> {
         act(Act::Switches),
         act(Act::Wallpaper),
         Row::Line,
+        act(Act::Lock),
         act(Act::Sleep),
         Row::Do(Order::Act(Act::Restart), "Restart...".into()),
         Row::Do(Order::Act(Act::Off), "Shut down...".into()),

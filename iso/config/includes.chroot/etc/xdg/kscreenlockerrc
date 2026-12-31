@@ -1,0 +1,5 @@
+# The desktop fills this in, from its switches.
+[Daemon]
+Autolock=false
+LockOnResume=false
+LockGrace=5

@@ -38,6 +38,7 @@ export const NAMES = {
   music: ['music on the desktop', 'music card'],
   battery: ['battery on the desktop', 'battery card'],
   cards_right: ['cards on the right', 'widgets on the right'],
+  lock: ['password after a break', 'automatic locking'],
   sounds: ['sounds', 'system sounds', 'sound effects'],
   find_projects: ['projects in the launcher', 'projects'],
   snap: ['snapping', 'snap windows', 'window snapping'],
@@ -60,6 +61,7 @@ export function deskWant(t) {
     const id = SWITCH.get(name), on = state === 'on' || state === 'enable';
     return id ? { ...act(on ? 'switchOn' : 'switchOff', on ? 'on' : 'off', id), name } : null;
   }
+  if (/^lock(?: (?:the |my |this )?(?:pc|computer|laptop|screen))?$/.test(t)) return act('done', 'lock');
   if (/^(?:turn on |start )?(?:the )?(?:battery saver|power saver|power saving|low power)(?: mode)?(?: on)?$|^save (?:my |the )?(?:battery|power)$/.test(t)) return act('powerQuiet', 'power', 'quiet');
   if (/^(?:turn on |start )?(?:the )?(?:performance|full power|high performance)(?: mode)?(?: on)?$|^full power$/.test(t)) return act('powerFast', 'power', 'fast');
   if (/^(?:turn off (?:the )?(?:battery saver|power saver|performance)(?: mode)?|normal power(?: mode)?)$/.test(t)) return act('powerNormal', 'power', 'normal');

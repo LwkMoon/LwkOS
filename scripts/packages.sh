@@ -99,9 +99,12 @@ if [ -n "$glass" ]; then
     # KWin looks here first. The other place needs a plugin that Debian ships elsewhere.
     install -Dm644 switcher/WindowSwitcher.qml \
         out/pack/lwkglass/usr/share/plasma/look-and-feel/lwkswitcher/contents/windowswitcher/WindowSwitcher.qml
+    # What the lock screen looks like.
+    mkdir -p out/pack/lwkglass/usr/share/plasma/shells
+    cp -r lock out/pack/lwkglass/usr/share/plasma/shells/org.lwkmoon.lock
     # A KWin plugin only fits the KWin it was built for.
     kwin=$(dpkg-query -W -f '${Version}' kwin-dev)
-    pack lwkglass kde "kwin-wayland (= $kwin), qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtcore" "Glass for KWin that bends what is behind it" glass/COPYING
+    pack lwkglass kde "kwin-wayland (= $kwin), qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtcore, libkscreenlocker6, plasma-desktoptheme" "Glass for KWin that bends what is behind it" glass/COPYING
 fi
 if [ -n "$buddy" ]; then
     (

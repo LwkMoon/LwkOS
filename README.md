@@ -57,6 +57,7 @@ The Windows key is Command, like on a Mac. Nothing needs Alt.
 | Windows + Shift + 8 | He translates the text you marked |
 | Windows + Shift + 9 | He types what you say |
 | Control + Shift + Escape | LwkMonitor |
+| Control + Windows + Q | Lock |
 
 In a terminal, Control and C still stops a program. `lwk off mac_keys` gives the normal keys back.
 
@@ -71,6 +72,7 @@ lwk on corners      # the lower corners show all windows
 lwk glass frost     # bend, frost or solid
 lwk on stage        # one app in the middle
 lwk power quiet     # quiet, normal or fast
+lwk rest 10         # dark after 10 minutes without you, or never
 lwk weather Karachi
 lwk screens same    # beside, same, other or own
 lwk reset
