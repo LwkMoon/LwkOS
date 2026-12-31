@@ -19,6 +19,7 @@ test('one button says it all', () => {
   assert.equal(button('a', false, false, { what: 'get', state: 'runs', percent: 37.5 }).word, '37%');
   assert.equal(button('a', false, false, { what: 'get', state: 'waits', percent: 0 }).does, 'stop');
   assert.equal(button('a', true, false, { what: 'remove', state: 'runs', percent: 0 }).does, null);
+  assert.deepEqual(button('lwk.maker.code', false, false, { what: 'get', state: 'runs', percent: 12 }), { word: '12%', does: null, part: 12 });
   assert.equal(button('a', false, false, { what: 'get', state: 'failed', percent: 80 }).word, 'Get');
 });
 
@@ -26,6 +27,7 @@ test('what an app may do, in plain words', () => {
   const say = (t) => reach(t).map((r) => r.text);
   assert.deepEqual(say('[Application]\nname=x\n[Context]\nshared=network;ipc;\nsockets=x11;wayland;pulseaudio;\ndevices=dri;\nfilesystems=xdg-download;xdg-run/pipewire-0;\n'),
     ['Can read and change your downloads', 'Uses the internet', 'Plays sound, and could listen to the microphone']);
+  assert.match(reach(null)[0].text, /Not in a box/);
   assert.deepEqual(say(''), ['Only gets files that you pick', 'Has no internet']);
   const all = reach('[Context]\nshared=network;\nsockets=x11;\ndevices=all;\nfilesystems=host:ro;home;!~/x;\n[Session Bus Policy]\norg.freedesktop.Flatpak=talk\n');
   assert.equal(all[0].text, 'Can read all your files');

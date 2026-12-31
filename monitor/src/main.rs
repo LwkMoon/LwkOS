@@ -46,7 +46,7 @@ fn main() {
 }
 
 /// The icon of an installed app, by the app's id.
-fn picture(id: &str) -> Option<(Vec<u8>, &'static str)> {
+fn picture(id: &str) -> Option<frame::Picture> {
     // The desktop made a tile of every app, so it looks the same here.
     let key = id.to_lowercase();
     let tile = env::var_os("XDG_RUNTIME_DIR").map(|d| PathBuf::from(d).join(format!("lwkos/{key}.png")));

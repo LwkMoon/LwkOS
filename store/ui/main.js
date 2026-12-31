@@ -152,7 +152,7 @@ const card = (a) => {
     doer(a.id, a.name));
   return c;
 };
-export const checked = () => { const s = drawn('M7 12.5l3.5 3.5L17 9'); s.classList.add('seal'); const t = el('i', { title: 'Flathub has checked that this comes from its maker' }, s); return t; };
+export const checked = () => { const s = drawn('M7 12.5l3.5 3.5L17 9'); s.classList.add('seal'); const t = el('i', { title: 'Really comes from its maker' }, s); return t; };
 const cards = (apps) => el('div', { className: 'cards' }, apps.map(card));
 const head = (name, more) => el('header', {}, el('h1', {}, name), more ? el('p', {}, more) : null);
 

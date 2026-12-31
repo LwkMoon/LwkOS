@@ -158,6 +158,7 @@ fi
 if [ -n "$store" ]; then
     (
         cd store
+        sh -n data/lwk-maker
         node --test tests/*.test.js
         cargo clippy --release --locked --all-targets -- -D warnings
         cargo test --release --locked
@@ -165,6 +166,8 @@ if [ -n "$store" ]; then
     )
     install -Dm755 store/target/release/lwkstore out/pack/lwkstore/usr/bin/lwkstore
     install -Dm644 store/data/lwkstore.desktop out/pack/lwkstore/usr/share/applications/lwkstore.desktop
-    pack lwkstore x11 "libc6, libwebkit2gtk-4.1-0, libgtk-3-0t64, fonts-ibm-plex, flatpak, gzip, xdg-utils" "The app store of LwkOS" LICENSE
+    install -Dm755 store/data/lwk-maker out/pack/lwkstore/usr/libexec/lwk-maker
+    install -Dm644 store/data/io.github.lwkmoon.LwkStore.policy out/pack/lwkstore/usr/share/polkit-1/actions/io.github.lwkmoon.LwkStore.policy
+    pack lwkstore x11 "libc6, libwebkit2gtk-4.1-0, libgtk-3-0t64, curl, flatpak, fonts-ibm-plex, gpg, gzip, pkexec, polkitd, xdg-utils" "The app store of LwkOS" LICENSE
 fi
 find out/pack -type f -exec ls -l {} +

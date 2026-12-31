@@ -1,6 +1,6 @@
 // What is on the front page, and what the kinds of apps are called.
 export const PICKS = [
-  ['Start here', ['com.discordapp.Discord', 'com.spotify.Client', 'com.visualstudio.code', 'com.opera.Opera', 'org.mozilla.firefox', 'com.google.Chrome', 'org.videolan.VLC', 'org.localsend.localsend_app']],
+  ['Start here', ['lwk.maker.opera-gx-stable', 'com.discordapp.Discord', 'com.spotify.Client', 'lwk.maker.claude-desktop', 'lwk.maker.code', 'org.mozilla.firefox', 'com.google.Chrome', 'org.videolan.VLC', 'org.localsend.localsend_app']],
   ['Play', ['com.valvesoftware.Steam', 'org.prismlauncher.PrismLauncher', 'com.heroicgameslauncher.hgl', 'net.lutris.Lutris', 'org.vinegarhq.Sober', 'com.usebottles.bottles']],
   ['Talk', ['org.telegram.desktop', 'org.signal.Signal', 'us.zoom.Zoom', 'com.slack.Slack', 'com.rtosta.zapzap', 'org.mozilla.Thunderbird']],
   ['Make', ['com.obsproject.Studio', 'org.kde.kdenlive', 'org.blender.Blender', 'org.gimp.GIMP', 'org.kde.krita', 'org.inkscape.Inkscape', 'org.audacityteam.Audacity', 'org.godotengine.Godot']],
@@ -33,6 +33,8 @@ export function bytes(said) {
 /** What the button of an app says, and whether it can be pressed. */
 export function button(id, has, news, job) {
   if (job && (job.state === 'waits' || job.state === 'runs')) {
+    // Others work for the whole PC and cannot be stopped halfway.
+    if (id.startsWith('lwk.maker.') && job.state === 'runs') return { word: job.what === 'remove' ? 'Removing' : `${Math.floor(job.percent)}%`, does: null, part: job.percent };
     if (job.what === 'remove') return { word: 'Removing', does: null };
     const word = job.state === 'waits' ? 'Waits' : job.percent >= 100 ? 'Almost' : `${Math.floor(job.percent)}%`;
     return { word, does: 'stop', part: job.percent };

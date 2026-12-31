@@ -2,6 +2,7 @@
 //! it looks is a web page. The work is done by flatpak.
 
 mod catalog;
+mod makers;
 mod work;
 
 #[path = "../../shell/src/apps.rs"]
@@ -75,18 +76,19 @@ fn with<T>(what: impl FnOnce(&[App]) -> T) -> Result<T, String> {
             catalog::read(BufReader::new(File::open(&file).map_err(|e| e.to_string())?))
         };
         eprintln!("lwkstore: {} apps", list.len());
+        let list = makers::apps().chain(list).collect();
         *held = (Some(age), list);
     }
     Ok(what(&held.1))
 }
 
-fn picture(id: &str) -> Option<(Vec<u8>, &'static str)> {
+fn picture(id: &str) -> Option<frame::Picture> {
     if !work::is_id(id) {
         return None;
     }
     let icons = work::shelf()?.join("icons");
-    let file = ["128x128", "64x64"].map(|size| icons.join(size).join(format!("{id}.png")));
-    Some((file.iter().find_map(|f| fs::read(f).ok())?, "image/png"))
+    let read = |id: &str| ["128x128", "64x64"].iter().find_map(|size| fs::read(icons.join(size).join(format!("{id}.png"))).ok());
+    Some((read(id).or_else(|| makers::like(id).iter().find_map(|id| read(id)))?, "image/png"))
 }
 
 fn names(list: &Value) -> Vec<&str> {
@@ -106,7 +108,7 @@ fn installed() -> Result<Value, String> {
         let at = |i: usize| r.get(i).cloned().unwrap_or_default();
         json!({ "id": at(0), "name": at(1), "version": at(2), "size": at(3) })
     };
-    Ok(json!(rows.iter().map(row).collect::<Vec<_>>()))
+    Ok(json!(rows.iter().map(row).chain(makers::installed()).collect::<Vec<_>>()))
 }
 
 fn updates() -> Result<Value, String> {
@@ -141,6 +143,7 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
             json!({ "all": found.len(), "apps": found.into_iter().skip(from).take(most).map(catalog::card).collect::<Vec<_>>() })
         }),
         "app" => with(|all| all.iter().find(|a| a.id == text("id")).map(catalog::page))?.ok_or("It is not on Flathub any more.".into()),
+        "cost" if makers::package(text("id")).is_some() => Ok(json!({ "load": "", "disk": "", "reach": null, "room": room() })),
         // Asked for on its own, because it needs the internet.
         "cost" if work::is_id(text("id")) => {
             let id = text("id");
@@ -156,6 +159,7 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
             Ok(Value::Null)
         }
         "jobs" => Ok(json!({ "busy": work::busy(), "jobs": work::jobs() })),
+        "open" if makers::package(text("id")).is_some() => Ok(json!(makers::command(text("id")).is_some_and(|mut c| apps::run(&mut c)))),
         "open" if work::is_id(text("id")) => Ok(json!(apps::run(&mut work::flatpak(&["run", "--user", text("id")])))),
         "link" if text("url").starts_with("https://") => Ok(json!(apps::run(Command::new("xdg-open").arg(text("url"))))),
         _ => Err(format!("{name}: unknown")),

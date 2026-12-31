@@ -332,6 +332,28 @@ def store():
     click(x(70), y(181))
     time.sleep(8)
     shot("13-updates")
+    # One that comes straight from its maker, as a package for the whole PC.
+    click(x(110), y(60))
+    qmp("send-key", keys=[{"type": "qcode", "data": k} for k in ("ctrl", "a")])
+    write("opera gx")
+    time.sleep(3)
+    shot("14-opera")
+    click(x(330), y(160))
+    time.sleep(4)
+    shot("15-opera-page")
+    click(x(at["width"] - 90), y(125))
+    time.sleep(12)
+    shot("16-opera-loads")
+    here = lambda: inside("dpkg-query -W -f '${db:Status-Status}' opera-gx-stable 2> /dev/null") == "installed"
+    check(until_true(here, 420), "Opera GX comes from Opera itself")
+    time.sleep(4)
+    shot("17-opera-ready")
+    print("      " + inside("cat /etc/apt/sources.list.d/*opera*; ls /usr/share/applications | grep -i opera; journalctl -b --no-pager | grep -iE 'lwkstore|pkexec|polkit' | tail -12").replace("\n", "\n      "))
+    click(x(at["width"] - 90), y(125))
+    check(until_true(lambda: any("opera" in w.lower() for w in there()), 60), f"and opens: {list(there())}")
+    time.sleep(12)
+    shot("18-opera-open")
+    print("      " + inside("ps -eo rss,pcpu,args --sort=-rss | head -6 | cut -c1-150").replace("\n", "\n      "))
     check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
 
 def monitor():
@@ -532,7 +554,8 @@ def buddy():
             keys("ret")
             time.sleep(2.5)
             shot(name)
-            inside(as_user("lwkbuddy talk"))
+            # He may have closed it himself, then this does nothing.
+            keys("esc")
             time.sleep(1)
         wish("turn on seconds", "10-wish")
         check(inside(as_user("lwk list") + " | grep -c 'seconds *on'") == "1", "he turns a switch on when he is asked")
@@ -595,7 +618,19 @@ sleep 1
 """)
         print("      " + inside(as_user("sh /run/share/pretend.sh") + " 2>&1").replace("\n", " ")[:300])
         print("      " + inside(as_user("wpctl inspect @DEFAULT_AUDIO_SOURCE@") + " | grep -E 'node.name|media.class'").replace("\n", " "))
-        speak = lambda name: inside(as_user(f"pw-play --target pretend /run/share/{name}.wav") + " 2>&1", 60)
+        # Nothing plays into a microphone by itself, so the two get connected by hand.
+        with open(f"{share}/speak.sh", "w") as f:
+            f.write('''pw-play --target 0 -P '{ node.name = voice }' "/run/share/$1.wav" &
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    from=$(pw-link -o | grep '^voice:' | head -1)
+    to=$(pw-link -i | grep '^pretend:' | head -1)
+    [ -n "$from" ] && [ -n "$to" ] && pw-link "$from" "$to" && echo "$from > $to" && break
+    sleep 0.1
+done
+timeout 2 pw-record --target pretend --rate 16000 --channels 1 --format s16 /tmp/said.wav
+wait
+''')
+        speak = lambda name: inside(as_user(f"sh /run/share/speak.sh {name}") + " 2>&1; od -An -v -t d2 -j 44 /tmp/said.wav | awk '{ for (i = 1; i <= NF; i++) { v = $i < 0 ? -$i : $i; if (v > m) m = v } } END { print \"loudest \" m }'", 60).replace("\n", " ")
         seconds = lambda: inside(as_user("lwk list") + " | grep -c 'seconds *on'") == "1"
         inside(as_user("lwkbuddy wake"))
         time.sleep(3)

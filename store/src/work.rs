@@ -1,6 +1,7 @@
 //! Installing, updating and removing, one after the other. `flatpak` does it,
 //! into the home folder, so nobody has to type a password.
 
+use crate::makers;
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
@@ -138,6 +139,13 @@ fn work() {
 
 fn run(job: &Job) -> Result<(), String> {
     let id = job.id.as_str();
+    if let Some(name) = makers::package(id) {
+        let what = if job.what == "remove" { "remove" } else { "get" };
+        let mut c = Command::new("pkexec");
+        c.args(["/usr/libexec/lwk-maker", what, name]).stdin(Stdio::null());
+        return watch(job, c, apt);
+    }
+    let watch = |job: &Job, words: &[&str]| watch(job, flatpak(words), progress);
     match job.what.as_str() {
         "list" => {
             watch(job, &["remote-add", "--user", "--if-not-exists", "flathub", HOME])?;
@@ -155,8 +163,11 @@ fn run(job: &Job) -> Result<(), String> {
     }
 }
 
-fn watch(job: &Job, words: &[&str]) -> Result<(), String> {
-    let mut child = flatpak(words).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|_| "flatpak is not there".to_string())?;
+/// What a line says: how far it is in percent, how fast, and how long it still takes.
+type Step = (f64, String, String);
+
+fn watch(job: &Job, mut command: Command, follow: fn(&str) -> Option<Step>) -> Result<(), String> {
+    let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
     let mine = |b: &mut Bench, f: &mut dyn FnMut(&mut Job)| b.jobs.iter_mut().filter(|j| j.id == job.id && j.state == "runs").for_each(f);
     mine(&mut bench(), &mut |j| j.pid = Some(child.id()));
     // Both have to be read, or a long complaint blocks it.
@@ -167,7 +178,7 @@ fn watch(job: &Job, words: &[&str]) -> Result<(), String> {
         text
     });
     for line in child.stdout.take().into_iter().flat_map(|o| BufReader::new(o).lines().map_while(Result::ok)) {
-        if let Some((percent, speed, left)) = progress(&line) {
+        if let Some((percent, speed, left)) = follow(&line) {
             mine(&mut bench(), &mut |j| (j.percent, j.speed, j.left) = (percent.max(j.percent), speed.clone(), left.clone()));
         }
     }
@@ -177,13 +188,13 @@ fn watch(job: &Job, words: &[&str]) -> Result<(), String> {
     if end.success() {
         Ok(())
     } else {
-        eprintln!("lwkstore: flatpak {}: {}", words.join(" "), bad.trim());
+        eprintln!("lwkstore: {command:?}: {}", bad.trim());
         Err(plain(&bad))
     }
 }
 
 /// "Installing 2/4… ████▌   47%  2.3 MB/s  00:12", as a part of the whole.
-fn progress(line: &str) -> Option<(f64, String, String)> {
+fn progress(line: &str) -> Option<Step> {
     let (before, after) = line.split_once('%')?;
     let part: f64 = before.rsplit(|c: char| !c.is_ascii_digit()).next()?.parse().ok()?;
     let steps = before.split_whitespace().find_map(|w| {
@@ -194,6 +205,20 @@ fn progress(line: &str) -> Option<(f64, String, String)> {
     let mut rest = after.split("  ").map(str::trim).filter(|w| !w.is_empty());
     let speed = rest.next().unwrap_or("").replace('\u{a0}', " ");
     Some((((now - 1.0) * 100.0 + part.min(100.0)) / all, speed, rest.next().unwrap_or("").into()))
+}
+
+/// "dlstatus:3:47.5:Retrieving...", and then "pmstatus:code:60:Unpacking".
+fn apt(line: &str) -> Option<Step> {
+    let mut part = line.split(':');
+    let what = part.next()?;
+    // Names of packages can have a colon as well.
+    let percent = part.find_map(|p| p.parse::<f64>().ok().filter(|_| p.contains('.')))?;
+    let whole = match what {
+        "dlstatus" => percent * 0.7,
+        "pmstatus" => 70.0 + percent * 0.3,
+        _ => return None,
+    };
+    Some((whole.min(99.0), String::new(), String::new()))
 }
 
 /// Why it did not work, in words that help.
@@ -233,6 +258,9 @@ mod tests {
         assert_eq!((percent, speed.as_str(), left.as_str()), (37.5, "2.3 MB/s", "00:12"));
         assert_eq!(progress("Updating…                        7%").unwrap().0, 7.0);
         assert!(progress("Installing 1/3…").is_none() && progress("").is_none());
+        assert_eq!(apt("dlstatus:3:50.0000:Retrieving file 3 of 9").unwrap().0, 35.0);
+        assert_eq!(apt("pmstatus:libx:amd64:50.0000:Unpacking libx:amd64").unwrap().0, 85.0);
+        assert!(apt("Reading package lists...").is_none() && apt("pmerror:x").is_none());
     }
 
     #[test]

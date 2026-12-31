@@ -11,6 +11,9 @@ use webkit2gtk::{
     WebContextExt, WebView, WebViewExt,
 };
 
+/// The file, and what kind it is.
+pub type Picture = (Vec<u8>, &'static str);
+
 pub struct Frame {
     /// The name of its command.
     pub name: &'static str,
@@ -21,8 +24,8 @@ pub struct Frame {
     pub least: (i32, i32),
     pub page: &'static [(&'static str, &'static [u8])],
     pub call: fn(&str, &Value) -> Result<Value, String>,
-    /// A picture by its name, and what kind it is.
-    pub picture: fn(&str) -> Option<(Vec<u8>, &'static str)>,
+    /// A picture by its name.
+    pub picture: fn(&str) -> Option<Picture>,
     /// Whether something still has to be finished when the window is closed.
     pub busy: fn() -> bool,
 }
