@@ -113,6 +113,11 @@ pub fn microphone(c: &mut Canvas, x: f32, y: f32, off: bool, ink: Color) {
     }
 }
 
+pub fn camera(c: &mut Canvas, x: f32, y: f32, ink: Color) {
+    c.fill(Rect::new(x - 7.0, y - 4.4, 9.4, 8.8), 2.2, ink);
+    c.polygon(&[(x + 3.4, y - 1.0), (x + 7.0, y - 3.6), (x + 7.0, y + 3.6), (x + 3.4, y + 1.0)], ink);
+}
+
 pub fn sun(c: &mut Canvas, x: f32, y: f32, ink: Color) {
     c.ring(x, y, 3.8, 1.7, ink);
     for k in 0..8 {

@@ -31,3 +31,8 @@ HighlightWindows=false
 
 [Windows]
 Placement=Centered
+ElectricBorderTiling=true
+ElectricBorderMaximize=true
+
+[Outline]
+QmlPath=lwkos/outline.qml

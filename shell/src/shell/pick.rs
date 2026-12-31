@@ -11,6 +11,8 @@ pub(super) enum Way {
     Part,
     Window,
     All,
+    /// Only the color of one spot.
+    Color,
 }
 
 /// How the choosing begins.
@@ -22,6 +24,8 @@ pub(super) enum Ask {
     Part,
     /// With buttons for the ways.
     Buttons,
+    /// A spot, for its color.
+    Color,
 }
 
 pub(super) struct Pick {
@@ -61,6 +65,30 @@ fn darker(picture: &Pixmap) -> Pixmap {
     dark
 }
 
+/// So many pixels in a line of the magnifier, and how large it shows them.
+const CELLS: i32 = 13;
+const CELL: f32 = 10.0;
+
+/// Below and right of the cursor, unless the screen ends there.
+fn loupe_at((x, y): (f32, f32), (w, h): (f32, f32)) -> Rect {
+    let (wide, high) = (CELLS as f32 * CELL + 16.0, CELLS as f32 * CELL + 42.0);
+    let left = if x + 24.0 + wide > w { x - 24.0 - wide } else { x + 24.0 };
+    let top = if y + 24.0 + high > h { y - 24.0 - high } else { y + 24.0 };
+    Rect::new(left.max(0.0), top.max(0.0), wide, high)
+}
+
+/// `#E9A23D`, and the color itself.
+fn hex([r, g, b]: [u8; 3]) -> (String, tiny_skia::Color) {
+    (format!("#{r:02X}{g:02X}{b:02X}"), rgb(u32::from_be_bytes([0, r, g, b]), 1.0))
+}
+
+fn hint(c: &mut Canvas, font: &Type, text: &str, w: f32, h: f32) {
+    let wide = font.width(text, 12.5) + 32.0;
+    let line = Rect::new((w - wide) / 2.0, h - 52.0, wide, 28.0);
+    c.fill(line, 14.0, rgb(PAGE, 0.92));
+    c.text_mid(font, text, line.cx(), line.cy(), 12.5, rgb(DIM, 1.0));
+}
+
 impl Pick {
     fn screen(&self) -> (f32, f32) {
         (self.sheet.size.0 as f32, self.sheet.size.1 as f32)
@@ -71,6 +99,7 @@ impl Pick {
         let r = match self.way {
             Way::All => Some(Rect::new(0.0, 0.0, screen.0, screen.1)),
             Way::Part => between(self.from?, self.at?),
+            Way::Color => None,
             Way::Window => self.at.and_then(|(x, y)| self.windows.iter().find(|r| r.has(x, y)).copied()),
         };
         r.map(|r| within(r, screen))
@@ -82,6 +111,44 @@ impl Pick {
         shot::cut(&self.bright, r.x * sx, r.y * sy, r.w * sx, r.h * sy)
     }
 
+    /// The color under the cursor, as numbers of its red, green and blue.
+    fn color(&self) -> Option<[u8; 3]> {
+        let (x, y) = self.at?;
+        let (w, h) = self.screen();
+        let at = |at: f32, all: f32, many: u32| ((at / all.max(1.0) * many as f32) as i64).clamp(0, many as i64 - 1) as u32;
+        let p = self.bright.pixel(at(x, w, self.bright.width()), at(y, h, self.bright.height()))?;
+        Some([p.red(), p.green(), p.blue()])
+    }
+
+    /// A magnifier beside the cursor, with the color in its middle.
+    fn loupe(&self, c: &mut Canvas, font: &Type) {
+        let (Some((x, y)), Some([red, green, blue])) = (self.at, self.color()) else { return };
+        let (w, h) = self.screen();
+        let slab = loupe_at((x, y), (w, h));
+        c.halo(slab, 18.0);
+        c.fill(slab, 18.0, rgb(PAGE, 1.0));
+        let eye = Rect::new(slab.x + 8.0, slab.y + 8.0, CELLS as f32 * CELL, CELLS as f32 * CELL);
+        let (sx, sy) = (self.bright.width() as f32 / w.max(1.0), self.bright.height() as f32 / h.max(1.0));
+        let half = CELLS / 2;
+        for row in 0..CELLS {
+            for column in 0..CELLS {
+                let (px, py) = ((x * sx) as i32 + column - half, (y * sy) as i32 + row - half);
+                let p = (px >= 0 && py >= 0).then(|| self.bright.pixel(px as u32, py as u32)).flatten();
+                let ink = p.map_or(rgb(LINE, 1.0), |p| hex([p.red(), p.green(), p.blue()]).1);
+                c.fill(Rect::new(eye.x + column as f32 * CELL, eye.y + row as f32 * CELL, CELL, CELL), 0.0, ink);
+            }
+        }
+        let middle = Rect::new(eye.x + half as f32 * CELL, eye.y + half as f32 * CELL, CELL, CELL);
+        c.outline(middle.grow(1.5), 2.0, 2.5, rgb(PAGE, 1.0));
+        c.outline(middle.grow(1.0), 2.0, 1.5, rgb(CREAM, 1.0));
+        c.outline(slab.grow(-0.75), 18.0, 1.5, rgb(GOLD, 1.0));
+        let (name, ink) = hex([red, green, blue]);
+        let y = slab.y + slab.h - 17.0;
+        c.dot(slab.x + 20.0, y, 7.0, ink);
+        c.ring(slab.x + 20.0, y, 7.5, 1.0, rgb(CREAM, 0.6));
+        c.text(font, &name, slab.x + 36.0, y, 14.0, rgb(CREAM, 1.0));
+    }
+
     fn draw(&mut self, font: &Type) -> Option<Canvas> {
         let (w, h) = self.screen();
         let scale = self.sheet.scale;
@@ -90,6 +157,12 @@ impl Pick {
             c.picture(&self.bright, Rect::new(0.0, 0.0, w, h));
             self.bright = c.map.clone();
             self.dark = darker(&self.bright);
+        }
+        if self.way == Way::Color {
+            c.map.data_mut().copy_from_slice(self.bright.data());
+            hint(&mut c, font, "Click: copy the color     Esc: cancel", w, h);
+            self.loupe(&mut c, font);
+            return Some(c);
         }
         c.map.data_mut().copy_from_slice(self.dark.data());
         let chosen = self.chosen();
@@ -122,11 +195,7 @@ impl Pick {
     /// The buttons and what the keys do.
     fn foot(&mut self, c: &mut Canvas, font: &Type, w: f32, h: f32) {
         self.spots.clear();
-        let hint = "Drag over a part     Space: a window     Return: everything     Esc: cancel";
-        let wide = font.width(hint, 12.5) + 32.0;
-        let line = Rect::new((w - wide) / 2.0, h - 52.0, wide, 28.0);
-        c.fill(line, 14.0, rgb(PAGE, 0.92));
-        c.text_mid(font, hint, line.cx(), line.cy(), 12.5, rgb(DIM, 1.0));
+        hint(c, font, "Drag over a part     Space: a window     Return: everything     Esc: cancel", w, h);
         if !self.buttons {
             return;
         }
@@ -187,7 +256,7 @@ impl Shell {
             sheet: Sheet::new(layer),
             dark: darker(&seen.picture),
             bright: seen.picture,
-            way: Way::Part,
+            way: if ask == Ask::Color { Way::Color } else { Way::Part },
             buttons: ask == Ask::Buttons,
             from: None,
             at: None,
@@ -208,8 +277,22 @@ impl Shell {
         self.pop(Pop::Shot(result.ok(), self.settings.shot_copy));
     }
 
+    fn take_color(&mut self) {
+        let Some(color) = self.pick.take().and_then(|p| p.color()) else { return };
+        let name = hex(color).0;
+        self.pop(Pop::Color(name.clone(), color));
+        thread::spawn(move || {
+            if let Err(e) = Clip::Text(name).copy() {
+                eprintln!("cannot copy the color: {e}");
+            }
+        });
+    }
+
     /// Takes what is chosen, or everything.
     fn take(&mut self, all: bool) {
+        if self.pick.as_ref().is_some_and(|p| p.way == Way::Color) {
+            return self.take_color();
+        }
         let Some(mut pick) = self.pick.take() else { return };
         if all {
             pick.way = Way::All;
@@ -232,6 +315,9 @@ impl Shell {
             PointerEventKind::Motion { .. } => pick.at = Some((x, y)),
             PointerEventKind::Press { button: LEFT_BUTTON, .. } => {
                 pick.at = Some((x, y));
+                if pick.way == Way::Color {
+                    return self.take_color();
+                }
                 match pick.spots.iter().find(|(r, _)| r.has(x, y)).map(|s| s.1) {
                     Some(Some(Way::All)) => self.take(true),
                     Some(Some(way)) => pick.way = way,
@@ -253,7 +339,7 @@ impl Shell {
         match event.keysym {
             Keysym::Escape => self.pick = None,
             Keysym::Return | Keysym::KP_Enter => self.take(true),
-            Keysym::space => {
+            Keysym::space if pick.way != Way::Color => {
                 pick.way = if pick.way == Way::Window { Way::Part } else { Way::Window };
                 pick.sheet.dirty = true;
             }
@@ -290,6 +376,16 @@ mod tests {
     fn windows_that_hang_over_the_edge() {
         assert_eq!(within(Rect::new(-10.0, 5.0, 50.0, 200.0), (100.0, 80.0)), Rect::new(0.0, 5.0, 40.0, 75.0));
         assert_eq!(within(Rect::new(200.0, 5.0, 50.0, 20.0), (100.0, 80.0)).w, 0.0);
+    }
+
+    #[test]
+    fn colors_have_names_and_the_magnifier_stays_on_the_screen() {
+        assert_eq!(hex([0xE9, 0xA2, 0x0D]).0, "#E9A20D");
+        assert_eq!(hex([0xE9, 0xA2, 0x0D]).1, rgb(0xE9A20D, 1.0));
+        for at in [(0.0, 0.0), (1365.0, 0.0), (0.0, 767.0), (1365.0, 767.0), (683.0, 384.0)] {
+            let r = loupe_at(at, (1366.0, 768.0));
+            assert!(r.x >= 0.0 && r.y >= 0.0 && r.x + r.w <= 1366.0 && r.y + r.h <= 768.0 && !r.has(at.0, at.1), "{at:?}");
+        }
     }
 
     #[test]

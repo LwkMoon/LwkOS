@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::{env, fs, io};
 
@@ -34,11 +35,53 @@ impl Glass {
     }
 }
 
+/// Warmer colors, so the eyes get tired less.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Night {
+    Off,
+    Evening,
+    Always,
+}
+
+impl Night {
+    pub fn name(self) -> &'static str {
+        match self {
+            Night::Off => "off",
+            Night::Evening => "evening",
+            Night::Always => "always",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        [Night::Off, Night::Evening, Night::Always].into_iter().find(|n| n.name() == s)
+    }
+    pub fn next(self) -> Self {
+        match self {
+            Night::Off => Night::Evening,
+            Night::Evening => Night::Always,
+            Night::Always => Night::Off,
+        }
+    }
+}
+
+/// `19:30` as KWin wants it.
+fn clock(text: &str) -> Option<String> {
+    let (h, m) = text.split_once(':')?;
+    let (h, m): (u8, u8) = (h.parse().ok()?, m.parse().ok()?);
+    (h < 24 && m < 60).then(|| format!("{h:02}{m:02}"))
+}
+
 /// Missing entries get their default, so old files keep working.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub glass: Glass,
+    pub night: Night,
+    /// When the evening begins, and when it is over.
+    pub night_from: String,
+    pub night_to: String,
+    /// 1000 is like a candle, 6500 like daylight.
+    pub night_warmth: u32,
     pub cursor_light: bool,
     pub halo: bool,
     pub swell: bool,
@@ -52,6 +95,8 @@ pub struct Settings {
     pub seconds: bool,
     /// Icons of apps in the menu bar.
     pub tray: bool,
+    /// A light while an app uses the microphone or the camera.
+    pub watch: bool,
     /// The Windows key works as Command.
     pub mac_keys: bool,
     /// Close, minimise and maximise are on the left of a window.
@@ -60,6 +105,8 @@ pub struct Settings {
     pub shot_copy: bool,
     /// The lower corners of the screen show all windows, or those of one app.
     pub corners: bool,
+    /// A window that is dragged to an edge fills half of the screen.
+    pub snap: bool,
     /// Fetches the covers that players only give an address for.
     pub covers: bool,
     /// The list of what was copied.
@@ -83,6 +130,10 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             glass: Glass::Bend,
+            night: Night::Off,
+            night_from: "19:00".into(),
+            night_to: "06:00".into(),
+            night_warmth: 4000,
             cursor_light: true,
             halo: true,
             swell: true,
@@ -95,10 +146,12 @@ impl Default for Settings {
             percent: true,
             seconds: false,
             tray: true,
+            watch: true,
             mac_keys: true,
             buttons_left: true,
             shot_copy: true,
             corners: false,
+            snap: true,
             covers: true,
             clipboard: true,
             files: true,
@@ -120,13 +173,14 @@ pub const PAGES: [&str; 4] = ["Look", "Dock", "Menu bar", "Notch"];
 pub const NOTCH_PAGE: usize = 3;
 
 /// Every switch: its name in the file, what the panel calls it, and its page.
-pub const SWITCHES: [(&str, &str, usize); 26] = [
+pub const SWITCHES: [(&str, &str, usize); 28] = [
     ("cursor_light", "Light under the cursor", 0),
     ("halo", "Gold halo", 0),
     ("stars", "Stars around the eclipse", 0),
     ("mac_keys", "Keys like on a Mac", 0),
     ("buttons_left", "Window buttons on the left", 0),
     ("shot_copy", "Copy screenshots as well", 0),
+    ("snap", "Snap windows at the edges", 0),
     ("corners", "All windows from the lower corners", 0),
     ("swell", "Swelling icons", 1),
     ("labels", "Names over the icons", 1),
@@ -138,6 +192,7 @@ pub const SWITCHES: [(&str, &str, usize); 26] = [
     ("percent", "Battery percentage", 2),
     ("seconds", "Seconds", 2),
     ("tray", "Icons of apps", 2),
+    ("watch", "Light for camera and microphone", 2),
     ("notch", "Notch", NOTCH_PAGE),
     ("wave", "Moving bars with music", NOTCH_PAGE),
     ("covers", "Album covers from the internet", NOTCH_PAGE),
@@ -150,7 +205,7 @@ pub const SWITCHES: [(&str, &str, usize); 26] = [
 ];
 
 /// What `lwk` can tell the running desktop.
-pub const WORDS: [&str; 19] = [
+pub const WORDS: [&str; 20] = [
     "launcher",
     "switches",
     "drive",
@@ -170,6 +225,7 @@ pub const WORDS: [&str; 19] = [
     "screenshot",
     "snip",
     "capture",
+    "color",
 ];
 
 impl Settings {
@@ -187,6 +243,7 @@ impl Settings {
             "percent" => &mut self.percent,
             "seconds" => &mut self.seconds,
             "tray" => &mut self.tray,
+            "watch" => &mut self.watch,
             "mac_keys" => &mut self.mac_keys,
             "buttons_left" => &mut self.buttons_left,
             "shot_copy" => &mut self.shot_copy,
@@ -197,6 +254,7 @@ impl Settings {
             "clipboard" => &mut self.clipboard,
             "files" => &mut self.files,
             "corners" => &mut self.corners,
+            "snap" => &mut self.snap,
             "pops" => &mut self.pops,
             "notices" => &mut self.notices,
             "quiet" => &mut self.quiet,
@@ -226,8 +284,12 @@ impl Settings {
             quiet(Command::new("kwriteconfig6").args(["--file", "kwinrc", "--group", group, "--key", key, value]));
         };
         // Only when it has changed: this makes KWin read everything again.
-        static LEFT: AtomicU8 = AtomicU8::new(2);
-        if LEFT.swap(self.buttons_left.into(), Ordering::Relaxed) != u8::from(self.buttons_left) {
+        static LAST: AtomicU8 = AtomicU8::new(u8::MAX);
+        let now = u8::from(self.buttons_left) | u8::from(self.snap) << 1;
+        if LAST.swap(now, Ordering::Relaxed) != now {
+            let snap = if self.snap { "true" } else { "false" };
+            set("Windows", "ElectricBorderTiling", snap);
+            set("Windows", "ElectricBorderMaximize", snap);
             let (left, right) = if self.buttons_left { ("XIA", "") } else { ("", "IAX") };
             set("org.kde.kdecoration2", "ButtonsOnLeft", left);
             set("org.kde.kdecoration2", "ButtonsOnRight", right);
@@ -239,6 +301,7 @@ impl Settings {
                 "org.kde.KWin.reconfigure",
             ]));
         }
+        self.apply_night();
         set("Effect-lwkglass", "Level", &(self.glass as i32).to_string());
         set("Effect-lwkglass", "CursorLight", if self.cursor_light { "true" } else { "false" });
         set("Effect-lwkviews", "Corners", if self.corners { "true" } else { "false" });
@@ -247,6 +310,27 @@ impl Settings {
                 ["--session", "--type=method_call", "--dest=org.kde.KWin", "/Effects", "org.kde.kwin.Effects.reconfigureEffect", effect];
             quiet(Command::new("dbus-send").args(call));
         }
+    }
+}
+
+impl Settings {
+    fn apply_night(&self) {
+        let night = (self.night, clock(&self.night_from), clock(&self.night_to), self.night_warmth.clamp(1000, 6500));
+        static LAST: Mutex<Option<(Night, Option<String>, Option<String>, u32)>> = Mutex::new(None);
+        let Ok(mut last) = LAST.lock() else { return };
+        if last.as_ref() == Some(&night) {
+            return;
+        }
+        let set = |key: &str, value: &str| {
+            // With `--notify` KWin hears about it by itself.
+            quiet(Command::new("kwriteconfig6").args(["--notify", "--file", "kwinrc", "--group", "NightColor", "--key", key, value]));
+        };
+        set("NightTemperature", &night.3.to_string());
+        set("EveningBeginFixed", night.1.as_deref().unwrap_or("1900"));
+        set("MorningBeginFixed", night.2.as_deref().unwrap_or("0600"));
+        set("Mode", if self.night == Night::Always { "Constant" } else { "Times" });
+        set("Active", if self.night == Night::Off { "false" } else { "true" });
+        *last = Some(night);
     }
 }
 
@@ -285,6 +369,7 @@ pub fn command(args: &[String]) -> i32 {
     match words[..] {
         [] | ["list"] => {
             println!("{:<14} {}", "glass", s.glass.name());
+            println!("{:<14} {}, {} to {}, {}", "night", s.night.name(), s.night_from, s.night_to, s.night_warmth);
             for (name, ..) in SWITCHES {
                 println!("{name:<14} {}", if s.switch(name).is_some_and(|on| *on) { "on" } else { "off" });
             }
@@ -301,6 +386,21 @@ pub fn command(args: &[String]) -> i32 {
             Some(g) => s.glass = g,
             None => {
                 eprintln!("Glass can be bend, frost or solid.");
+                return 2;
+            }
+        },
+        ["night", from, to] => match (clock(from), clock(to)) {
+            (Some(_), Some(_)) if from != to => (s.night_from, s.night_to) = (from.into(), to.into()),
+            _ => {
+                eprintln!("Say it like this: lwk night 19:00 06:00");
+                return 2;
+            }
+        },
+        ["night", word] => match (Night::parse(word), word.parse()) {
+            (Some(n), _) => s.night = n,
+            (_, Ok(warmth @ 1000..=6500)) => s.night_warmth = warmth,
+            _ => {
+                eprintln!("Night light can be off, evening or always, or a number from 1000 (warm) to 6500.");
                 return 2;
             }
         },
@@ -327,7 +427,7 @@ pub fn command(args: &[String]) -> i32 {
         ["reset"] => s = Settings::default(),
         _ => {
             eprintln!(
-                "lwk list\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
+                "lwk list\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
                 WORDS.join("|")
             );
             return 2;
@@ -362,6 +462,18 @@ mod tests {
         assert_eq!(s, Settings { glass: Glass::Frost, ..Settings::default() });
         let text = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<Settings>(&text).unwrap(), s);
+    }
+
+    #[test]
+    fn nights() {
+        assert_eq!([clock("19:00"), clock("6:05")], [Some("1900".into()), Some("0605".into())]);
+        assert!(["24:00", "7", "a:b", "12:60", ""].iter().all(|t| clock(t).is_none()));
+        let mut n = Night::Off;
+        for _ in 0..3 {
+            assert_eq!(Night::parse(n.name()), Some(n));
+            n = n.next();
+        }
+        assert_eq!(n, Night::Off);
     }
 
     #[test]

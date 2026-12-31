@@ -69,7 +69,7 @@ if [ -n "$shell" ]; then
         install -Dm644 shell/data/lwk-$keys.desktop out/pack/lwkshell/usr/share/kglobalaccel/lwk-$keys.desktop
     done
     install -Dm755 shell/target/release/examples/player out/test/player
-    pack lwkshell x11 "libc6, libxkbcommon0, dbus-bin, libkf6config-bin, fonts-ibm-plex, wl-clipboard, curl, xdg-utils" "The desktop of LwkOS" LICENSE
+    pack lwkshell x11 "libc6, libxkbcommon0, dbus-bin, libkf6config-bin, fonts-ibm-plex, wl-clipboard, curl, xdg-utils, pipewire-bin, wireplumber" "The desktop of LwkOS" LICENSE
 fi
 
 if [ -n "$glass" ]; then

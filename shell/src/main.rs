@@ -21,6 +21,7 @@ mod shell;
 mod shot;
 mod signs;
 mod status;
+mod streams;
 mod theme;
 mod top;
 mod tray;

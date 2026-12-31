@@ -6,7 +6,7 @@ boot-test.py <iso> bios|uefi|direct <folder>
 "direct" skips the start menu, writes the log to serial.log and runs the test
 drive. It fails if the bar never shows up or the screen ignores clicks.
 """
-import base64, json, os, re, shutil, socket, subprocess, sys, time
+import base64, json, math, os, re, shutil, socket, struct, subprocess, sys, time, wave
 from PIL import Image, ImageChops
 
 iso, mode, out = sys.argv[1:4]
@@ -44,6 +44,10 @@ if mode == "direct":
     shutil.copy(os.path.join(os.path.dirname(os.path.abspath(iso)), "test/player"), share)
     os.chmod(f"{share}/player", 0o755)
     shutil.copy(shutil.which("busybox") or "/bin/busybox", f"{share}/busybox")
+    # A quiet tone, long enough for the tests.
+    with wave.open(f"{share}/tone.wav", "wb") as tone:
+        tone.setparams((1, 2, 8000, 0, "NONE", ""))
+        tone.writeframes(b"".join(struct.pack("<h", int(3000 * math.sin(i / 3))) for i in range(8000)) * 120)
     Image.radial_gradient("L").resize((300, 300)).convert("RGB").save(f"{share}/cover.png")
     swipe = os.path.join(os.path.dirname(os.path.abspath(__file__)), "swipe.c")
     subprocess.run(["gcc", "-O1", "-static", "-o", f"{share}/swipe", swipe], check=True)
@@ -689,6 +693,119 @@ if up:
         check(until_true(lambda: "clicked 32" in file_says("tray.txt")), "its menu works, one level down as well")
         move(200, 400)
         time.sleep(1)
+
+        # Windows snap to halves and quarters.
+        def told(service, path, interface, method, *args):
+            """What a program answers, as JSON."""
+            words = " ".join(f"'{a}'" for a in args)
+            said = inside(as_user(f"busctl --user --json=short call {service} {path} {interface} {method} {words}"))
+            try:
+                return json.loads(said)["data"]
+            except (ValueError, KeyError):
+                return said
+        def where():
+            """x, y, width and height of the only terminal."""
+            found = told("org.kde.KWin", "/WindowsRunner", "org.kde.krunner1", "Match", "s", "Terminal")
+            ids = re.findall(r"\{[0-9a-f-]{36}\}", str(found))
+            if not ids:
+                return found
+            about = told("org.kde.KWin", "/KWin", "org.kde.KWin", "getWindowInfo", "s", ids[0])
+            try:
+                return tuple(round(about[0][k]["data"]) for k in ("x", "y", "width", "height"))
+            except (TypeError, KeyError, IndexError):
+                return about
+        # Between the menu bar and the dock.
+        FREE = (0, 30, WIDTH, HEIGHT - 30 - 78)
+        near = lambda is_at, wanted: isinstance(is_at, tuple) and all(abs(a - b) <= 2 for a, b in zip(is_at, wanted))
+        half = WIDTH // 2
+        inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot") + started)
+        until_true(lambda: windows() == "1")
+        time.sleep(1.5)
+        first = where()
+        print(f"      the terminal is at {first}")
+        for name, presses, wanted in (
+            ("the left half", ["left"], (0, 30, half, FREE[3])),
+            ("the right half", ["right"], (half, 30, half, FREE[3])),
+            ("a quarter", ["left", "up"], (0, 30, half, FREE[3] // 2)),
+        ):
+            for key in presses:
+                qmp("send-key", keys=[{"type": "qcode", "data": n} for n in ("ctrl", "shift", "meta_l", key)])
+                time.sleep(0.35)
+            time.sleep(1)
+            check(near(where(), wanted), f"Control, Shift, Command and arrows give a window {name}: {where()}")
+        shot("80-quarter")
+        chord("ctrl", "meta_l", "ret")
+        check(near(where(), FREE), f"Control, Command and Return make it as large as it gets: {where()}")
+        chord("ctrl", "meta_l", "ret")
+        now = where()
+        if isinstance(now, tuple):
+            title = (now[0] + now[2] // 2, now[1] + 12)
+            drag(title, (683, 300))
+            drag((683, 300), (1, 300))
+            time.sleep(0.6)
+            shot("81-outline")
+            button("left", False, "btn")
+            time.sleep(1)
+            check(near(where(), (0, 30, half, FREE[3])), f"dragged to the edge it fills the half: {where()}")
+        inside("pkill -x foot")
+        until_true(lambda: windows() == "0")
+
+        # Night light.
+        warmth = lambda: int((re.findall(r"\d+", inside(as_user("busctl --user get-property org.kde.KWin.NightLight /org/kde/KWin/NightLight org.kde.KWin.NightLight currentTemperature"))) or [0])[0])
+        cold = warmth()
+        inside(as_user("lwk night always"))
+        check(until_true(lambda: warmth() == 4000, 12), f"night light makes it warmer: {cold} to {warmth()}")
+        inside(as_user("lwk night off"))
+        check(until_true(lambda: warmth() == 6500, 12), f"and can be switched off: {warmth()}")
+
+        # The color picker.
+        move(300, 300)
+        time.sleep(0.8)
+        wanted = "#%02X%02X%02X" % shot("82-before").getpixel((930, 300))
+        chord("meta_l", "shift", "6")
+        time.sleep(1.2)
+        move(930, 300)
+        time.sleep(0.8)
+        shot("82-color")
+        click(930, 300)
+        time.sleep(0.8)
+        shot("83-copied")
+        said = inside(as_user("env WAYLAND_DISPLAY=wayland-0 wl-paste"))
+        check(re.fullmatch(r"#[0-9A-F]{6}", said) and all(abs(int(said[i:i + 2], 16) - int(wanted[i:i + 2], 16)) < 40 for i in (1, 3, 5)),
+              f"a click copies the color: {said}, on the screen {wanted}")
+
+        # Every app has its own volume.
+        inside(as_user("pw-play /run/share/tone.wav") + started)
+        time.sleep(2)
+        click(WIDTH - 40, 15)
+        time.sleep(1.5)
+        shot("84-volume-of-an-app")
+        def loud():
+            inside(as_user("pw-dump -N") + " > /run/share/dump.json")
+            nodes = json.loads(file_says("dump.json") or "[]")
+            for n in nodes:
+                info = n.get("info") or {}
+                if (info.get("props") or {}).get("media.class") == "Stream/Output/Audio":
+                    return max(info["params"]["Props"][0]["channelVolumes"]) ** (1 / 3)
+        before = loud()
+        left = WIDTH - 312 - 8
+        click(left + 52 + 60, 32 + 9 + 34 + 31)
+        time.sleep(1.5)
+        after = loud()
+        shot("85-quieter")
+        check(before and after and after < before - 0.2, f"its slider makes only that app quieter: {before} to {after}, all {volume()}")
+        click(683, 300)
+        inside("pkill -x pw-play")
+        time.sleep(1)
+
+        # A light while an app listens.
+        dark = shot("86-nobody-listens")
+        inside(as_user("pw-record /tmp/heard.wav") + started)
+        time.sleep(2)
+        check(differs(dark, shot("87-listens"), (1000, 0, 1200, 30)) > 100, "a gold light shows that an app listens")
+        inside("pkill -x pw-record")
+        time.sleep(2)
+        check(differs(dark, shot("88-gone"), (1000, 0, 1200, 30)) < 60, "and goes out afterwards")
 
         # Two Wi-Fi cards that only exist in the machine: one makes a network, the other joins it.
         said = inside("""modprobe mac80211_hwsim radios=2; sleep 4

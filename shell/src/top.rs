@@ -2,6 +2,7 @@
 //! battery and time on the right. The middle stays free for LwkNotch.
 
 use crate::paint::{Canvas, Rect, Type};
+use crate::signs;
 use crate::status::{Network, Status};
 use crate::theme::*;
 use crate::tray::Item;
@@ -20,6 +21,8 @@ pub enum Spot {
     Tray(usize),
     /// The arrow that opens the control centre.
     Center,
+    /// Lights up while an app hears or sees.
+    Watch,
     Network,
     Sound,
     Battery,
@@ -34,6 +37,8 @@ pub struct Shown<'a> {
     pub percent: bool,
     pub clock: String,
     pub tray: &'a [Item],
+    /// An app hears the microphone, or sees through the camera.
+    pub watched: (bool, bool),
     /// The control centre is open.
     pub open: bool,
 }
@@ -62,6 +67,9 @@ fn lay_out(font: &Type, shown: &Shown, width: f32) -> Vec<(Spot, Rect)> {
     }
     add(Spot::Network, 32.0);
     add(Spot::Center, 28.0);
+    if shown.watched.0 || shown.watched.1 {
+        add(Spot::Watch, if shown.watched.0 && shown.watched.1 { 50.0 } else { 32.0 });
+    }
     // As many as fit beside the notch.
     let mut left = x;
     for i in 0..shown.tray.len() {
@@ -109,6 +117,18 @@ impl Top {
                 Spot::Center => {
                     let up = if shown.open { -1.0 } else { 1.0 };
                     c.line(&[(x - 4.5, y - 2.2 * up), (x, y + 2.3 * up), (x + 4.5, y - 2.2 * up)], 1.7, ink);
+                }
+                Spot::Watch => {
+                    // A gold pill, so nobody misses it.
+                    c.fill(Rect::new(r.x + 3.0, y - 9.5, r.w - 6.0, 19.0), 9.5, rgb(GOLD, 1.0));
+                    let dark = rgb(ON_ACCENT, 1.0);
+                    let apart = if shown.watched.0 && shown.watched.1 { 10.0 } else { 0.0 };
+                    if shown.watched.0 {
+                        signs::microphone(c, x - apart, y + 0.2, false, dark);
+                    }
+                    if shown.watched.1 {
+                        signs::camera(c, x + apart, y, dark);
+                    }
                 }
                 Spot::Network => network(c, x, y, shown.status.network, ink),
                 Spot::Sound => {
@@ -208,6 +228,7 @@ mod tests {
                 percent: true,
                 clock: "Wed 31 Dec   23:59:59".into(),
                 tray: &tray,
+                watched: (true, true),
                 open: false,
             };
             let mut top = Top::default();
@@ -228,7 +249,16 @@ mod tests {
         let font = Type::load();
         let status = Status::default();
         let title = "A very long title ".repeat(30);
-        let shown = Shown { app: "App", title: &title, status: &status, percent: true, clock: "12:00".into(), tray: &[], open: true };
+        let shown = Shown {
+            app: "App",
+            title: &title,
+            status: &status,
+            percent: true,
+            clock: "12:00".into(),
+            tray: &[],
+            watched: (false, false),
+            open: true,
+        };
         let mut c = Canvas::new(1366, HEIGHT as u32, 1).unwrap();
         Top::default().draw(&mut c, &font, &shown, Rect::new(0.0, 0.0, 1366.0, HEIGHT));
         // Only the ground is there, the same everywhere.

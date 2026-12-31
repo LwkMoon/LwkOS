@@ -5,7 +5,7 @@ Exec=/usr/bin/lwk
 StartupNotify=false
 X-KDE-StartupNotify=false
 X-KDE-GlobalShortcutType=Service
-Actions=louder;quieter;mute;mic;brighter;darker;play;next;previous;notch;quit;hide;screenshot;snip;capture;
+Actions=louder;quieter;mute;mic;brighter;darker;play;next;previous;notch;quit;hide;screenshot;snip;capture;color;
 
 [Desktop Action louder]
 Name=Louder
@@ -81,3 +81,8 @@ X-KDE-Shortcuts=Meta+Shift+4,Meta+$,Meta+Shift+S
 Name=Choose what a screenshot shows
 Exec=/usr/bin/lwk capture
 X-KDE-Shortcuts=Meta+Shift+5,Meta+%
+
+[Desktop Action color]
+Name=Pick a color from the screen
+Exec=/usr/bin/lwk color
+X-KDE-Shortcuts=Meta+Shift+6,Meta+^

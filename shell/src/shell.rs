@@ -23,6 +23,7 @@ use crate::paint::{Canvas, Rect, Type};
 use crate::settings::{Settings, path};
 use crate::shot::Seen;
 use crate::status::{self, Network, Status};
+use crate::streams::{self, Streams};
 use crate::theme::*;
 use crate::top::{self, Spot, Top};
 use crate::tray;
@@ -115,6 +116,10 @@ enum News {
     Mic(bool),
     /// The screen, for a screenshot, or why there is none.
     Shot(Result<Seen, String>, pick::Ask),
+    /// The sound of the apps, and who hears the microphone.
+    Streams(Streams),
+    /// Who sees through the camera.
+    Camera(Option<String>),
     /// A small one of what was saved.
     Kept(Result<Pixmap, String>),
     /// Something was copied.
@@ -172,6 +177,26 @@ pub fn run(drive: bool) -> Fallible<()> {
         }
     });
 
+    let to = news.clone();
+    thread::spawn(move || {
+        if let Err(e) = streams::watch(|streams| to.send(News::Streams(streams)).is_ok()) {
+            eprintln!("lwkshell cannot hear what plays: {e}");
+        }
+    });
+    let to = news.clone();
+    thread::spawn(move || {
+        let mut last = None;
+        loop {
+            let now = streams::camera();
+            if now != last {
+                last.clone_from(&now);
+                if to.send(News::Camera(now)).is_err() {
+                    break;
+                }
+            }
+            thread::sleep(Duration::from_secs(2));
+        }
+    });
     let to = news.clone();
     thread::spawn(move || {
         if let Err(e) = music::watch(|track| to.send(News::Music(track)).is_ok()) {
@@ -245,6 +270,8 @@ pub fn run(drive: bool) -> Fallible<()> {
         stack: Vec::new(),
         front: (String::new(), String::new()),
         status: Status::default(),
+        streams: Streams::default(),
+        camera: None,
         air: Air::default(),
         air_known: false,
         say: None,
@@ -455,6 +482,9 @@ struct Shell {
     /// The app in front, and the title of its window.
     front: (String, String),
     status: Status,
+    streams: Streams,
+    /// The app that sees through the camera.
+    camera: Option<String>,
     air: Air,
     /// The radios have been looked at once.
     air_known: bool,
@@ -556,6 +586,7 @@ impl Shell {
                 "screenshot" => self.shoot(pick::Ask::Nothing, Duration::ZERO),
                 "snip" => self.shoot(pick::Ask::Part, Duration::ZERO),
                 "capture" => self.shoot(pick::Ask::Buttons, Duration::ZERO),
+                "color" => self.shoot(pick::Ask::Color, Duration::ZERO),
                 other => {
                     if let Some(file) = other.strip_prefix("shelf ").filter(|_| self.settings.files) {
                         let file = file.into();
@@ -600,6 +631,19 @@ impl Shell {
                     _ => {}
                 }
                 let _ = self.wake.send(());
+                self.dirty_popup();
+            }
+            News::Streams(streams) => {
+                // While a slider is held, the hand knows better.
+                if self.grip.is_none() {
+                    self.streams = streams;
+                    self.dirty_top();
+                    self.dirty_popup();
+                }
+            }
+            News::Camera(name) => {
+                self.camera = name;
+                self.dirty_top();
                 self.dirty_popup();
             }
             News::Mic(off) => self.pop(Pop::Mic(off)),
@@ -826,7 +870,7 @@ impl Shell {
             Kind::Launcher => Vec::new(),
             Kind::Switches(page) => menu::switches(&self.settings, *page),
             Kind::Moon => menu::moon(),
-            Kind::Center => menu::center(&self.status, &self.air, self.settings.quiet),
+            Kind::Center => menu::center(&self.status, &self.air, &self.settings, &self.streams, self.camera.as_deref()),
             Kind::Nets => menu::nets(&self.air, self.say.as_deref()),
             Kind::Things => menu::things(&self.air, self.say.as_deref()),
             Kind::Key(net) => menu::key(net, &self.typed, self.say.as_deref()),
@@ -930,6 +974,10 @@ impl Shell {
                 self.close();
                 // The menu has to be gone from the screen.
                 self.shoot(pick::Ask::Buttons, Duration::from_millis(350));
+            }
+            Act::Color => {
+                self.close();
+                self.shoot(pick::Ask::Color, Duration::from_millis(350));
             }
             Act::Sleep => {
                 self.close();
@@ -1097,6 +1145,7 @@ impl Shell {
         let busy = self.say.as_deref().is_some_and(|s| s.starts_with("Connecting") || s.starts_with("Leaving"));
         match row {
             Row::Glass(_) => self.settings.glass = self.settings.glass.next(),
+            Row::Night(_) => self.settings.night = self.settings.night.next(),
             Row::Wallpaper(_) => return self.next_wallpaper(),
             Row::Switch(name, ..) => {
                 if let Some(on) = self.settings.switch(name) {
@@ -1104,6 +1153,20 @@ impl Shell {
                 }
             }
             Row::Slide(Slide::Sound, ..) if x < menu::TRACK => return self.mute(false),
+            Row::App(id, _, _, muted) if x < menu::TRACK => {
+                let off = !*muted;
+                if let Some(app) = self.streams.plays.iter_mut().find(|a| a.ids.contains(id)) {
+                    app.muted = off;
+                    let ids = app.ids.clone();
+                    thread::spawn(move || streams::mute(&ids, off));
+                }
+                return self.dirty_popup();
+            }
+            Row::App(id, ..) => {
+                self.grip = Some(Slide::App(*id));
+                self.slid = Instant::now() - Duration::from_secs(1);
+                return self.drag(x, false);
+            }
             Row::Pages(_) => {
                 let page = menu::page(x, wide);
                 if let Some(p) = &mut self.popup {
@@ -1141,15 +1204,23 @@ impl Shell {
     }
 
     fn set_level(&mut self, slide: Slide, level: f32, now: bool) {
+        let mut ids = Vec::new();
         match slide {
             Slide::Sound => self.status.sound = Some((level, false)),
             Slide::Light => self.status.light = Some(level),
+            Slide::App(id) => {
+                if let Some(app) = self.streams.plays.iter_mut().find(|a| a.ids.contains(&id)) {
+                    (app.level, app.muted) = (level, false);
+                    ids.clone_from(&app.ids);
+                }
+            }
         }
         if now {
             self.slid = Instant::now();
             thread::spawn(move || match slide {
                 Slide::Sound => status::set_sound(level),
                 Slide::Light => status::set_light(level),
+                Slide::App(_) => streams::set(&ids, level),
             });
         }
         if let Some(p) = &mut self.popup {
@@ -1397,6 +1468,7 @@ impl Shell {
             percent: self.settings.percent,
             clock: if self.settings.date { format!("{date}   {}", self.time) } else { self.time.clone() },
             tray: if self.settings.tray { &self.tray } else { &[] },
+            watched: (self.settings.watch && !self.streams.hears.is_empty(), self.settings.watch && self.camera.is_some()),
             open: self.popup.as_ref().is_some_and(|p| p.kind == Kind::Center),
         };
         let all = Rect::new(0.0, 0.0, sheet.size.0 as f32, sheet.size.1 as f32);

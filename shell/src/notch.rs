@@ -100,6 +100,8 @@ pub enum Pop {
     Timer(bool),
     /// A screenshot, small, and whether it was copied. None if there is none.
     Shot(Option<Pixmap>, bool),
+    /// The name of a color that was copied, and the color.
+    Color(String, [u8; 3]),
     Notice(Notice),
 }
 
@@ -127,7 +129,7 @@ impl Pop {
 
     /// The answer to something you just did. Quiet mode lets it through.
     pub fn own(&self) -> bool {
-        matches!(self, Pop::Sound(..) | Pop::Light(_) | Pop::Mic(_) | Pop::Timer(_) | Pop::Shot(..))
+        matches!(self, Pop::Sound(..) | Pop::Light(_) | Pop::Mic(_) | Pop::Timer(_) | Pop::Shot(..) | Pop::Color(..))
     }
 
     /// Hovering keeps it open instead of opening the notch.
@@ -852,6 +854,11 @@ impl Notch {
             Pop::Shot(None, _) => {
                 words("No screenshot", "Something went wrong", rgb(RED, 1.0));
                 signs::cross(c, x, y, rgb(RED, 1.0));
+            }
+            Pop::Color(name, [red, green, blue]) => {
+                words(name, "Copied", white);
+                c.dot(x, y, 9.0, rgb(u32::from_be_bytes([0, *red, *green, *blue]), 1.0));
+                c.ring(x, y, 9.5, 1.2, rgb(CREAM, 0.7));
             }
             Pop::Notice(n) => self.notice(c, shown, n, r),
         }

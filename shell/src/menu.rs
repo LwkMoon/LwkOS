@@ -6,6 +6,7 @@ use crate::paint::{Canvas, Rect, Type};
 use crate::settings::{PAGES, SWITCHES, Settings};
 use crate::signs;
 use crate::status::{Network, Status};
+use crate::streams::Streams;
 use crate::theme::*;
 use crate::top;
 use crate::tray::{self, Choice};
@@ -25,6 +26,8 @@ const TRACK_END: f32 = 62.0;
 pub enum Slide {
     Sound,
     Light,
+    /// An app, by one of its streams.
+    App(u32),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -58,12 +61,15 @@ pub enum Row {
     Head(String),
     /// Its level.
     Glass(&'static str),
+    Night(&'static str),
     /// The name of the picture.
     Wallpaper(String),
     /// Its name in the settings, what it is called, and whether it is on.
     Switch(&'static str, &'static str, bool),
     /// How far it is, and whether it is muted.
     Slide(Slide, f32, bool),
+    /// The same for one app, with its name above.
+    App(u32, String, f32, bool),
     Text(&'static str, String),
     Do(Order, String),
     Line,
@@ -85,7 +91,11 @@ pub enum Row {
 
 impl Row {
     fn height(&self) -> f32 {
-        if *self == Row::Line { 11.0 } else { ROW }
+        match self {
+            Row::Line => 11.0,
+            Row::App(..) => 46.0,
+            _ => ROW,
+        }
     }
     fn reacts(&self) -> bool {
         if let Row::Choice(c) = self {
@@ -101,7 +111,7 @@ pub fn switches(s: &Settings, page: usize) -> Vec<Row> {
     let mut fill = |page: usize| {
         let mut rows = Vec::new();
         if page == 0 {
-            rows.extend([Row::Glass(s.glass.name()), Row::Wallpaper(wallpaper(&s.wallpaper))]);
+            rows.extend([Row::Glass(s.glass.name()), Row::Night(s.night.name()), Row::Wallpaper(wallpaper(&s.wallpaper))]);
         }
         let here = SWITCHES.iter().filter(|s| s.2 == page);
         rows.extend(here.map(|(name, label, _)| Row::Switch(name, label, own.switch(name).is_some_and(|on| *on))));
@@ -146,10 +156,16 @@ pub fn moon() -> Vec<Row> {
     ]
 }
 
-pub fn center(s: &Status, air: &Air, quiet: bool) -> Vec<Row> {
+/// As many apps as have their own slider.
+const VOICES: usize = 4;
+
+pub fn center(s: &Status, air: &Air, set: &Settings, streams: &Streams, camera: Option<&str>) -> Vec<Row> {
     let mut rows = Vec::new();
     if let Some((level, muted)) = s.sound {
         rows.push(Row::Slide(Slide::Sound, level, muted));
+    }
+    if s.sound.is_some() {
+        rows.extend(streams.plays.iter().take(VOICES).filter_map(|a| Some(Row::App(*a.ids.first()?, a.name.clone(), a.level, a.muted))));
     }
     if let Some(level) = s.light {
         rows.push(Row::Slide(Slide::Light, level, false));
@@ -175,7 +191,14 @@ pub fn center(s: &Status, air: &Air, quiet: bool) -> Vec<Row> {
     if let Some((percent, charging)) = s.battery {
         rows.push(Row::Text("Battery", format!("{percent}%{}", if charging { ", plugged in" } else { "" })));
     }
-    rows.push(Row::Switch("quiet", "Do not disturb", quiet));
+    if !streams.hears.is_empty() {
+        rows.push(Row::Text("Microphone", streams.hears.join(", ")));
+    }
+    if let Some(name) = camera {
+        rows.push(Row::Text("Camera", name.into()));
+    }
+    rows.push(Row::Night(set.night.name()));
+    rows.push(Row::Switch("quiet", "Do not disturb", set.quiet));
     rows.extend([Row::Line, Row::Do(Order::Act(Act::Switches), "All switches".into())]);
     rows
 }
@@ -290,6 +313,16 @@ fn switch(c: &mut Canvas, r: f32, y: f32, on: bool) {
     c.dot(if on { track.x + 27.5 } else { track.x + 10.5 }, y, 7.5, rgb(if on { ON_ACCENT } else { DIM }, 1.0));
 }
 
+fn slider(c: &mut Canvas, font: &Type, slab: Rect, y: f32, level: f32, muted: bool) {
+    let track = Rect::new(slab.x + TRACK, y - 3.0, slab.w - TRACK - TRACK_END, 6.0);
+    let level = level.clamp(0.0, 1.0);
+    c.fill(track, 3.0, rgb(LINE, 1.0));
+    c.fill(Rect { w: (track.w * level).max(6.0), ..track }, 3.0, rgb(GOLD, if muted { 0.4 } else { 1.0 }));
+    c.dot(track.x + track.w * level, y, 7.0, rgb(CREAM, 1.0));
+    let text = format!("{:.0}%", level * 100.0);
+    c.text(font, &text, slab.x + slab.w - SIDE - font.width(&text, 12.5), y, 12.5, rgb(DIM, 1.0));
+}
+
 pub fn draw(c: &mut Canvas, font: &Type, rows: &[Row], slab: Rect, cursor: Option<(f32, f32)>) {
     let (l, r) = (slab.x + SIDE, slab.x + slab.w - SIDE);
     let hover = cursor.and_then(|(x, y)| under(rows, slab.w, x, y)).map(|h| h.1);
@@ -313,6 +346,10 @@ pub fn draw(c: &mut Canvas, font: &Type, rows: &[Row], slab: Rect, cursor: Optio
             Row::Glass(level) => {
                 c.text(font, "Glass", l, y, 14.0, rgb(CREAM, 1.0));
                 pill(c, level);
+            }
+            Row::Night(when) => {
+                c.text(font, "Night light", l, y, 14.0, rgb(CREAM, 1.0));
+                pill(c, when);
             }
             Row::Wallpaper(name) => {
                 c.text(font, "Wallpaper", l, y, 14.0, rgb(CREAM, 1.0));
@@ -396,19 +433,21 @@ pub fn draw(c: &mut Canvas, font: &Type, rows: &[Row], slab: Rect, cursor: Optio
             Row::Gap => {}
             Row::Slide(kind, level, muted) => {
                 let ink = rgb(AMBER, if *muted { 0.45 } else { 1.0 });
-                match kind {
-                    Slide::Sound => top::speaker(c, l + 9.0, y, if *muted { 0.0 } else { *level }, ink),
-                    Slide::Light => signs::sun(c, l + 9.0, y, ink),
+                if *kind == Slide::Light {
+                    signs::sun(c, l + 9.0, y, ink);
+                } else {
+                    top::speaker(c, l + 9.0, y, if *muted { 0.0 } else { *level }, ink);
                 }
-                let track = Rect::new(slab.x + TRACK, y - 3.0, slab.w - TRACK - TRACK_END, 6.0);
-                let level = level.clamp(0.0, 1.0);
-                c.fill(track, 3.0, rgb(LINE, 1.0));
-                c.fill(Rect { w: (track.w * level).max(6.0), ..track }, 3.0, rgb(GOLD, if *muted { 0.4 } else { 1.0 }));
-                c.dot(track.x + track.w * level, y, 7.0, rgb(CREAM, 1.0));
-                let text = format!("{:.0}%", level * 100.0);
-                c.text(font, &text, r - font.width(&text, 12.5), y, 12.5, rgb(DIM, 1.0));
+                slider(c, font, slab, y, *level, *muted);
+            }
+            Row::App(_, name, level, muted) => {
+                c.text(font, &font.head(name, 12.5, slab.w - TRACK - SIDE), slab.x + TRACK, y - 10.0, 12.5, rgb(CREAM, 0.8));
+                let ink = rgb(AMBER, if *muted { 0.45 } else { 0.8 });
+                top::speaker(c, l + 9.0, y + 8.0, if *muted { 0.0 } else { *level }, ink);
+                slider(c, font, slab, y + 8.0, *level, *muted);
             }
             Row::Text(label, text) => {
+                let text = &font.head(text, 13.0, r - l - font.width(label, 14.0) - 14.0);
                 c.text(font, label, l, y, 14.0, rgb(CREAM, 1.0));
                 c.text(font, text, r - font.width(text, 13.0), y, 13.0, rgb(DIM, 1.0));
             }
@@ -433,6 +472,7 @@ pub fn tell(word: &str) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::streams::Stream;
 
     #[test]
     fn clicks_find_their_row() {
@@ -466,7 +506,11 @@ mod tests {
         assert!(height(&long) < 768.0 - 78.0 - 60.0);
         let full = Status { network: Network::Cable, battery: Some((50, true)), sound: Some((0.5, false)), light: Some(1.0) };
         let none = Air::default();
-        let mut all = vec![moon(), center(&Status::default(), &none, true), center(&full, &air, false), app("a", "A", 2, true, true)];
+        let set = Settings::default();
+        let loud = |id| Stream { ids: vec![id], name: "A browser with a long name that never ends".into(), level: 0.4, muted: id == 1 };
+        let streams = Streams { plays: (0..9).map(loud).collect(), hears: vec!["Meeting".into(), "Recorder".into()] };
+        let busy = center(&full, &air, &set, &streams, Some("Meeting"));
+        let mut all = vec![moon(), center(&Status::default(), &none, &set, &Streams::default(), None), busy, app("a", "A", 2, true, true)];
         all.extend([ask(Act::Off), long, nets(&none, None), things(&air, None), things(&none, None), key(&net, "secret", Some("No"))]);
         all.extend(pages);
         let one = Choice { id: 1, label: "A choice".into(), on: Some(true), enabled: true, deeper: false, line: false };
@@ -481,7 +525,8 @@ mod tests {
 
     #[test]
     fn leaving_always_asks_first() {
-        for rows in [moon(), center(&Status::default(), &Air::default(), false), app("a", "A", 1, true, false)] {
+        let center = center(&Status::default(), &Air::default(), &Settings::default(), &Streams::default(), None);
+        for rows in [moon(), center, app("a", "A", 1, true, false)] {
             assert!(!rows.iter().any(|r| matches!(r, Row::Do(Order::Leave(_), _))));
         }
         assert_eq!(wallpaper("/usr/share/backgrounds/lwkos/lwkmoon.jpg"), "lwkmoon");
