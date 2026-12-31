@@ -377,6 +377,10 @@ pub fn run(drive: bool) -> Fallible<()> {
 }
 
 /// Tells the keyboard a word. It knows only a few.
+fn is_terminal(app: &str) -> bool {
+    TERMINALS.iter().any(|t| app.to_lowercase().contains(t))
+}
+
 fn tell_keys(word: &str) {
     let sent = UnixStream::connect("/run/lwk-keys.sock").and_then(|mut s| writeln!(s, "{word}"));
     if let Err(e) = sent {
@@ -867,7 +871,7 @@ impl Shell {
     }
 
     fn in_terminal(&self) -> bool {
-        self.front_key().is_some_and(|k| TERMINALS.iter().any(|t| k.to_lowercase().contains(t)))
+        self.front_key().is_some_and(|k| is_terminal(&k))
     }
 
     /// In a terminal, Command and C must not stop the program.
@@ -885,16 +889,19 @@ impl Shell {
 
     /// Copies something and lets the keyboard paste it into the window in front.
     fn insert(&mut self, text: String) {
-        let word = if self.emoji.as_ref().is_some_and(|e| e.terminal) { "paste-terminal" } else { "paste" };
+        // No window is in front while this one has the keyboard, so it was looked up before.
+        let word = match self.emoji.as_ref().and_then(|e| e.into.as_ref()) {
+            Some(app) if is_terminal(app) => Some("paste-terminal"),
+            app => app.map(|_| "paste"),
+        };
         self.close();
-        let somebody = self.front_key().is_some();
         thread::spawn(move || {
             if let Err(e) = Clip::Text(text).copy() {
                 return eprintln!("cannot copy it: {e}");
             }
             // The window has to get the keyboard back first.
             thread::sleep(Duration::from_millis(250));
-            if somebody {
+            if let Some(word) = word {
                 tell_keys(word);
             }
         });
@@ -1048,7 +1055,7 @@ impl Shell {
     fn open(&mut self, kind: Kind) {
         self.close();
         if kind == Kind::Emoji {
-            self.emoji = Some(Picker::open(self.in_terminal(), &self.font));
+            self.emoji = Some(Picker::open(self.front_key(), &self.font));
         }
         if kind == Kind::Stack {
             self.look_at_downloads();
@@ -2147,7 +2154,7 @@ impl Dispatch<OrgKdePlasmaWindowManagement, ()> for Shell {
         match event {
             Event::WindowWithUuid { uuid, .. } => {
                 let handle = manager.get_window_by_uuid(uuid.clone(), qh, ());
-                shell.windows.push(Window { handle, uuid, parent: None, about: About::default() });
+                shell.windows.push(Window { handle, uuid, parent: None, about: About::default(), since: Instant::now() });
             }
             Event::StackingOrderUuidChanged { uuids } => shell.stack = uuids.split(';').map(String::from).collect(),
             _ => {}

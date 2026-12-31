@@ -62,6 +62,13 @@ function watch(window) {
         }
     };
     window.captionChanged.connect(look);
+    // An app may take another size than it was asked for: a terminal only has whole lines.
+    window.frameGeometryChanged.connect(old => {
+        const now = window.frameGeometry;
+        if (isSmall(window) && !window.move && !window.resize && (now.width !== old.width || now.height !== old.height)) {
+            settle(window);
+        }
+    });
     window.interactiveMoveResizeFinished.connect(() => {
         if (isSmall(window)) {
             settle(window);
