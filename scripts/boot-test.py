@@ -844,7 +844,7 @@ if up:
         today("92-today-empty")
         click(683, 124)
         time.sleep(1)
-        write("Karachi")
+        write("karachi")
         time.sleep(0.6)
         shot("93-city")
         keys("ret")
