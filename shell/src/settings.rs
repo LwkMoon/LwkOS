@@ -104,6 +104,17 @@ pub struct Settings {
     pub buttons_left: bool,
     /// Screenshots go to the clipboard too, not only to the folder.
     pub shot_copy: bool,
+    /// The cards on the desktop.
+    pub day: bool,
+    pub calendar: bool,
+    pub music: bool,
+    pub battery: bool,
+    pub cards_right: bool,
+    pub sounds: bool,
+    pub downloads: bool,
+    pub find_projects: bool,
+    /// Every folder in one of these is a project.
+    pub projects: Vec<String>,
     /// What a recording hears.
     pub record_sound: bool,
     pub record_mic: bool,
@@ -161,6 +172,15 @@ impl Default for Settings {
             mac_keys: true,
             buttons_left: true,
             shot_copy: true,
+            day: true,
+            calendar: false,
+            music: true,
+            battery: true,
+            cards_right: false,
+            sounds: true,
+            downloads: true,
+            find_projects: true,
+            projects: ["~/Projects", "~/Code", "~/Developer", "~/Documents/GitHub"].map(String::from).to_vec(),
             record_sound: true,
             record_mic: false,
             corners: false,
@@ -186,23 +206,23 @@ impl Default for Settings {
 }
 
 /// The pages of the switches.
-pub const PAGES: [&str; 4] = ["Look", "Dock", "Menu bar", "Notch"];
+pub const PAGES: [&str; 5] = ["Look", "Dock", "Bar", "Notch", "More"];
 pub const NOTCH_PAGE: usize = 3;
+pub const MORE_PAGE: usize = 4;
 
 /// Every switch: its name in the file, what the panel calls it, and its page.
-pub const SWITCHES: [(&str, &str, usize); 30] = [
+pub const SWITCHES: [(&str, &str, usize); 38] = [
     ("cursor_light", "Light under the cursor", 0),
     ("halo", "Gold halo", 0),
     ("stars", "Stars around the eclipse", 0),
     ("mac_keys", "Keys like on a Mac", 0),
     ("buttons_left", "Window buttons on the left", 0),
-    ("shot_copy", "Copy screenshots as well", 0),
-    ("snap", "Snap windows at the edges", 0),
     ("corners", "All windows from the lower corners", 0),
     ("swell", "Swelling icons", 1),
     ("labels", "Names over the icons", 1),
     ("dots", "Dots under open apps", 1),
     ("clock", "Clock in the dock", 1),
+    ("downloads", "Downloads, sorted", 1),
     ("top_bar", "Menu bar at the top", 2),
     ("title", "Window title", 2),
     ("date", "Date", 2),
@@ -221,6 +241,15 @@ pub const SWITCHES: [(&str, &str, usize); 30] = [
     ("notices", "Pop-ups for notifications", NOTCH_PAGE),
     ("quiet", "Do not disturb", NOTCH_PAGE),
     ("auto_hide", "Hide it behind windows", NOTCH_PAGE),
+    ("day", "Clock and weather on the desktop", MORE_PAGE),
+    ("calendar", "Calendar on the desktop", MORE_PAGE),
+    ("music", "Music on the desktop", MORE_PAGE),
+    ("battery", "Battery on the desktop", MORE_PAGE),
+    ("cards_right", "All of them on the right", MORE_PAGE),
+    ("sounds", "Sounds", MORE_PAGE),
+    ("find_projects", "Projects in the launcher", MORE_PAGE),
+    ("snap", "Snap windows at the edges", MORE_PAGE),
+    ("shot_copy", "Copy screenshots as well", MORE_PAGE),
 ];
 
 /// What `lwk` can tell the running desktop.
@@ -269,6 +298,14 @@ impl Settings {
             "mac_keys" => &mut self.mac_keys,
             "buttons_left" => &mut self.buttons_left,
             "shot_copy" => &mut self.shot_copy,
+            "day" => &mut self.day,
+            "calendar" => &mut self.calendar,
+            "music" => &mut self.music,
+            "battery" => &mut self.battery,
+            "cards_right" => &mut self.cards_right,
+            "sounds" => &mut self.sounds,
+            "downloads" => &mut self.downloads,
+            "find_projects" => &mut self.find_projects,
             "record_sound" => &mut self.record_sound,
             "record_mic" => &mut self.record_mic,
             "stars" => &mut self.stars,
@@ -383,6 +420,24 @@ pub fn path() -> PathBuf {
 }
 
 /// Tells the desktop. Gives the exit code.
+/// Prints the open windows, for scripts and for the buddy.
+fn windows() -> i32 {
+    let list = crate::windows::list();
+    let _ = std::fs::remove_file(&list);
+    if said("windows") != 0 {
+        return 1;
+    }
+    for _ in 0..40 {
+        if let Ok(text) = std::fs::read_to_string(&list) {
+            println!("{text}");
+            return 0;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    eprintln!("The desktop does not answer.");
+    1
+}
+
 fn said(word: &str) -> i32 {
     match crate::menu::tell(word) {
         Ok(()) => 0,
@@ -443,6 +498,7 @@ pub fn command(args: &[String]) -> i32 {
                 return 2;
             }
         },
+        ["projects", ref places @ ..] if !places.is_empty() => s.projects = places.iter().map(|p| p.to_string()).collect(),
         ["github", "off"] => s.github.clear(),
         ["github", name] if today::is_name(name) => s.github = name.into(),
         ["wallpaper", "eclipse"] => s.wallpaper = "eclipse".into(),
@@ -464,11 +520,12 @@ pub fn command(args: &[String]) -> i32 {
                 return 2;
             }
         },
+        ["windows"] => return windows(),
         [word] if WORDS.contains(&word) => return said(word),
         ["reset"] => s = Settings::default(),
         _ => {
             eprintln!(
-                "lwk list\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk weather <city>|off\nlwk github <name>|off\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
+                "lwk list\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk weather <city>|off\nlwk github <name>|off\nlwk projects <folder> ...\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
                 WORDS.join("|")
             );
             return 2;

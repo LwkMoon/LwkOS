@@ -1,5 +1,6 @@
 //! The dock, the menu bar, the menus and the wallpaper.
 
+mod cards;
 mod clips;
 mod files;
 mod film;
@@ -22,16 +23,21 @@ use crate::notch::{Notch, Pop, Tab};
 use crate::notices::{Said, Voice};
 use crate::pace::Pace;
 use crate::paint::{Canvas, Rect, Type};
-use crate::settings::{Settings, path};
+use crate::projects;
+use crate::settings::{MORE_PAGE, Settings, path};
 use crate::shot::Seen;
+use crate::signs;
+use crate::sounds::{self, Sound};
+use crate::stack::{self, Stack};
 use crate::status::{self, Network, Status};
 use crate::streams::{self, Streams};
 use crate::theme::*;
-use crate::today::{self, Build, Place, Told, Weather, Wish};
+use crate::today::{self, Build, Place, State, Told, Weather, Wish};
 use crate::top::{self, Spot, Top};
 use crate::tray;
 use crate::wallpaper;
-use crate::windows::{ACTIVE, About, Do, MINIMIZED, Window, click};
+use crate::widgets::Widgets;
+use crate::windows::{self, ACTIVE, About, Do, MINIMIZED, Window, click};
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, Region},
     delegate_compositor, delegate_keyboard, delegate_layer, delegate_output, delegate_pointer, delegate_registry, delegate_seat,
@@ -125,6 +131,8 @@ enum News {
     /// Who sees through the camera.
     Camera(Option<String>),
     Today(Told),
+    /// The newest downloads.
+    Stack(Vec<Held>),
     /// The city that was typed, if there is one.
     Place(Option<Place>),
     /// The file with the recording and a small picture of it.
@@ -315,6 +323,8 @@ pub fn run(drive: bool) -> Fallible<()> {
         keys: "",
         launcher: Launcher::default(),
         emoji: None,
+        stack: Stack::default(),
+        cards: None,
         cursor: None,
         over: Spring::new(0.0, 22.0, 0.9),
         slide: 0.0,
@@ -332,6 +342,13 @@ pub fn run(drive: bool) -> Fallible<()> {
     shell.shelve(false, shelf_files::load);
     shell.fit_top();
     shell.wish();
+    let on = shell.settings.sounds;
+    thread::spawn(move || match sounds::prepare() {
+        // Only when the computer was switched on, not after every sign in.
+        Ok(first) if first && on => sounds::play(Sound::Hello),
+        Ok(_) => {}
+        Err(e) => eprintln!("lwkshell has no sounds: {e}"),
+    });
     if drive {
         // After the first pictures, which are always slow.
         let start = Timer::from_duration(Duration::from_secs(3));
@@ -418,6 +435,8 @@ impl Drop for Sheet {
 enum Kind {
     Launcher,
     Emoji,
+    /// The downloads, over their icon in the dock.
+    Stack,
     /// One of their pages.
     Switches(usize),
     /// Hangs from the moon in the menu bar.
@@ -467,6 +486,8 @@ enum Item {
     Moon,
     /// An app by its id, or by what its windows call themselves.
     App(String),
+    /// The downloads.
+    Downloads,
     Clock,
 }
 
@@ -561,6 +582,9 @@ struct Shell {
     launcher: Launcher,
     /// Only while its window is open.
     emoji: Option<Picker>,
+    stack: Stack,
+    /// The cards on the desktop, and whether they are on the right.
+    cards: Option<(Sheet, Widgets, bool)>,
     /// Where the cursor is on the dock.
     cursor: Option<(f32, f32)>,
     over: Spring,
@@ -630,6 +654,11 @@ impl Shell {
                 "record" => self.shoot(pick::Ask::Film, Duration::ZERO),
                 "text" => self.shoot(pick::Ask::Text, Duration::ZERO),
                 "emoji" => self.toggle(Kind::Emoji),
+                "windows" => {
+                    if let Err(e) = windows::write(&self.windows) {
+                        eprintln!("cannot tell the windows: {e}");
+                    }
+                }
                 "color" => self.shoot(pick::Ask::Color, Duration::ZERO),
                 other => {
                     if let Some(file) = other.strip_prefix("shelf ").filter(|_| self.settings.files) {
@@ -691,6 +720,10 @@ impl Shell {
                 self.dirty_popup();
             }
             News::Today(told) => self.hear_today(told),
+            News::Stack(files) => {
+                self.stack.files = Some(files);
+                self.dirty_popup();
+            }
             News::Place(Some(place)) => {
                 self.settings.place = Some(place);
                 self.close();
@@ -723,6 +756,7 @@ impl Shell {
 
     /// Gives the track its cover, or fetches it if the player only has an address.
     fn dress_track(&mut self) {
+        self.dirty_cards();
         let Some(track) = self.track.as_mut().filter(|t| t.art_url.starts_with("https://")) else { return };
         if !self.settings.covers {
             track.art = None;
@@ -773,6 +807,9 @@ impl Shell {
             if !items.contains(&item) {
                 items.push(item);
             }
+        }
+        if self.settings.downloads {
+            items.push(Item::Downloads);
         }
         if self.settings.clock {
             items.push(Item::Clock);
@@ -846,6 +883,7 @@ impl Shell {
         let time = chrono::Local::now().format(if self.settings.seconds { "%H:%M:%S" } else { "%H:%M" }).to_string();
         if time != self.time {
             self.time = time;
+            self.dirty_cards();
             self.bar.dirty = true;
             self.dirty_top();
             self.dirty_notch();
@@ -872,7 +910,8 @@ impl Shell {
         let top = self.top.as_mut().map(|t| &mut t.0);
         let popup = self.popup.as_mut().map(|p| &mut p.sheet);
         let pick = self.pick.as_mut().map(|p| &mut p.sheet);
-        [Some(&mut self.back), Some(&mut self.bar), top, self.island.as_mut(), popup, pick].into_iter().flatten()
+        let cards = self.cards.as_mut().map(|c| &mut c.0);
+        [Some(&mut self.back), Some(&mut self.bar), cards, top, self.island.as_mut(), popup, pick].into_iter().flatten()
     }
 
     fn redraw_all(&mut self) {
@@ -940,11 +979,12 @@ impl Shell {
             self.top = Some((Sheet::new(layer), Top::default()));
         }
         self.fit_notch();
+        self.fit_cards();
     }
 
     fn rows(&self, kind: &Kind) -> Vec<Row> {
         match kind {
-            Kind::Launcher | Kind::Emoji => Vec::new(),
+            Kind::Launcher | Kind::Emoji | Kind::Stack => Vec::new(),
             Kind::Switches(page) => menu::switches(&self.settings, *page),
             Kind::Moon => menu::moon(),
             Kind::Center => menu::center(&self.status, &self.air, &self.settings, &self.streams, self.camera.as_deref()),
@@ -967,6 +1007,7 @@ impl Shell {
         match kind {
             Kind::Launcher => (launcher::WIDTH, launcher::HEIGHT),
             Kind::Emoji => (emoji::WIDTH, emoji::HEIGHT),
+            Kind::Stack => (stack::WIDTH, stack::HEIGHT),
             kind => (menu::width(matches!(kind, Kind::Switches(_)) || kind.hangs()), menu::height(&self.rows(kind))),
         }
     }
@@ -979,6 +1020,9 @@ impl Shell {
         self.close();
         if kind == Kind::Emoji {
             self.emoji = Some(Picker::open(self.in_terminal(), &self.font));
+        }
+        if kind == Kind::Stack {
+            self.look_at_downloads();
         }
         let (w, h) = self.measure(&kind);
         let (w, h) = ((w + 2.0 * EDGE) as u32, (h + 2.0 * EDGE) as u32);
@@ -1000,6 +1044,11 @@ impl Shell {
                 (Anchor::BOTTOM | Anchor::LEFT, at.map_or(0.0, |x| x - w as f32 / 2.0).max(0.0))
             }
             Kind::Wanted(_) => (Anchor::TOP, 0.0),
+            Kind::Stack => {
+                let at = self.placed.iter().find(|(i, _)| *i == Item::Downloads).map(|(_, p)| p.x + p.w / 2.0);
+                let left = at.map_or(0.0, |x| x - w as f32 / 2.0).min(screen - w as f32).max(0.0);
+                (Anchor::BOTTOM | Anchor::LEFT, left)
+            }
             _ => (Anchor::BOTTOM, 0.0),
         };
         let surface = self.compositor.create_surface(&self.qh);
@@ -1191,6 +1240,11 @@ impl Shell {
                 self.close();
                 self.act(act);
             }
+            Some(Hit::Project(i)) => {
+                let path = self.shelf.projects.get(i).cloned();
+                self.close();
+                path.iter().for_each(|p| projects::open(p));
+            }
             Some(Hit::Sum(sum)) => self.launcher.write(sum),
             None => {}
         }
@@ -1203,6 +1257,7 @@ impl Shell {
         let hit = self.placed.iter().find(|(_, p)| x >= p.x && x < p.x + p.w).map(|(item, _)| item.clone());
         match (hit, button) {
             (Some(Item::Moon), LEFT_BUTTON) => self.toggle(Kind::Launcher),
+            (Some(Item::Downloads), LEFT_BUTTON) => self.toggle(Kind::Stack),
             (Some(Item::App(key)), RIGHT_BUTTON) => self.toggle(Kind::App(key)),
             (Some(Item::App(key)), MIDDLE_BUTTON) => self.start(&key),
             (Some(Item::App(key)), LEFT_BUTTON) => {
@@ -1246,6 +1301,20 @@ impl Shell {
     fn click_popup(&mut self, x: f32, y: f32) {
         let Some(kind) = self.popup.as_ref().map(|p| p.kind.clone()) else { return };
         let (x, y) = (x - EDGE, y - EDGE);
+        if kind == Kind::Stack {
+            match self.stack.click(&self.font, x, y) {
+                Some(stack::Press::File(path)) => {
+                    self.close();
+                    spawn(Command::new("xdg-open").arg(path));
+                }
+                Some(stack::Press::Folder) => {
+                    self.close();
+                    stack::show(stack::folder());
+                }
+                None => self.dirty_popup(),
+            }
+            return;
+        }
         if kind == Kind::Emoji {
             let picked = self.emoji.as_mut().and_then(|e| e.click(x, y));
             self.dirty_popup();
@@ -1471,7 +1540,7 @@ impl Shell {
 
     /// Draws whatever changed.
     fn show(&mut self) {
-        let result = self.show_back().and_then(|_| self.show_dock()).and_then(|_| self.show_top());
+        let result = self.show_back().and_then(|_| self.show_cards()).and_then(|_| self.show_dock()).and_then(|_| self.show_top());
         let result = result.and_then(|_| self.show_notch()).and_then(|_| self.show_popup()).and_then(|_| self.show_pick());
         if let Err(e) = result {
             eprintln!("lwkshell could not draw: {e}");
@@ -1591,6 +1660,13 @@ impl Shell {
                         label = Some((if title.is_empty() { name } else { title }, r));
                     }
                 }
+                Item::Downloads => {
+                    c.tile(r);
+                    signs::folder(&mut c, r.cx(), r.cy() - 1.0, side / 40.0, rgb(GOLD, 1.0));
+                    if under {
+                        label = Some(("Downloads".to_string(), r));
+                    }
+                }
                 Item::Clock => {
                     c.fill(Rect::new(p.x + 1.0, self.slab.y + 14.0, 1.0, SLAB - 28.0), 0.0, rgb(AMBER, 0.28));
                     c.text_mid(&self.font, &self.time, p.x + p.w / 2.0 + 3.0, self.slab.cy(), 15.0, rgb(CREAM, 1.0));
@@ -1673,6 +1749,9 @@ impl Shell {
             c.fill(slab.grow(-1.0), RADIUS - 1.0, rgb(PAGE, 0.35));
             let plan = self.launcher.plan(&self.shelf, &self.used, &self.settings.pinned);
             self.launcher.draw(&mut c, &self.font, &self.shelf, &plan, slab);
+        } else if p.kind == Kind::Stack {
+            c.fill(slab.grow(-1.0), RADIUS - 1.0, rgb(PAGE, 0.35));
+            self.stack.draw(&mut c, &self.font, slab);
         } else if let (Kind::Emoji, Some(picker)) = (&p.kind, &mut self.emoji) {
             c.fill(slab.grow(-1.0), RADIUS - 1.0, rgb(PAGE, 0.35));
             picker.draw(&mut c, &self.font, slab);
@@ -1808,6 +1887,7 @@ impl PointerHandler for Shell {
             let top = self.top.as_ref().is_some_and(|t| t.0.is(&e.surface));
             let popup = self.popup.as_ref().is_some_and(|p| p.sheet.is(&e.surface));
             let notch = self.island.as_ref().is_some_and(|s| s.is(&e.surface));
+            let cards = self.cards.as_ref().is_some_and(|c| c.0.is(&e.surface));
             match e.kind {
                 PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
                     if matches!(e.kind, PointerEventKind::Enter { .. }) {
@@ -1822,6 +1902,7 @@ impl PointerHandler for Shell {
                     }
                     self.point_top(top.then_some((x, y)));
                     self.point_notch(notch.then_some((x, y)));
+                    self.point_cards(cards.then_some((x, y)));
                     if notch {
                         self.carry(x, y);
                     }
@@ -1835,6 +1916,7 @@ impl PointerHandler for Shell {
                         self.bar.dirty = true;
                     }
                     self.point_top(None);
+                    self.point_cards(None);
                     if notch {
                         self.point_notch(None);
                     }
@@ -1856,8 +1938,10 @@ impl PointerHandler for Shell {
                         if button == LEFT_BUTTON {
                             self.click_popup(x, y);
                         }
+                    } else if cards && button == LEFT_BUTTON {
+                        self.click_cards(x, y);
                     } else if button == RIGHT_BUTTON {
-                        self.open(Kind::Switches(0));
+                        self.open(Kind::Switches(if cards { MORE_PAGE } else { 0 }));
                     } else {
                         self.close();
                     }
@@ -1905,6 +1989,9 @@ impl Shell {
             let Some(at) = self.launcher.at(&plan, x - EDGE, y - EDGE).filter(|at| *at != self.launcher.chosen) else { return };
             self.launcher.chosen = at;
         }
+        if p.kind == Kind::Stack {
+            self.stack.point(x - EDGE, y - EDGE);
+        }
         if let Some(picker) = self.emoji.as_mut().filter(|_| p.kind == Kind::Emoji) {
             if !picker.point(x - EDGE, y - EDGE) {
                 return;
@@ -1922,6 +2009,10 @@ impl Shell {
         if let Some(p) = self.popup.as_mut().filter(|p| popup && p.kind == Kind::Launcher) {
             let plan = self.launcher.plan(&self.shelf, &self.used, &self.settings.pinned);
             self.launcher.turn(&plan, turned > 0.0);
+            p.sheet.dirty = true;
+        }
+        if let Some(p) = self.popup.as_mut().filter(|p| popup && p.kind == Kind::Stack) {
+            self.stack.turn(turned > 0.0);
             p.sheet.dirty = true;
         }
         if let (Some(p), Some(picker), true) = (&mut self.popup, &mut self.emoji, popup) {

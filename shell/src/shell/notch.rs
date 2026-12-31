@@ -192,6 +192,7 @@ impl Shell {
         if !allowed || taken {
             return;
         }
+        self.sound_of(&pop);
         self.dates.ends = pop.stays().and_then(|d| self.at(d));
         self.notch.open = false;
         self.notch.pop = Some(pop);
@@ -365,7 +366,10 @@ impl Shell {
 
     pub(super) fn hear_today(&mut self, told: Told) {
         match told {
-            Told::Weather(weather) => self.weather = weather,
+            Told::Weather(weather) => {
+                self.weather = weather;
+                self.dirty_cards();
+            }
             Told::Builds(new) => {
                 let over = self.builds.as_deref().zip(new.as_deref()).and_then(|(old, new)| today::finished(old, new));
                 self.builds = new;
@@ -413,6 +417,7 @@ impl Shell {
             }
         }
         self.status = new;
+        self.dirty_cards();
         self.dirty_top();
         if let Some(p) = &mut self.popup {
             p.sheet.dirty = true;

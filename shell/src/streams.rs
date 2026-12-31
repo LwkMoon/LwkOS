@@ -76,6 +76,8 @@ fn sorted(nodes: &BTreeMap<u64, Value>) -> Streams {
         let name = apps::called(name.unwrap_or("An app").trim()).to_string();
         let is = |key: &str| props[key].as_bool() == Some(true) || props[key].as_str() == Some("true");
         match props["media.class"].as_str() {
+            // The desktop's own short sounds are not an app.
+            Some("Stream/Output/Audio") if name == "LwkOS" => {}
             Some("Stream/Output/Audio") => {
                 let Some((level, muted)) = volume(&info["params"]["Props"]) else { continue };
                 match all.plays.iter_mut().find(|s| s.name == name) {

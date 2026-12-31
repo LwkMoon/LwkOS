@@ -1,5 +1,10 @@
 //! The open windows, as KWin tells them.
 
+use serde_json::{Value, json};
+use std::io::{self, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::PathBuf;
+use std::{env, fs};
 use wayland_protocols_plasma::plasma_window_management::client::org_kde_plasma_window::OrgKdePlasmaWindow;
 
 pub const ACTIVE: u32 = 1;
@@ -40,9 +45,30 @@ impl About {
     pub fn on(&self, desk: &str) -> bool {
         self.flags & MINIMIZED == 0 && (self.desks.is_empty() || desk.is_empty() || self.desks.iter().any(|d| d == desk))
     }
+    fn told(&self, uuid: &str) -> Value {
+        let (x, y, w, h) = self.at;
+        let hidden = self.flags & MINIMIZED != 0;
+        json!({"id": uuid, "app": self.app, "title": self.title, "x": x, "y": y, "width": w, "height": h, "front": self.active(), "hidden": hidden})
+    }
     pub fn active(&self) -> bool {
         self.flags & ACTIVE != 0 && self.flags & MINIMIZED == 0
     }
+}
+
+/// The file in which the desktop leaves the list for `lwk windows`.
+pub fn list() -> PathBuf {
+    let dir = env::var_os("XDG_RUNTIME_DIR").filter(|d| !d.is_empty()).map(PathBuf::from);
+    dir.unwrap_or_else(env::temp_dir).join("lwkos-windows.json")
+}
+
+/// Only for the owner of the session: titles can be private.
+pub fn write(windows: &[Window]) -> io::Result<()> {
+    let all: Vec<_> = windows.iter().filter(|w| w.about.shown()).map(|w| w.about.told(&w.uuid)).collect();
+    let (to, new) = (list(), list().with_extension("new"));
+    let _ = fs::remove_file(&new);
+    let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&new)?;
+    file.write_all(json!(all).to_string().as_bytes())?;
+    fs::rename(new, to)
 }
 
 #[derive(Debug, PartialEq)]

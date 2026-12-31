@@ -216,7 +216,7 @@ fn split(line: &str, name: &str) -> Vec<String> {
     words
 }
 
-fn exists(program: &str) -> bool {
+pub fn exists(program: &str) -> bool {
     if program.contains('/') {
         return Path::new(program).is_file();
     }

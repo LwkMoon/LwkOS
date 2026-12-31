@@ -354,6 +354,14 @@ if up:
                 qmp("send-key", keys=[{"type": "qcode", "data": n} for n in names])
                 time.sleep(0.15)
         windows = lambda: inside("pgrep -c -x foot || true")
+        def listed():
+            """What the desktop says about its windows."""
+            said = inside(as_user("lwk windows"))
+            try:
+                return json.loads(said)
+            except ValueError:
+                print("      " + said[:200])
+                return []
         chord("meta_l", "spc")
         check(gold(shot("40-command-space"), (440, 170, 930, 680)) > 300, "Command and space open the launcher")
         keys("esc")
@@ -396,8 +404,8 @@ if up:
         inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot") + " > /dev/null 2>&1 &")
         until_true(lambda: windows() == "1")
         time.sleep(1.5)
-        said = inside(as_user("busctl --user call org.kde.KWin /WindowsRunner org.kde.krunner1 Match s Terminal"))
-        check('"Terminal"' in said, f"the window of the terminal is called Terminal: {said[:300]}")
+        said = [w["title"] for w in listed()]
+        check(said == ["Terminal"], f"the window of the terminal is called Terminal: {said}")
         shot("79-terminal")
         chord("meta_l", "w")
         check(until_true(lambda: windows() == "0"), "Command and W close the window")
@@ -695,25 +703,10 @@ if up:
         time.sleep(1)
 
         # Windows snap to halves and quarters.
-        def told(service, path, interface, method, *args):
-            """What a program answers, as JSON."""
-            words = " ".join(f"'{a}'" for a in args)
-            said = inside(as_user(f"busctl --user --json=short call {service} {path} {interface} {method} {words}"))
-            try:
-                return json.loads(said)["data"]
-            except (ValueError, KeyError):
-                return said
         def where():
             """x, y, width and height of the only terminal."""
-            found = told("org.kde.KWin", "/WindowsRunner", "org.kde.krunner1", "Match", "s", "Terminal")
-            ids = re.findall(r"\{[0-9a-f-]{36}\}", str(found))
-            if not ids:
-                return found
-            about = told("org.kde.KWin", "/KWin", "org.kde.KWin", "getWindowInfo", "s", ids[0])
-            try:
-                return tuple(round(about[0][k]["data"]) for k in ("x", "y", "width", "height"))
-            except (TypeError, KeyError, IndexError):
-                return about
+            found = [w for w in listed() if w["title"] == "Terminal"]
+            return tuple(found[0][k] for k in ("x", "y", "width", "height")) if found else None
         # Between the menu bar and the dock.
         FREE = (0, 30, WIDTH, HEIGHT - 30 - 78)
         near = lambda is_at, wanted: isinstance(is_at, tuple) and all(abs(a - b) <= 2 for a, b in zip(is_at, wanted))
@@ -890,6 +883,57 @@ if up:
         for line in inside("journalctl -b --no-pager | grep -iE 'record|gst|screencast' | tail -8").splitlines():
             print("      " + line[-180:])
         time.sleep(3)
+
+        # The downloads in the dock.
+        inside(as_user("mkdir -p /home/lwk/Downloads /home/lwk/Projects/LwkDock /home/lwk/Projects/Other"))
+        inside(as_user("cp /run/share/cover.png /home/lwk/Downloads/moon.png") + "; cd /home/lwk/Downloads; touch a.pdf b.deb song.mp3 notes.txt half.zip.part; chown -R lwk /home/lwk/Downloads")
+        plain = shot("100-desktop")
+        rim = [x for x in range(WIDTH) if any(plain.getpixel((x, y))[0] > 110 and plain.getpixel((x, y))[0] - plain.getpixel((x, y))[2] > 35 for y in (HEIGHT - 12, HEIGHT - 11))]
+        # The clock is the last one, the downloads are before it.
+        folder_at = rim[-1] - 86 if rim else 0
+        click(folder_at, y)
+        time.sleep(2)
+        check(differs(plain, shot("101-downloads"), (folder_at - 200, 280, min(folder_at + 200, WIDTH), 680)) > 15000, "the downloads open over the dock")
+        keys("esc")
+        click(683, 100)
+        time.sleep(1)
+
+        # Projects in the launcher.
+        time.sleep(4)
+        keys("meta_l")
+        time.sleep(2.5)
+        keys("esc")
+        time.sleep(1)
+        keys("meta_l")
+        time.sleep(1.5)
+        write("lwkd")
+        time.sleep(0.8)
+        shot("102-project")
+        keys("ret")
+        check(until_true(lambda: windows() == "1", 6), "a project opens from the launcher")
+        said = inside("readlink /proc/$(pgrep -x foot | head -1)/cwd; for p in $(pgrep -P $(pgrep -x foot | head -1)); do readlink /proc/$p/cwd; done")
+        check("/home/lwk/Projects/LwkDock" in said, f"in its folder: {said.split()}")
+        inside("pkill -x foot")
+        until_true(lambda: windows() == "0")
+
+        # Cards on the desktop.
+        before = shot("103-cards")
+        inside(as_user("lwk on calendar"))
+        time.sleep(2.5)
+        after = shot("104-calendar")
+        check(differs(before, after, (0, 40, 310, 640)) > 4000, "a calendar can be put on the desktop")
+        for name in ("day", "calendar", "music", "battery"):
+            inside(as_user(f"lwk off {name}"))
+        time.sleep(2.5)
+        empty = shot("105-no-cards")
+        check(differs(before, empty, (0, 40, 310, 640)) > 4000, "and all of them can be switched off")
+        inside(as_user("lwk on day"))
+        print("      sounds: " + inside("ls -la /run/user/1000/lwkos/sounds | awk '{print $5, $9}' | tr '\\n' ' '"))
+        click(200, 100)
+        time.sleep(1.5)
+        check(differs(empty, shot("106-day-clicked"), TOP) > 8000, "a click on the day opens its page in the notch")
+        move(200, 500)
+        time.sleep(9)
 
         # The page with the weather. The services may be busy, that is not our fault.
         def today(name):

@@ -1046,7 +1046,7 @@ impl Notch {
 }
 
 /// The cover, or a note if there is none.
-fn cover(c: &mut Canvas, track: &Track, r: Rect, radius: f32) {
+pub fn cover(c: &mut Canvas, track: &Track, r: Rect, radius: f32) {
     match &track.art {
         Some(art) => c.cover(art, r, radius),
         None => {
@@ -1114,7 +1114,7 @@ fn halves(font: &Type, text: &str, size: f32, wide: f32) -> (String, String) {
 }
 
 /// The first day of a month, and the six weeks around it from a Monday on.
-fn month(today: NaiveDate, by: i32) -> Option<(NaiveDate, Vec<NaiveDate>)> {
+pub fn month(today: NaiveDate, by: i32) -> Option<(NaiveDate, Vec<NaiveDate>)> {
     let first = today.with_day(1)?;
     let far = Months::new(by.unsigned_abs());
     let first = if by < 0 { first.checked_sub_months(far)? } else { first.checked_add_months(far)? };

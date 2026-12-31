@@ -1,6 +1,8 @@
 //! Pictures from files: app icons and wallpapers.
 
 use crate::apps::{self, App, data};
+use crate::projects;
+use crate::settings::Settings;
 use image::{DynamicImage, ImageReader, imageops::FilterType};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -17,6 +19,8 @@ const SIZES: [&str; 8] = ["128x128", "256x256", "scalable", "96x96", "64x64", "5
 pub struct Shelf {
     pub apps: Vec<App>,
     pub icons: HashMap<String, Pixmap>,
+    /// Folders with code.
+    pub projects: Vec<PathBuf>,
 }
 
 impl Shelf {
@@ -24,7 +28,9 @@ impl Shelf {
     pub fn read() -> Self {
         let apps = apps::installed();
         let icons = apps.iter().filter_map(|a| Some((a.id.clone(), load(&find(&a.icon)?)?))).collect();
-        Self { apps, icons }
+        let settings = Settings::load();
+        let projects = if settings.find_projects { projects::find(&settings.projects) } else { Vec::new() };
+        Self { apps, icons, projects }
     }
 }
 

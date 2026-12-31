@@ -2,9 +2,10 @@
 //! The search and the sums come from LwkDock.
 
 use crate::apps::App;
-use crate::settings;
+use crate::{projects, settings};
 use std::cmp::Reverse;
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty())
@@ -117,11 +118,13 @@ impl Act {
 pub enum Hit {
     App(usize),
     Act(Act),
+    /// A folder with code, by its place in the list.
+    Project(usize),
     /// What a sum comes to.
     Sum(String),
 }
 
-pub fn search(list: &[App], used: &Used, query: &str, most: usize) -> Vec<Hit> {
+pub fn search(list: &[App], folders: &[PathBuf], used: &Used, query: &str, most: usize) -> Vec<Hit> {
     let q = query.trim().to_lowercase();
     if q.is_empty() {
         return Vec::new();
@@ -131,6 +134,12 @@ pub fn search(list: &[App], used: &Used, query: &str, most: usize) -> Vec<Hit> {
         let fits = fit(&a.name.to_lowercase(), &q).into_iter().chain(words(&a.also).any(|w| w.starts_with(&q)).then_some(4));
         if let Some(fit) = fits.min() {
             found.push(((fit * 2, Reverse(used.of(&a.id)), a.name.len()), Hit::App(i)));
+        }
+    }
+    for (i, path) in folders.iter().enumerate() {
+        let name = projects::name(path);
+        if let Some(fit) = fit(&name.to_lowercase(), &q) {
+            found.push(((fit * 2 + 1, Reverse(1), name.len()), Hit::Project(i)));
         }
     }
     for p in &PAGES {
@@ -237,6 +246,7 @@ mod tests {
             .map(|h| match h {
                 Hit::App(i) => l[*i].name.clone(),
                 Hit::Act(a) => format!("[{}]", a.name()),
+                Hit::Project(i) => format!("project {i}"),
                 Hit::Sum(s) => format!("={s}"),
             })
             .collect()
@@ -246,24 +256,32 @@ mod tests {
     fn the_best_fit_comes_first() {
         let l = list(&["Decode It", "Visual Studio Code", "Codec Pack"]);
         let mut used = Used::default();
-        assert_eq!(names(&l, &search(&l, &used, "code", 9)), ["Codec Pack", "Visual Studio Code", "Decode It"]);
-        assert_eq!(names(&l, &search(&l, &used, "VSC", 9)), ["Visual Studio Code"]);
-        assert_eq!(names(&l, &search(&l, &used, "vis code", 9)), ["Visual Studio Code"]);
+        assert_eq!(names(&l, &search(&l, &[], &used, "code", 9)), ["Codec Pack", "Visual Studio Code", "Decode It"]);
+        assert_eq!(names(&l, &search(&l, &[], &used, "VSC", 9)), ["Visual Studio Code"]);
+        assert_eq!(names(&l, &search(&l, &[], &used, "vis code", 9)), ["Visual Studio Code"]);
         // Among equals, the one used more.
         let l = list(&["Note One", "Notepad"]);
         used.0.insert("id.Note One".into(), 1);
-        assert_eq!(names(&l, &search(&l, &used, "note", 9)), ["Note One", "Notepad"]);
+        assert_eq!(names(&l, &search(&l, &[], &used, "note", 9)), ["Note One", "Notepad"]);
         used.0.insert("id.Notepad".into(), 5);
-        assert_eq!(names(&l, &search(&l, &used, "note", 9)), ["Notepad", "Note One"]);
-        assert!(search(&l, &used, "  ", 9).is_empty());
+        assert_eq!(names(&l, &search(&l, &[], &used, "note", 9)), ["Notepad", "Note One"]);
+        assert!(search(&l, &[], &used, "  ", 9).is_empty());
+    }
+
+    #[test]
+    fn projects_come_after_apps() {
+        let (l, used) = (list(&["Lwk Dock"]), Used::default());
+        let folders = ["/home/a/Projects/LwkDock".into(), "/home/a/Projects/Other".into()];
+        assert_eq!(search(&l, &folders, &used, "lwk", 9), [Hit::App(0), Hit::Project(0)]);
+        assert_eq!(search(&l, &folders, &used, "oth", 9), [Hit::Project(1)]);
     }
 
     #[test]
     fn lwkos_is_found_by_other_words_too() {
         let (mut l, used) = (list(&["Paper"]), Used::default());
         l[0].also = "wallpaper".into();
-        assert_eq!(names(&l, &search(&l, &used, "wallpaper", 9)), ["[Next wallpaper]", "Paper"]);
-        assert_eq!(names(&l, &search(&l, &used, "reboot", 9)), ["[Restart]"]);
+        assert_eq!(names(&l, &search(&l, &[], &used, "wallpaper", 9)), ["[Next wallpaper]", "Paper"]);
+        assert_eq!(names(&l, &search(&l, &[], &used, "reboot", 9)), ["[Restart]"]);
     }
 
     #[test]

@@ -5,6 +5,7 @@ use crate::find::{Act, Hit, Used, favourites, search};
 use crate::icons::Shelf;
 use crate::paint::{Canvas, Rect, Type};
 use crate::theme::*;
+use crate::{projects, signs};
 
 pub const WIDTH: f32 = 600.0;
 pub const HEIGHT: f32 = 500.0;
@@ -49,7 +50,7 @@ impl Launcher {
         let mut plan = Plan { spots: Vec::new(), headings: Vec::new(), grid: self.query.trim().is_empty(), height: 0.0 };
         let mut y = TOP;
         if !plan.grid {
-            for hit in search(&shelf.apps, used, &self.query, MOST) {
+            for hit in search(&shelf.apps, &shelf.projects, used, &self.query, MOST) {
                 plan.spots.push((hit, Rect::new(PAD, y, WIDTH - 2.0 * PAD, ROW)));
                 y += ROW;
             }
@@ -180,6 +181,10 @@ impl Launcher {
                 Hit::Act(act) => {
                     c.moon(icon.cx(), icon.cy(), 8.0, rgb(AMBER, 1.0));
                     (act.name().to_string(), "LwkOS")
+                }
+                Hit::Project(i) => {
+                    signs::folder(c, icon.cx(), icon.cy(), 0.9, rgb(GOLD, 1.0));
+                    (shelf.projects.get(*i).map(|p| projects::name(p)).unwrap_or_default(), "Project")
                 }
                 Hit::Sum(sum) => {
                     c.text_mid(font, "=", icon.cx(), icon.cy(), 20.0, rgb(GOLD, 1.0));
