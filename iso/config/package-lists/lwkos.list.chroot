@@ -2,6 +2,13 @@
 live-boot
 live-config
 live-config-systemd
+# live-config needs these to make the user
+user-setup
+live-tools
+locales
+keyboard-configuration
+iproute2
+uuid-runtime
 systemd-sysv
 dbus-user-session
 libpam-systemd

@@ -12,6 +12,7 @@ lb config noauto \
     --binary-images iso-hybrid \
     --bootloaders "syslinux,grub-efi" \
     --memtest none \
+    --chroot-squashfs-compression-type zstd \
     --image-name live-image \
     --iso-application LwkOS \
     --iso-publisher "LwkMoon" \
