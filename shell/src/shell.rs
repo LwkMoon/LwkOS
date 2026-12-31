@@ -217,6 +217,7 @@ pub fn run(drive: bool) -> Fallible<()> {
         air: Air::default(),
         air_known: false,
         say: None,
+        tried: None,
         typed: String::new(),
         wake,
         wide,
@@ -412,6 +413,8 @@ struct Shell {
     air_known: bool,
     /// What the radios are doing right now, or what went wrong.
     say: Option<String>,
+    /// The network that is being joined with the password from before.
+    tried: Option<Net>,
     /// The password so far.
     typed: String,
     /// Makes the radios look again at once.
@@ -494,10 +497,17 @@ impl Shell {
             News::Air(air) => self.hear_air(air),
             News::Radio(result) => {
                 self.say = result.err();
+                let tried = self.tried.take().filter(|n| n.lock == Lock::Password);
                 match (&self.say, self.popup.as_ref().map(|p| p.kind.clone())) {
                     // It worked, so nobody needs the password any more.
                     (None, Some(Kind::Key(_))) => self.open(Kind::Nets),
                     (Some(_), Some(Kind::Key(_))) => self.typed.clear(),
+                    // Perhaps it has a new password.
+                    (Some(_), Some(Kind::Nets)) => {
+                        if let Some(net) = tried {
+                            self.open(Kind::Key(net));
+                        }
+                    }
                     _ => {}
                 }
                 let _ = self.wake.send(());
@@ -809,7 +819,10 @@ impl Shell {
                     self.dirty_popup();
                 }
                 Lock::Password if !net.known => self.open(Kind::Key(net)),
-                lock => self.radio(format!("Connecting to {}", net.name), move || air::join(&net.name, lock, None)),
+                lock => {
+                    self.tried = Some(net.clone());
+                    self.radio(format!("Connecting to {}", net.name), move || air::join(&net.name, lock, None));
+                }
             },
             Order::Send => {
                 let Some(Kind::Key(net)) = self.popup.as_ref().map(|p| p.kind.clone()) else { return };
