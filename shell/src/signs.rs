@@ -69,6 +69,14 @@ pub fn folder(c: &mut Canvas, x: f32, y: f32, u: f32, ink: Color) {
     c.line(&[at(-9.0, 7.0), at(-9.0, -7.0), at(-2.5, -7.0), at(0.0, -4.0), at(9.0, -4.0), at(9.0, 7.0), at(-9.0, 7.0)], 1.8 * u, ink);
 }
 
+/// What LwkStore looks like.
+pub fn bag(c: &mut Canvas, r: Rect, ink: Color) {
+    let u = r.w / 40.0;
+    let at = |dx: f32, dy: f32| (r.cx() + dx * u, r.cy() + dy * u);
+    c.line(&[at(-8.5, -4.0), at(8.5, -4.0), at(9.6, 10.0), at(-9.6, 10.0), at(-8.5, -4.0)], 2.2 * u, ink);
+    c.line(&[at(-4.2, -0.5), at(-4.2, -6.5), at(-2.6, -9.6), at(2.6, -9.6), at(4.2, -6.5), at(4.2, -0.5)], 2.2 * u, ink);
+}
+
 pub fn scissors(c: &mut Canvas, x: f32, y: f32, ink: Color) {
     c.ring(x - 3.4, y + 4.0, 2.0, 1.4, ink);
     c.ring(x + 3.4, y + 4.0, 2.0, 1.4, ink);

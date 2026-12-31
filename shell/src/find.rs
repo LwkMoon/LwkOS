@@ -124,6 +124,8 @@ pub enum Hit {
     Project(usize),
     /// What a sum comes to.
     Sum(String),
+    /// Nothing here is called that. LwkStore may have it.
+    Store(String),
 }
 
 pub fn search(list: &[App], folders: &[PathBuf], used: &Used, query: &str, most: usize) -> Vec<Hit> {
@@ -151,8 +153,12 @@ pub fn search(list: &[App], folders: &[PathBuf], used: &Used, query: &str, most:
             found.push(((fit * 2 + 1, Reverse(0), p.name.len()), Hit::Act(p.act)));
         }
     }
+    let sum = sum(&q);
+    if found.is_empty() && sum.is_none() && q.chars().count() > 1 && list.iter().any(|a| a.id == "lwkstore") {
+        return vec![Hit::Store(query.trim().into())];
+    }
     found.sort_by_key(|f| f.0);
-    sum(&q).map(Hit::Sum).into_iter().chain(found.into_iter().map(|f| f.1)).take(most).collect()
+    sum.map(Hit::Sum).into_iter().chain(found.into_iter().map(|f| f.1)).take(most).collect()
 }
 
 /// Works out something like "12*(3+4)". None if it is not a sum.
@@ -250,6 +256,7 @@ mod tests {
                 Hit::Act(a) => format!("[{}]", a.name()),
                 Hit::Project(i) => format!("project {i}"),
                 Hit::Sum(s) => format!("={s}"),
+                Hit::Store(s) => format!("store {s}"),
             })
             .collect()
     }

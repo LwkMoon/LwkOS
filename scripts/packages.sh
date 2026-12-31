@@ -2,7 +2,7 @@
 # Builds LwkShell, LwkGlass, LwkBuddy and LwkMonitor, and packs them as .deb files into out/.
 # Runs inside Debian 13.
 #
-# packages.sh [--deps] [shell] [glass] [buddy] [monitor]
+# packages.sh [--deps] [shell] [glass] [buddy] [monitor] [store]
 #
 # --deps installs what is needed first. Without a name it builds all.
 set -eu
@@ -11,7 +11,7 @@ export DEBIAN_FRONTEND=noninteractive
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' shell/Cargo.toml | head -1)
 mkdir -p out
 
-deps= shell= glass= buddy= monitor=
+deps= shell= glass= buddy= monitor= store=
 for word in "$@"; do
     case $word in
         --deps) deps=1 ;;
@@ -19,10 +19,11 @@ for word in "$@"; do
         glass) glass=1 ;;
         buddy) buddy=1 ;;
         monitor) monitor=1 ;;
+        store) store=1 ;;
         *) echo "unknown: $word" >&2; exit 2 ;;
     esac
 done
-[ -n "$shell$glass$buddy$monitor" ] || shell=1 glass=1 buddy=1 monitor=1
+[ -n "$shell$glass$buddy$monitor$store" ] || shell=1 glass=1 buddy=1 monitor=1 store=1
 
 if [ -n "$deps" ]; then
     # The font is in contrib.
@@ -36,7 +37,7 @@ if [ -n "$deps" ]; then
         libwayland-dev ninja-build pkg-config qt6-base-private-dev >/dev/null
     [ -z "$buddy" ] || apt-get install -y -qq --no-install-recommends \
         build-essential cargo cmake git libgtk-layer-shell-dev libwebkit2gtk-4.1-dev ninja-build nodejs pkg-config rust-clippy rustc >/dev/null
-    [ -z "$monitor" ] || apt-get install -y -qq --no-install-recommends \
+    [ -z "$monitor$store" ] || apt-get install -y -qq --no-install-recommends \
         build-essential cargo libwebkit2gtk-4.1-dev nodejs pkg-config rust-clippy rustc >/dev/null
 fi
 
@@ -153,5 +154,17 @@ if [ -n "$monitor" ]; then
     install -Dm755 monitor/target/release/lwkmonitor out/pack/lwkmonitor/usr/bin/lwkmonitor
     install -Dm644 monitor/data/lwkmonitor.desktop out/pack/lwkmonitor/usr/share/applications/lwkmonitor.desktop
     pack lwkmonitor x11 "libc6, libwebkit2gtk-4.1-0, libgtk-3-0t64, fonts-ibm-plex, xdg-utils" "The task manager of LwkOS" LICENSE
+fi
+if [ -n "$store" ]; then
+    (
+        cd store
+        node --test tests/*.test.js
+        cargo clippy --release --locked --all-targets -- -D warnings
+        cargo test --release --locked
+        cargo build --release --locked
+    )
+    install -Dm755 store/target/release/lwkstore out/pack/lwkstore/usr/bin/lwkstore
+    install -Dm644 store/data/lwkstore.desktop out/pack/lwkstore/usr/share/applications/lwkstore.desktop
+    pack lwkstore x11 "libc6, libwebkit2gtk-4.1-0, libgtk-3-0t64, fonts-ibm-plex, flatpak, gzip, xdg-utils" "The app store of LwkOS" LICENSE
 fi
 find out/pack -type f -exec ls -l {} +

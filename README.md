@@ -15,6 +15,7 @@ LwkOS is built on Debian 13. The kernel, the drivers and the packages come from 
 | `views/` | **LwkViews**, an effect for KWin: all windows and desktops at a glance |
 | `switcher/` | **LwkSwitcher**: the open apps in a row while you hold the keys |
 | `monitor/` | **LwkMonitor**, the task manager: live graphs, every app with its parts, end, force, pause |
+| `store/` | **LwkStore**, the app store: everything on Flathub, searched on the PC, one click to get, open, update and remove |
 | `buddy/` | **LwkBuddy**, the one who lives in it |
 | `windows/` | **LwkWindows**, a script for KWin: small videos stay in a corner |
 | `iso/` | The recipe for the ISO |
@@ -72,6 +73,7 @@ lwk on corners      # the lower corners show all windows
 lwk glass frost     # bend, frost or solid
 lwk on stage        # one app in the middle
 lwk power quiet     # quiet, normal or fast
+lwk store discord   # looks for it in LwkStore
 lwk rest 10         # dark after 10 minutes without you, or never
 lwk weather Karachi
 lwk screens same    # beside, same, other or own

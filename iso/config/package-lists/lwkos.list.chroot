@@ -22,6 +22,7 @@ lwkshell
 lwkglass
 lwkbuddy
 lwkmonitor
+lwkstore
 kwin-wayland
 # Night light and recording the screen are in here.
 kwin-common
@@ -52,6 +53,11 @@ network-manager
 wpasupplicant
 bluez
 ca-certificates
+
+# Apps in a box of their own, and what lets them pick files and show links
+flatpak
+xdg-desktop-portal
+xdg-desktop-portal-gtk
 
 # Quiet, normal and fast
 power-profiles-daemon

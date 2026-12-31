@@ -61,6 +61,8 @@ export function deskWant(t) {
     const id = SWITCH.get(name), on = state === 'on' || state === 'enable';
     return id ? { ...act(on ? 'switchOn' : 'switchOff', on ? 'on' : 'off', id), name } : null;
   }
+  if (/^(?:open |show )?(?:the )?(?:lwk|app) ?store$/.test(t)) return act('done', 'store', '');
+  if ((m = t.match(/^(?:install|download) (?:the )?(?:app )?(.{2,40}?)(?: app| for me)?$/)) && !/\b(?:file|video|song|movie|update|updates)\b/.test(m[1])) return act('store', 'store', m[1]);
   if (/^lock(?: (?:the |my |this )?(?:pc|computer|laptop|screen))?$/.test(t)) return act('done', 'lock');
   if (/^(?:turn on |start )?(?:the )?(?:battery saver|power saver|power saving|low power)(?: mode)?(?: on)?$|^save (?:my |the )?(?:battery|power)$/.test(t)) return act('powerQuiet', 'power', 'quiet');
   if (/^(?:turn on |start )?(?:the )?(?:performance|full power|high performance)(?: mode)?(?: on)?$|^full power$/.test(t)) return act('powerFast', 'power', 'fast');

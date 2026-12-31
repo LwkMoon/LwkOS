@@ -1,0 +1,165 @@
+//! A window with a page in it, for LwkMonitor and LwkStore. The page asks its
+//! program for things by name, and gets an answer. It cannot do anything else.
+
+use gtk::prelude::*;
+use gtk::{gdk, gio, glib};
+use serde_json::{Value, json};
+use std::sync::{Mutex, PoisonError};
+use std::{env, process::Command, thread, time::Duration};
+use webkit2gtk::{
+    SecurityManagerExt, SettingsExt, URISchemeRequest, URISchemeRequestExt, UserContentManager, UserContentManagerExt, WebContext,
+    WebContextExt, WebView, WebViewExt,
+};
+
+pub struct Frame {
+    /// The name of its command.
+    pub name: &'static str,
+    pub title: &'static str,
+    pub id: &'static str,
+    pub icon: &'static str,
+    pub size: (i32, i32),
+    pub least: (i32, i32),
+    pub page: &'static [(&'static str, &'static [u8])],
+    pub call: fn(&str, &Value) -> Result<Value, String>,
+    /// A picture by its name, and what kind it is.
+    pub picture: fn(&str) -> Option<(Vec<u8>, &'static str)>,
+    /// Whether something still has to be finished when the window is closed.
+    pub busy: fn() -> bool,
+}
+
+/// What it was opened for, until the page asks.
+static WORD: Mutex<String> = Mutex::new(String::new());
+
+#[allow(dead_code)]
+pub fn word() -> String {
+    std::mem::take(&mut *WORD.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+pub fn run(frame: &'static Frame) {
+    glib::set_prgname(Some(frame.name));
+    let app = gtk::Application::new(Some(frame.id), gio::ApplicationFlags::HANDLES_COMMAND_LINE);
+    app.connect_command_line(move |app, line| {
+        let words: Vec<String> = line.arguments().iter().skip(1).map(|w| w.to_string_lossy().into_owned()).collect();
+        *WORD.lock().unwrap_or_else(PoisonError::into_inner) = words.join(" ");
+        // Opened twice, the first one comes to the front.
+        match app.windows().first() {
+            Some(window) => {
+                window.show_all();
+                window.present();
+                // The window manager only lets the desktop do that.
+                if let Ok(mut lwk) = Command::new("lwk").args(["front", frame.name]).spawn() {
+                    thread::spawn(move || lwk.wait());
+                }
+                if let Some(view) = window.child().and_then(|c| c.downcast::<WebView>().ok()) {
+                    view.evaluate_javascript("window.lwk.called?.()", None, None, gio::Cancellable::NONE, |_| {});
+                }
+            }
+            None => build(app, frame),
+        }
+        0
+    });
+    app.run();
+}
+
+fn build(app: &gtk::Application, frame: &'static Frame) {
+    let window = gtk::ApplicationWindow::new(app);
+    window.set_title(frame.title);
+    window.set_icon_name(Some(frame.icon));
+    window.set_default_size(frame.size.0, frame.size.1);
+    window.set_size_request(frame.least.0, frame.least.1);
+
+    let context = WebContext::new_ephemeral();
+    if let Some(security) = context.security_manager() {
+        security.register_uri_scheme_as_secure("lwk");
+        security.register_uri_scheme_as_cors_enabled("lwk");
+    }
+    context.register_uri_scheme("lwk", move |request| serve(request, frame));
+    let manager = UserContentManager::new();
+    let settings = webkit2gtk::Settings::new();
+    settings.set_enable_write_console_messages_to_stdout(env::var_os("LWK_TALK").is_some());
+    let view = WebView::builder().web_context(&context).user_content_manager(&manager).settings(&settings).build();
+    // The same black as the page, so nothing flashes while it opens.
+    view.set_background_color(&gdk::RGBA::new(11.0 / 255.0, 10.0 / 255.0, 9.0 / 255.0, 1.0));
+    // The menu of a web page has nothing to do here.
+    view.connect_context_menu(|_, _, _, _| true);
+    let answers = view.downgrade();
+    manager.connect_script_message_received(Some("lwk"), move |_, said| {
+        let Some(said) = said.js_value().map(|v| v.to_string()) else {
+            return;
+        };
+        let Ok(v) = serde_json::from_str::<Value>(&said) else {
+            return;
+        };
+        let (id, name, args) = (v["id"].as_u64().unwrap_or(0), v["name"].as_str().unwrap_or("").to_string(), v["args"].clone());
+        let answers = answers.clone();
+        // Some of it takes a moment, so the window goes on meanwhile.
+        glib::spawn_future_local(async move {
+            let result = gio::spawn_blocking(move || (frame.call)(&name, &args)).await.unwrap_or_else(|_| Err("failed".into()));
+            let (good, value) = match result {
+                Ok(v) => (true, v),
+                Err(e) => (false, json!(e)),
+            };
+            if let Some(view) = answers.upgrade() {
+                let script = format!("window.lwk.answer({id},{good},{})", safe(&value));
+                view.evaluate_javascript(&script, None, None, gio::Cancellable::NONE, |_| {});
+            }
+        });
+    });
+    manager.register_script_message_handler("lwk");
+    window.add(&view);
+    view.load_uri(&format!("lwk://{}/index.html", frame.name));
+    window.connect_delete_event(move |window, _| {
+        if !(frame.busy)() {
+            return glib::Propagation::Proceed;
+        }
+        // It finishes that without a window, and then goes too.
+        window.hide();
+        let window = window.clone();
+        glib::timeout_add_local(Duration::from_secs(1), move || {
+            if window.is_visible() {
+                return glib::ControlFlow::Break;
+            }
+            if (frame.busy)() {
+                return glib::ControlFlow::Continue;
+            }
+            window.close();
+            glib::ControlFlow::Break
+        });
+        glib::Propagation::Stop
+    });
+    window.show_all();
+    view.grab_focus();
+}
+
+/// JSON is also a value in JavaScript, except that these two end a line there.
+fn safe(value: &Value) -> String {
+    value.to_string().replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029")
+}
+
+/// Hands out the page and the pictures of the apps. There is nothing else to get here.
+fn serve(request: &URISchemeRequest, frame: &Frame) {
+    let path = request.path().unwrap_or_default();
+    let name = path.trim_start_matches('/');
+    if let Some(icon) = name.strip_prefix("icon/") {
+        return match (frame.picture)(icon) {
+            Some((bytes, kind)) => {
+                let long = bytes.len() as i64;
+                let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from_owned(bytes));
+                request.finish(&stream, long, Some(kind));
+            }
+            None => request.finish_error(&mut glib::Error::new(gio::IOErrorEnum::NotFound, "no picture")),
+        };
+    }
+    match frame.page.iter().find(|p| p.0 == name) {
+        Some((name, bytes)) => {
+            let kind = match name.rsplit_once('.').map(|n| n.1) {
+                Some("html") => "text/html",
+                Some("css") => "text/css",
+                _ => "text/javascript",
+            };
+            let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from_static(bytes));
+            request.finish(&stream, bytes.len() as i64, Some(kind));
+        }
+        None => request.finish_error(&mut glib::Error::new(gio::IOErrorEnum::NotFound, "not here")),
+    }
+}

@@ -692,6 +692,11 @@ impl Shell {
                     self.settings.stage = !self.settings.stage;
                     self.save();
                 }
+                w if w.starts_with("front ") => {
+                    let id = &w[6..];
+                    let window = self.windows_of(id).last().map(|w| w.0);
+                    window.into_iter().for_each(|i| self.windows[i].handle.set_state(ACTIVE | MINIMIZED, ACTIVE));
+                }
                 w if w.starts_with("screens ") => self.arrange(Way::parse(&w[8..])),
                 "windows" => {
                     if let Err(e) = windows::write(&self.windows) {
@@ -1297,6 +1302,10 @@ impl Shell {
                 path.iter().for_each(|p| projects::open(p));
             }
             Some(Hit::Sum(sum)) => self.launcher.write(sum),
+            Some(Hit::Store(what)) => {
+                self.close();
+                spawn(Command::new("lwkstore").arg(what));
+            }
             None => {}
         }
     }

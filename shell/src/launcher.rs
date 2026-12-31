@@ -190,6 +190,10 @@ impl Launcher {
                     c.text_mid(font, "=", icon.cx(), icon.cy(), 20.0, rgb(GOLD, 1.0));
                     (sum.clone(), "Result")
                 }
+                Hit::Store(what) => {
+                    signs::bag(c, icon, rgb(GOLD, 1.0));
+                    (format!("Look for {what}"), "LwkStore")
+                }
             };
             c.text(font, &font.head(&name, 14.5, r.w - 130.0), r.x + 50.0, r.cy(), 14.5, rgb(CREAM, 1.0));
             c.text(font, note, r.x + r.w - 14.0 - font.width(note, 12.0), r.cy(), 12.0, rgb(DIM, 1.0));
@@ -233,6 +237,8 @@ pub fn icon_on_tile(c: &mut Canvas, font: &Type, shelf: &Shelf, id: &str, name: 
         c.prompt(r);
     } else if id == "lwkmonitor" {
         c.bars(r);
+    } else if id == "lwkstore" {
+        signs::bag(c, r, rgb(GOLD, 1.0));
     } else if let Some(icon) = shelf.icons.get(id) {
         c.picture(icon, r.grow(-r.w * 0.12));
     } else {

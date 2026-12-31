@@ -49,6 +49,7 @@ export const LINES = {
   switchOn: ['{x}: on.', 'ok, {x} is on.'],
   switchOff: ['{x}: off.', 'ok, {x} is off.'],
   nightOn: ['warm light. cozy.'],
+  store: ['looking for it in the store. one click there and it\'s yours.'],
   powerQuiet: ['saving power. everything gets a bit slower, the battery lasts longer.'],
   powerFast: ['full power. the fan may have opinions.'],
   powerNormal: ['back to normal power.'],

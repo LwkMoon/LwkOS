@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [shell, glass, buddy, monitor]
+        part: [shell, glass, buddy, monitor, store]
     steps:
       - uses: actions/checkout@v7
       - run: sh scripts/packages.sh --deps ${{ matrix.part }}
@@ -56,11 +56,11 @@ jobs:
   boot:
     needs: iso
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        mode: [direct, screens, buddy, monitor, bios, uefi]
+        mode: [direct, screens, buddy, monitor, store, bios, uefi]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8

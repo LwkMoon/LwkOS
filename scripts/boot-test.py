@@ -13,13 +13,13 @@ from PIL import Image, ImageChops
 iso, mode, out = sys.argv[1:4]
 os.makedirs(out, exist_ok=True)
 # These boot without the start menu and can be asked from inside.
-INNER = mode in ("direct", "screens", "buddy", "monitor")
+INNER = mode in ("direct", "screens", "buddy", "monitor", "store")
 out = os.path.abspath(out)
 WIDTH, HEIGHT = 1366, 768
 qmp_path = f"/tmp/lwk-{mode}.sock"
 serial = f"{out}/serial.log"
 
-cmd = ["qemu-system-x86_64", "-machine", "q35", "-m", "3072", "-smp", "3", "-display", "none",
+cmd = ["qemu-system-x86_64", "-machine", "q35", "-m", "10240" if mode == "store" else "3072", "-smp", "3", "-display", "none",
        "-device", f"virtio-vga,id=screen,xres={WIDTH},yres={HEIGHT}", "-device", "qemu-xhci", "-device", "usb-tablet",
        "-serial", f"file:{serial}", "-qmp", f"unix:{qmp_path},server,nowait", "-nic", "user"]
 kvm = os.access("/dev/kvm", os.W_OK)
@@ -252,6 +252,88 @@ def screens():
     for line in inside("journalctl -b --no-pager | grep -iE 'lwkshell|screens' | tail -12").splitlines():
         print("      " + line[-170:])
 
+def store():
+    """LwkStore: gets its list, finds an app, puts it on the PC, opens it and removes it."""
+    def there():
+        try:
+            return {w["app"]: w for w in json.loads(inside(as_user("lwk windows")))}
+        except ValueError:
+            return {}
+    for name in ("day", "music", "battery", "buddy"):
+        inside(as_user(f"lwk off {name}"))
+    # A name that nothing here has: the launcher offers the store.
+    inside(as_user("lwk launcher"))
+    time.sleep(1.5)
+    write("supertux")
+    time.sleep(1.5)
+    shot("1-launcher")
+    keys("ret")
+    check(until_true(lambda: "lwkstore" in there(), 15), f"the launcher asks the store for what is not here: {list(there())}")
+    time.sleep(2)
+    shot("2-first-time")
+    folder = "/home/lwk/.local/share/flatpak"
+    check(until_true(lambda: inside(f"ls {folder}/appstream/flathub/x86_64/active 2> /dev/null | grep -c appstream.xml || true") not in ("", "0"), 240), "the list of apps arrives")
+    time.sleep(12)
+    shot("3-list")
+    print("      " + inside(f"ls -l {folder}/appstream/flathub/x86_64/active/; du -sh {folder}").replace("\n", "\n      "))
+    for word in ("supertux", "opera", "discord", "claude", "minecraft"):
+        found = inside(as_user(f"lwkstore --find {word}"), 60)
+        print(f"      {word}:\n        " + "\n        ".join(line[:150] for line in found.split("\n")[:6]))
+        if word == "supertux":
+            check(found.startswith("org.supertuxproject.SuperTux"), "the best answer comes first")
+    at = there().get("lwkstore") or {"x": 0, "y": 0, "width": 1060, "height": 700}
+    print(f"      {at}")
+    print("      " + inside("ps -o rss,pcpu,comm -C lwkstore,WebKitWebProces,WebKitNetworkPr; journalctl -b --no-pager | grep -i lwkstore | tail -8").replace("\n", "\n      "))
+    x = lambda n: at["x"] + n
+    y = lambda n: at["y"] + n
+    # The search field, and what the launcher asked for is typed again.
+    click(x(110), y(60))
+    qmp("send-key", keys=[{"type": "qcode", "data": k} for k in ("ctrl", "a")])
+    write("supertux")
+    time.sleep(3)
+    shot("4-found")
+    click(x(330), y(160))
+    time.sleep(12)
+    shot("5-page")
+    # Its button is at the right end of the top.
+    click(x(at["width"] - 90), y(125))
+    time.sleep(15)
+    shot("6-loads")
+    has = lambda: inside(as_user("flatpak list --user --app --columns=application"), 40)
+    check(until_true(lambda: "supertux" in has().lower(), 600), "one click puts it on the PC")
+    time.sleep(4)
+    shot("7-ready")
+    print("      " + inside(f"du -sh {folder}; ls {folder}/exports/share/applications").replace("\n", "\n      "))
+    click(x(at["width"] - 90), y(125))
+    game = lambda: [w for w in there() if "supertux" in w.lower()]
+    check(until_true(game, 40), f"and one more opens it: {list(there())}")
+    time.sleep(8)
+    shot("8-open")
+    print("      " + inside("journalctl -b --no-pager | grep -iE 'portal|flatpak|supertux' | tail -12").replace("\n", "\n      "))
+    inside("pkill -i supertux || true")
+    time.sleep(2)
+    inside(as_user("lwk launcher"))
+    time.sleep(1.5)
+    write("supertux")
+    time.sleep(1.5)
+    shot("9-launcher-knows")
+    keys("esc")
+    # Installed apps, and gone again.
+    click(x(70), y(145))
+    time.sleep(2)
+    shot("10-installed")
+    click(x(at["width"] - 160), y(170))
+    time.sleep(1.5)
+    shot("11-sure")
+    keys("ret")
+    check(until_true(lambda: "supertux" not in has().lower(), 90), "and it goes again")
+    time.sleep(3)
+    shot("12-gone")
+    click(x(70), y(181))
+    time.sleep(8)
+    shot("13-updates")
+    check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
+
 def monitor():
     """LwkMonitor: opens, shows the truth, and ends what it is told to end."""
     def there():
@@ -280,6 +362,7 @@ def monitor():
     time.sleep(8)
     busy = shot("2-busy")
     check(inside("pgrep -c -x lwkmonitor || true") == "1", "opened twice it is still one")
+    check(until_true(lambda: there().get("lwkmonitor", {}).get("front"), 5), "and it comes to the front")
     # The tiles stand next to each other below the title.
     for i, name in enumerate(("memory", "disk", "internet")):
         click(x(300 + i * 230), y(80))
@@ -362,8 +445,10 @@ def monitor():
     check(not locked(), "a stick asks for no password after that")
     inside(as_user("lwk rest 10"))
     # What it costs while it is open and seen.
-    cost = inside("a=$(cat /proc/$(pgrep -x lwkmonitor)/stat | cut -d' ' -f14,15 | tr ' ' '+'); w=$(cat /proc/$(pgrep -x WebKitWebProces | head -1)/stat | cut -d' ' -f14,15 | tr ' ' '+'); "
-                  "sleep 10; b=$(cat /proc/$(pgrep -x lwkmonitor)/stat | cut -d' ' -f14,15 | tr ' ' '+'); v=$(cat /proc/$(pgrep -x WebKitWebProces | head -1)/stat | cut -d' ' -f14,15 | tr ' ' '+'); echo $((b-a)) $((v-w))")
+    spent = "for p in $(pgrep -x lwkmonitor) $(pgrep -x WebKitWebProces); do awk '{ print $2, $14 + $15 }' /proc/$p/stat; done | tr '\\n' ' '"
+    cost = inside(spent)
+    time.sleep(10)
+    cost += "-> " + inside(spent)
     print(f"      hundredths of a second in 10 s, program and page: {cost}")
     check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
 
@@ -573,6 +658,8 @@ elif up and mode == "screens":
     screens()
 elif up and mode == "monitor":
     monitor()
+elif up and mode == "store":
+    store()
 elif up:
     if mode == "direct":
         moving = []
@@ -623,7 +710,10 @@ elif up:
     time.sleep(1.5)
     move(683, 60)
     time.sleep(1)
-    check(differs(still, shot("6-hidden"), SCREEN) < 3000, "a click on its icon puts the window away")
+    # The buddy walks around and talks meanwhile, but he is a lot smaller than a window.
+    window = differs(still, opened, SCREEN)
+    changed = differs(still, shot("6-hidden"), SCREEN)
+    check(changed < window / 3, f"a click on its icon puts the window away: {changed} of {window}")
     click(terminal, y)
     time.sleep(1.5)
     move(683, 60)
@@ -637,7 +727,8 @@ elif up:
     time.sleep(2)
     move(683, 60)
     time.sleep(1)
-    check(differs(still, shot("9-closed"), SCREEN) < 3000, "the menu of the icon closes the window")
+    changed = differs(still, shot("9-closed"), SCREEN)
+    check(changed < window / 3, f"the menu of the icon closes the window: {changed} of {window}")
 
     click(22, 15)
     time.sleep(1.5)

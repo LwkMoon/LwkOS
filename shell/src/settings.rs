@@ -1,5 +1,6 @@
 //! What is switched on. Kept in `~/.config/lwkos/settings.json`.
 
+use crate::apps;
 use crate::icons;
 use crate::screens::Way;
 use crate::today::{self, Place};
@@ -262,7 +263,7 @@ impl Default for Settings {
             quiet: false,
             auto_hide: true,
             wallpaper: String::new(),
-            pinned: ["foot", "lwkmonitor"].map(String::from).into(),
+            pinned: ["foot", "lwkmonitor", "lwkstore"].map(String::from).into(),
         }
     }
 }
@@ -652,6 +653,11 @@ pub fn command(args: &[String]) -> i32 {
             }
         },
         ["windows"] => return windows(),
+        ["store", ref what @ ..] => {
+            return i32::from(!apps::run(Command::new("lwkstore").arg(what.join(" "))));
+        }
+        // For apps that are opened a second time.
+        ["front", id] => return said(&format!("front {id}")),
         ["screens"] => return said("screens"),
         ["stage"] => return said("stage"),
         ["screens", way] if Way::parse(way).is_some() => return said(&format!("screens {way}")),
@@ -659,7 +665,7 @@ pub fn command(args: &[String]) -> i32 {
         ["reset"] => s = Settings::default(),
         _ => {
             eprintln!(
-                "lwk list\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk power quiet|normal|fast\nlwk rest <minutes>|never\nlwk weather <city>|off\nlwk github <name>|off\nlwk projects <folder> ...\nlwk screens beside|same|other|own\nlwk stage\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
+                "lwk list\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk power quiet|normal|fast\nlwk rest <minutes>|never\nlwk weather <city>|off\nlwk github <name>|off\nlwk projects <folder> ...\nlwk screens beside|same|other|own\nlwk store <what to look for>\nlwk stage\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
                 WORDS.join("|")
             );
             return 2;
