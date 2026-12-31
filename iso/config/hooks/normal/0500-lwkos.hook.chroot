@@ -10,6 +10,8 @@ HOME_URL="https://github.com/LwkMoon/LwkOS"
 BUG_REPORT_URL="https://github.com/LwkMoon/LwkOS/issues"
 ANSI_COLOR="38;2;233;162;61"
 END
+# live-build has put a file of its own here, which says Debian.
+ln -sf ../usr/lib/os-release /etc/os-release
 echo 'LwkOS \n \l' > /etc/issue
 echo LwkOS > /etc/issue.net
 echo lwkos > /etc/hostname

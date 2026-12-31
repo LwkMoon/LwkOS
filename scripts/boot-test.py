@@ -6,7 +6,7 @@ boot-test.py <iso> bios|uefi|direct <folder>
 "direct" skips the start menu, writes the log to serial.log and runs the test
 drive. It fails if the bar never shows up or the screen ignores clicks.
 """
-import json, os, shutil, socket, subprocess, sys, time
+import json, os, re, shutil, socket, subprocess, sys, time
 from PIL import Image, ImageChops
 
 iso, mode, out = sys.argv[1:4]
@@ -57,9 +57,12 @@ def qmp(name, **args):
             return reply["return"]
 
 def shot(name):
-    path = f"{out}/{name}.png"
+    path = f"/tmp/{mode}-shot.png"
     qmp("screendump", filename=path, format="png")
-    return Image.open(path).convert("RGB")
+    image = Image.open(path).convert("RGB")
+    # Small enough to fetch over a slow line. The checks use the exact picture.
+    image.save(f"{out}/{name}.jpg", quality=88)
+    return image
 
 def move(x, y):
     to = lambda v, full: int(v * 32767 / full)
@@ -213,6 +216,7 @@ if up:
     check(differs(still, shot("14-end"), MIDDLE) < 3000, "Escape closes it")
     if mode == "direct":
         log = open(serial, errors="replace").read()
+        check(re.search(r"Welcome to (\x1b\[[0-9;]*m)*LwkOS", log), "the system calls itself LwkOS")
         check("open windows from the window manager: yes" in log, "KWin shares its window list")
         check(log.count("lwkshell ended") == 0, "the shell never stopped")
 qmp("quit")
