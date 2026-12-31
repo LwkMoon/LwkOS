@@ -600,7 +600,7 @@ elif up:
         chord("meta_l", "shift", "5")
         time.sleep(1.2)
         shot("68-buttons")
-        click(630, HEIGHT - 96)
+        click(726, HEIGHT - 96)
         move(683, 300)
         time.sleep(0.6)
         shot("69-window")
@@ -837,7 +837,8 @@ elif up:
         for name, presses, wanted in (
             ("the left half", ["left"], (0, 30, half, FREE[3])),
             ("the right half", ["right"], (half, 30, half, FREE[3])),
-            ("a quarter", ["left", "up"], (0, 30, half, FREE[3] // 2)),
+            # KWin splits at the middle of the screen, not of the free part.
+            ("a quarter", ["left", "up"], (0, 30, half, HEIGHT // 2 - 30)),
         ):
             for key in presses:
                 qmp("send-key", keys=[{"type": "qcode", "data": n} for n in ("ctrl", "shift", "meta_l", key)])

@@ -22,6 +22,8 @@ lwkshell
 lwkglass
 lwkbuddy
 kwin-wayland
+# Night light and recording the screen are in here.
+kwin-common
 kwin-style-breeze
 greetd
 libgl1-mesa-dri

@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
+use std::time::Instant;
 use std::{env, fs};
 use wayland_client::backend::ObjectId;
 use wayland_protocols_plasma::plasma_window_management::client::org_kde_plasma_window::OrgKdePlasmaWindow;
@@ -20,6 +21,8 @@ pub struct Window {
     /// The window that opened it, if it is a dialog.
     pub parent: Option<ObjectId>,
     pub about: About,
+    /// When it appeared.
+    pub since: Instant,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

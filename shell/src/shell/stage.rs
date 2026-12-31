@@ -8,6 +8,8 @@ use wayland_client::backend::ObjectId;
 
 /// KWin keeps these over all others: small videos, for example.
 const ABOVE: u32 = 1 << 4;
+/// A new window gets the keyboard a moment after it appears. Until then it stays.
+const NEW: Duration = Duration::from_millis(700);
 
 #[derive(Default)]
 pub(super) struct Stage {
@@ -21,6 +23,8 @@ pub(super) struct Stage {
     pictures: HashMap<String, Pixmap>,
     groups: Vec<Group>,
     cursor: Option<(f32, f32)>,
+    /// A look at the new windows is planned.
+    soon: bool,
 }
 
 impl Shell {
@@ -105,15 +109,28 @@ impl Shell {
     /// Takes a picture of every other window, and then puts it away.
     fn clear_stage(&mut self, key: &str, desks: &[String]) {
         let near = |w: &Window| desks.is_empty() || w.about.desks.is_empty() || w.about.desks.iter().any(|d| desks.contains(d));
-        let mut go = Vec::new();
+        let (mut go, mut young) = (Vec::new(), false);
         for w in &self.windows {
             let mine = self.stage_key(w) == key;
             if mine {
                 // It is here now, so somebody may put it away again.
                 self.stage.away.remove(&w.uuid);
-            } else if w.about.shown() && w.about.flags & (MINIMIZED | ABOVE) == 0 && near(w) && self.stage.away.insert(w.uuid.clone()) {
-                go.push(w.uuid.clone());
+            } else if w.about.shown() && w.about.flags & (MINIMIZED | ABOVE) == 0 && near(w) {
+                if w.since.elapsed() < NEW {
+                    young = true;
+                } else if self.stage.away.insert(w.uuid.clone()) {
+                    go.push(w.uuid.clone());
+                }
             }
+        }
+        if young && !self.stage.soon {
+            let set = self.handle.insert_source(Timer::from_duration(NEW), |_, _, shell: &mut Shell| {
+                shell.stage.soon = false;
+                shell.change_stage();
+                shell.show();
+                TimeoutAction::Drop
+            });
+            self.stage.soon = set.is_ok();
         }
         if go.is_empty() {
             return;

@@ -72,8 +72,8 @@ pub struct Picker {
     recent: Vec<String>,
     font: Vec<u8>,
     pictures: HashMap<String, Option<Pixmap>>,
-    /// The window that gets it is a terminal.
-    pub terminal: bool,
+    /// The app that gets it.
+    pub into: Option<String>,
 }
 
 /// Lines like `emoji<Tab>name<Tab>more words`, and `@part`.
@@ -100,21 +100,27 @@ fn read(text: &str) -> Vec<One> {
 /// How well it fits: 0 is best. None: not at all.
 fn fits(one: &One, words: &[&str]) -> Option<usize> {
     let name = one.name.to_lowercase();
-    let starts = |text: &str, word: &str| text.split(|c: char| !c.is_alphanumeric()).any(|w| w.starts_with(word));
+    let parts = |text: &str, fits: &dyn Fn(&str) -> bool| text.split(|c: char| !c.is_alphanumeric()).any(fits);
+    let starts = |text: &str, word: &str| parts(text, &|w| w.starts_with(word));
+    let whole = |text: &str, word: &str| parts(text, &|w| w == word);
     if !words.iter().all(|w| starts(&name, w) || starts(&one.also, w)) {
         return None;
     }
     let all = words.join(" ");
     Some(match () {
         _ if name == all => 0,
-        _ if name.starts_with(&all) => 1,
-        _ if words.iter().all(|w| starts(&name, w)) => 2,
-        _ => 3,
+        _ if name.starts_with(&format!("{all} ")) => 1,
+        _ if words.iter().all(|w| whole(&name, w)) => 2,
+        // Somebody who writes "lol" does not mean a lollipop.
+        _ if words.iter().all(|w| whole(&name, w) || whole(&one.also, w)) => 3,
+        _ if name.starts_with(&all) => 4,
+        _ if words.iter().all(|w| starts(&name, w)) => 5,
+        _ => 6,
     })
 }
 
 impl Picker {
-    pub fn open(terminal: bool, font: &Type) -> Self {
+    pub fn open(into: Option<String>, font: &Type) -> Self {
         let list = env::var("LWK_EMOJI").unwrap_or_else(|_| "/usr/share/lwkos/emoji.txt".into());
         let mut all = read(&fs::read_to_string(list).unwrap_or_default());
         all.retain(|o| o.part != SIGNS || o.text.chars().all(|c| font.has(c)));
@@ -129,7 +135,7 @@ impl Picker {
             recent,
             font: data,
             pictures: HashMap::new(),
-            terminal,
+            into,
         }
     }
 
@@ -326,12 +332,12 @@ fn picture(font: &[u8], text: &str) -> Option<Pixmap> {
 mod tests {
     use super::*;
 
-    const LIST: &str = "@Smileys & Emotion\n\u{1f600}\tgrinning face\tface | grin\n\u{1f602}\tface with tears of joy\tface | laugh | lol\n@Flags\n\u{1f1f5}\u{1f1f0}\tflag: Pakistan\tflag\n";
+    const LIST: &str = "@Smileys & Emotion\n\u{1f600}\tgrinning face\tface | grin\n\u{1f602}\tface with tears of joy\tface | laugh | lol\n\u{1f36d}\tlollipop\tcandy\n@Flags\n\u{1f1f5}\u{1f1f0}\tflag: Pakistan\tflag\n";
 
     fn picker() -> Picker {
         let all = read(LIST);
         let query = String::new();
-        Picker { query, chosen: 0, row: 0, part: 1, all, recent: Vec::new(), font: Vec::new(), pictures: HashMap::new(), terminal: false }
+        Picker { query, chosen: 0, row: 0, part: 1, all, recent: Vec::new(), font: Vec::new(), pictures: HashMap::new(), into: None }
     }
 
     fn found(p: &mut Picker, query: &str) -> Vec<String> {
@@ -342,12 +348,13 @@ mod tests {
     #[test]
     fn words_find_them() {
         let mut p = picker();
-        assert_eq!(found(&mut p, "lol"), ["\u{1f602}"]);
+        assert_eq!(found(&mut p, "lol"), ["\u{1f602}", "\u{1f36d}"]);
+        assert_eq!(found(&mut p, "loll"), ["\u{1f36d}"]);
         assert_eq!(found(&mut p, "Pakis")[0], "\u{1f1f5}\u{1f1f0}");
         assert_eq!(found(&mut p, "arrow right")[0], "\u{2192}");
         assert_eq!(found(&mut p, "face")[0], "\u{1f602}");
         assert!(found(&mut p, "nothing like this").is_empty());
-        assert_eq!(found(&mut p, "").len(), 2);
+        assert_eq!(found(&mut p, "").len(), 3);
         assert_eq!(p.click(PAD + CELL * 1.5, TOP + 5.0).as_deref(), Some("\u{1f602}"));
     }
 
