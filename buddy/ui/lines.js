@@ -151,10 +151,10 @@ export const LINES = {
 
   heardNothing: ['i heard nothing. closer to the mic maybe?', '...was that a word. try again.'],
   noMic: ['i can\'t hear anything. is there a microphone?'],
-  deaf: ['i can\'t understand speech on this pc yet. get me sharper ears in my settings? or type.'],
-  earsGet: ['ok. getting better ears. 70 MB. talk amongst yourselves.'],
+  deaf: ['i have no ears yet. right click me, settings, talk out loud. or type.'],
+  earsGet: ['ok. getting ears. 60 mb. talk amongst yourselves.'],
   earsDone: ['new ears. say something. i dare you.', 'whoa. i can hear your fan. and your thoughts. mostly the fan.'],
-  earsFail: ['the new ears didn\'t arrive. i\'ll keep the old ones for now.'],
+  earsFail: ['the new ears didn\'t arrive. try again later?'],
   earsFull: ['no room for new ears. your disk is packed.'],
 
   step_read: ['reading {x}...'],

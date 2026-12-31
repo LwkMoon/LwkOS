@@ -85,6 +85,15 @@ impl Shell {
         }
     }
 
+    /// `lwk talk`: he listens to you.
+    pub(super) fn hear_buddy(&mut self) {
+        if self.buddy.child.is_some() {
+            tell("listen");
+        } else {
+            self.call_buddy();
+        }
+    }
+
     /// Writes down where the dock, the bar and the notch are, if that has changed.
     pub(super) fn tell_buddy(&mut self) {
         if !self.settings.buddy || !self.back.ready() || !self.bar.ready() {

@@ -3,7 +3,7 @@
 //! just shown.
 
 use crate::apps::{self, App};
-use crate::{brain, checkup, disk, hands, parse, work};
+use crate::{brain, checkup, disk, ears, hands, parse, work};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
@@ -56,9 +56,19 @@ pub fn call(name: &str, args: &Value) -> Answer {
         }
         // The desktop starts him. Its own switch decides about that.
         "wakes_with_windows" => json!(true),
-        "sync_menu" | "talk_key" | "wake_with_windows" | "ears_close" => Value::Null,
-        "ears_level" => json!(0),
-        "ears_sharp" => json!(false),
+        "sync_menu" | "talk_key" | "wake_with_windows" => Value::Null,
+        "ears_open" => {
+            ears::open(args["alone"].as_bool().unwrap_or(false));
+            Value::Null
+        }
+        "ears_close" => {
+            ears::close(args["forget"].as_bool().unwrap_or(false));
+            Value::Null
+        }
+        "ears_level" => json!(ears::level()),
+        "ears_sharp" => json!(ears::ready()),
+        "ears_get" => return ears::get(),
+        "wake" => ears::wake(args),
         // New versions of him come with the rest of the system.
         "news_look" => Value::Null,
         "desk" => json!(desk(&args["words"])),

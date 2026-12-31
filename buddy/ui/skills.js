@@ -19,7 +19,7 @@ export const DONE = Symbol('done');
 /** The others are functions, because they are all made at the same time. */
 export function createSkills({ buddy, speech, talk, settings, effects, menu, soul, hands, sidekick, save }) {
   let taste = new Taste(null), names = null, namesAt = 0, tuneAt = 0, saidAt = 0, volume = null, asked = 0;
-  let files = [], found = '', scan = null, looking = false, filming = false, scene = 'dance', film_ = null, sharp = '';
+  let files = [], found = '', scan = null, looking = false, filming = false, scene = 'dance', film_ = null, sharp = '', wakeWhy = '';
   const say = (text) => { speech.say(text, talk.open); speech.slow = true; };
   const face = (name, seconds = 5) => buddy.feel(FACES[name], seconds);
   const keep = () => invoke('store_save', { name: 'songs', value: taste.save() }).catch(console.error);
@@ -27,12 +27,13 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
   const skills = {
     store,
     async start() {
-      invoke('talk_key', { key: settings.talkKey });
       taste = new Taste(await invoke('store_load', { name: 'songs' }));
       if (await invoke('ears_sharp')) sharp = 'on';
+      mic.hidden = sharp !== 'on';
+      await listenFor();
     },
 
-    menu() { return { songs: settings.songs !== false, key: settings.talkKey, sharp, access: settings.access }; },
+    menu() { return { songs: settings.songs !== false, sharp, access: settings.access, wake: !!settings.wake, wakeWords: settings.wakeWords, wakeBattery: !!settings.wakeBattery, wakeWhy }; },
 
     /** Talking to him without the key: he works out for himself when you are done if `alone`. */
     ear(alone = false) { invoke('ears_open', { alone }); },
@@ -41,8 +42,10 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
     chose(kind, value) {
       if (kind === 'disk') investigate().then((t) => typeof t === 'string' && say(t));
       else if (kind === 'songs') { settings.songs = settings.songs === false; if (settings.songs === false) taste.now = null; }
-      else if (kind === 'key') { settings.talkKey = value; invoke('talk_key', { key: value }); }
       else if (kind === 'sharp') sharpen();
+      else if (kind === 'listen') skills.ear(true);
+      else if (kind === 'wake') { settings.wake = !settings.wake; listenFor().then(() => menu().refresh()); }
+      else if (kind === 'wakebattery') { settings.wakeBattery = !settings.wakeBattery; listenFor(); }
       else if (kind === 'access') {
         settings.access = value;
         // Taking it away counts from this second, also when he is in the middle of something.
@@ -156,6 +159,25 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
         requestAnimationFrame(paint);
         return ['His room', [c, el('div', { className: 'chips' }, ...things.map((x) => el('button', { className: x.out ? 'on' : '', disabled: !x.earned, title: x.how || (x.out ? 'Put it away' : 'Put it out'), textContent: x.name, onclick: () => { life.arrange(x.id); soul().keep(); m.refresh(); } }))),
           note(things.every((x) => x.earned) ? 'He has everything. Even the fish.' : `Next: ${things.filter((x) => !x.earned).slice(0, 2).map((x) => `${x.name.toLowerCase()} (${x.how})`).join(', ')}`)]];
+      },
+
+      voice: (s, _, { el, note, group, row, act, menu: m }) => {
+        const box = el('input', { className: 'key', type: 'text', autocomplete: 'off', spellcheck: false, maxLength: 40, value: settings.wakeWords, placeholder: 'hey buddy' });
+        box.setAttribute('aria-label', 'The words that wake him');
+        const keep = () => { settings.wakeWords = box.value.trim().toLowerCase() || 'hey buddy'; save(); listenFor().then(() => { box.blur(); m.refresh(); }); };
+        box.addEventListener('change', keep);
+        box.addEventListener('keydown', (e) => { if (e.key === 'Enter') box.blur(); });
+        const why = { short: 'That is too short. He would hear it everywhere. At least five letters.', common: 'People say that all day. Pick something only he is called.', risky: 'One short word is easy to mix up. Two words work better.' }[wakeWhy];
+        return ['Talk out loud', sharp !== 'on' ? [
+          note('He can understand what you say, on this PC, without the internet. For that he needs ears first: one download of 60 MB. It is not in LwkOS from the start, so that LwkOS stays small.'),
+          group(row('mic', sharp ? 'On their way...' : 'Get his ears', act('sharp', true), { side: sharp || '60 MB' }))] : [
+          group(row('mic', 'Say something', act('listen'), { side: 'Windows key + Shift + Space' })),
+          group(row('', 'Wake him by voice', act('wake', true), { on: settings.wake && !['short', 'common'].includes(wakeWhy) })),
+          note('Pick any words you like:'),
+          box,
+          why ? el('p', { className: 'warn', textContent: why }) : note(`Say "${settings.wakeWords}", and then what you want. In one go works too: "${settings.wakeWords}, skip this song".`),
+          group(row('', 'On battery too', act('wakebattery', true), { on: settings.wakeBattery })),
+          note('While this is on, the microphone is open, and the gold light in the menu bar shows it. What he hears is never saved and never leaves this PC.')]];
       },
 
       clip: (s, _, { el, note, group, row, menu: m }) => ['Clip', [
@@ -314,7 +336,17 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
   mic.addEventListener('pointerdown', (e) => e.preventDefault()); // the text box keeps the keyboard
   mic.addEventListener('click', () => { if (buddy.listening) skills.unear(); else skills.ear(true); });
 
-  /** Fetches the better listening program. Until then he is deaf. */
+  /** Tells his program which words wake him. Hears back if they are a bad idea. */
+  async function listenFor() {
+    const r = await invoke('wake', { on: !!settings.wake && sharp === 'on', words: settings.wakeWords, battery: !!settings.wakeBattery });
+    wakeWhy = r?.why ?? '';
+  }
+  listen('called', ({ payload: text }) => {
+    if (buddy.state === 'sleep') buddy.wake(null);
+    if (text) talk.heard(text);
+  });
+
+  /** Fetches the listening program's words. Until then he is deaf. */
   async function sharpen() {
     if (sharp) return;
     const { free_gb: free } = await invoke('health') ?? {};
@@ -324,6 +356,8 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
     try {
       await invoke('ears_get');
       sharp = 'on';
+      mic.hidden = false;
+      listenFor();
       face('proud');
       say(line('earsDone'));
     } catch (e) { console.error(e); sharp = ''; say(line('earsFail')); }

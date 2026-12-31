@@ -27,7 +27,7 @@ LwkOS is built on Debian 13. The kernel, the drivers and the packages come from 
 - **Windows**: halves and quarters at the edges, picture in picture, and Stage Manager, which keeps one app in the middle
 - **From the screen**: screenshots, recordings with sound, the text in any picture without the internet, and colors
 - **On the desktop**: a clock with the weather, a calendar, the music and the battery
-- **Lwk, the buddy**: he walks on your dock and your windows, shows you around, opens apps, finds files, flips every switch, tells you what your day looks like, finds out why the PC is slow, reminds you, and quizzes you. To talk he needs a brain: Gemini with a free key, or your own Claude Code. He sees none of your files until you allow it
+- **Lwk, the buddy**: he walks on your dock and your windows, shows you around, opens apps, finds files, flips every switch, tells you what your day looks like, finds out why the PC is slow, reminds you, and quizzes you. To talk he needs a brain: Gemini with a free key, or your own Claude Code. You can also just talk: words you pick yourself wake him, and your voice is understood on the PC, without the internet. He sees none of your files until you allow it
 - **A second screen or a TV**: side by side, the same picture, or alone
 - **Launcher**: apps, sums, your projects, and emoji with their own window
 
@@ -52,6 +52,7 @@ The Windows key is Command, like on a Mac. Nothing needs Alt.
 | Control + Shift + Windows + arrows | Half of the screen. Two arrows: a quarter |
 | Control + Windows + F | Fill the screen |
 | Control + Windows + B | Lwk, the buddy, comes to you |
+| Windows + Shift + Space | Say something to him |
 
 In a terminal, Control and C still stops a program. `lwk off mac_keys` gives the normal keys back.
 

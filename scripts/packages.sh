@@ -34,7 +34,7 @@ if [ -n "$deps" ]; then
         build-essential cmake extra-cmake-modules kwin-dev libdrm-dev libepoxy-dev libkdecorations3-dev \
         libwayland-dev ninja-build pkg-config qt6-base-private-dev >/dev/null
     [ -z "$buddy" ] || apt-get install -y -qq --no-install-recommends \
-        build-essential cargo libgtk-layer-shell-dev libwebkit2gtk-4.1-dev nodejs pkg-config rust-clippy rustc >/dev/null
+        build-essential cargo cmake git libgtk-layer-shell-dev libwebkit2gtk-4.1-dev ninja-build nodejs pkg-config rust-clippy rustc >/dev/null
 fi
 
 pack() { # name, section, depends, description
@@ -109,8 +109,31 @@ if [ -n "$buddy" ]; then
         cargo build --release --locked
     )
     install -Dm755 buddy/target/release/lwkbuddy out/pack/lwkbuddy/usr/bin/lwkbuddy
+    # His ears: whisper.cpp 1.8.2, exactly this one. It picks the fastest way for each processor.
+    git init -q out/whisper
+    git -C out/whisper fetch -q --depth 1 https://github.com/ggml-org/whisper.cpp 4979e04f5dcaccb36057e059bbaed8a2f5288315
+    git -C out/whisper checkout -q FETCH_HEAD
+    cmake -S out/whisper -B out/whisper/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
+        -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_OPENMP=OFF \
+        -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON -DCMAKE_INSTALL_RPATH='$ORIGIN' >/dev/null
+    cmake --build out/whisper/build --target whisper-cli ggml-cpu 2>&1 | tail -3
+    cmake --build out/whisper/build 2>&1 | tail -1
+    ears=out/pack/lwkbuddy/usr/lib/lwkbuddy
+    mkdir -p "$ears"
+    cp out/whisper/build/bin/whisper-cli "$ears/"
+    find out/whisper/build \( -name 'libwhisper.so*' -o -name 'libggml.so*' -o -name 'libggml-base.so*' -o -name 'libggml-cpu*.so' \) ! -type l -exec cp {} "$ears/" \;
+    # The programs look for the short names.
+    for lib in "$ears"/lib*.so.*; do
+        name=$(objdump -p "$lib" | awk '/SONAME/ {print $2}')
+        [ "$(basename "$lib")" = "$name" ] || mv "$lib" "$ears/$name"
+    done
+    strip --strip-unneeded "$ears"/*
+    install -Dm644 out/whisper/LICENSE out/pack/lwkbuddy/usr/share/doc/lwkbuddy/whisper.LICENSE
+    ls -l "$ears"
+    ldd "$ears/whisper-cli" | grep -v 'not found' | grep -c "$ears"
+    "$ears/whisper-cli" --help 2>&1 | grep -m2 -E 'usage|audio-ctx'
     # KWin only lets him look at the screen because this file asks for it.
     install -Dm644 buddy/data/lwkbuddy.desktop out/pack/lwkbuddy/usr/share/applications/lwkbuddy.desktop
-    pack lwkbuddy x11 "libc6, libwebkit2gtk-4.1-0, libgtk-3-0t64, libgtk-layer-shell0, fonts-ibm-plex, fonts-noto-color-emoji, curl, foot, gstreamer1.0-plugins-good, libglib2.0-bin, lwkglass, lwkshell, pipewire-bin, unzip, wireplumber, wl-clipboard, xdg-utils" "Lwk, the buddy who lives on the desktop" LICENSE
+    pack lwkbuddy x11 "libc6, libstdc++6, network-manager, libwebkit2gtk-4.1-0, libgtk-3-0t64, libgtk-layer-shell0, fonts-ibm-plex, fonts-noto-color-emoji, curl, foot, gstreamer1.0-plugins-good, libglib2.0-bin, lwkglass, lwkshell, pipewire-bin, unzip, wireplumber, wl-clipboard, xdg-utils" "Lwk, the buddy who lives on the desktop" LICENSE
 fi
 find out/pack -type f -exec ls -l {} +

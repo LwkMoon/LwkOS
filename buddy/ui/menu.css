@@ -25,6 +25,7 @@
 #menu .back:hover { background: var(--hover); }
 
 #menu .body { display: flex; flex-direction: column; gap: 8px; padding: 4px 10px 11px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+#menu .warn { color: #ff8d8d; }
 #menu .found { display: block; padding: 8px 8px 2px; font-weight: 650; }
 #menu p { margin: 0; padding: 2px 8px 4px; color: var(--soft); font-size: 12px; }
 

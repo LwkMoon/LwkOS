@@ -36,7 +36,9 @@ if INNER:
                            "-extract", pick("/live/initrd"), "/tmp/initrd"], stderr=subprocess.DEVNULL)
     cmd += ["-kernel", "/tmp/vmlinuz", "-initrd", "/tmp/initrd", "-append",
             # The way into the running system, so tests need nothing in the ISO.
-            "systemd.wants=lwktest.service boot=live components username=lwk hostname=lwkos console=ttyS0 systemd.journald.forward_to_console=1 lwk.drive"]
+            "systemd.wants=lwktest.service boot=live components username=lwk hostname=lwkos console=ttyS0 systemd.journald.forward_to_console=1"
+            # Measures how smooth it is, and moves the dock around for that.
+            + (" lwk.drive" if mode == "direct" else "")]
 cmd += ["-cdrom", iso]
 if mode == "screens":
     cmd += ["-device", "virtio-gpu-pci,id=tv,xres=1280,yres=720"]
@@ -53,6 +55,9 @@ if INNER:
     with wave.open(f"{share}/tone.wav", "wb") as tone:
         tone.setparams((1, 2, 8000, 0, "NONE", ""))
         tone.writeframes(b"".join(struct.pack("<h", int(3000 * math.sin(i / 3))) for i in range(8000)) * 120)
+    if mode == "buddy":
+        for name, words in (("wake", "Hey buddy. Turn on seconds."), ("talk", "Open terminal."), ("other", "The weather is nice today, and I like my bike.")):
+            subprocess.check_call(["espeak-ng", "-v", "en-us", "-s", "145", "-w", f"{share}/{name}.wav", words])
     Image.radial_gradient("L").resize((300, 300)).convert("RGB").save(f"{share}/cover.png")
     swipe = os.path.join(os.path.dirname(os.path.abspath(__file__)), "swipe.c")
     subprocess.run(["gcc", "-O1", "-static", "-o", f"{share}/swipe", swipe], check=True)
@@ -348,6 +353,49 @@ def buddy():
         wish("what's eating my disk", "10-wish-disk")
         time.sleep(8)
         shot("10-disk")
+        inside("pkill -x foot")
+    # His ears: the real download, and a pretend microphone that a voice is played into.
+    inside(as_user("lwk off seconds"))
+    inside(as_user("lwkbuddy sharp"))
+    have = until_true(lambda: inside("stat -c %s /home/lwk/.lwkbuddy/ears/words.bin 2> /dev/null") == "59721011", 150)
+    check(have, "his ears arrive")
+    inside(as_user("lwkbuddy open:voice"))
+    time.sleep(2)
+    shot("12-voice")
+    keys("esc")
+    if have:
+        with open(f"{share}/pretend.sh", "w") as f:
+            f.write("""pw-cli create-node adapter '{ factory.name=support.null-audio-sink node.name=pretend media.class=Audio/Source/Virtual object.linger=true audio.position=[MONO] }'
+sleep 1
+wpctl set-default $(pw-cli ls Node | awk '/^\\tid /{id=$2+0} /node.name = "pretend"/{print id}')
+""")
+        print("      " + inside(as_user("sh /run/share/pretend.sh") + " 2>&1").replace("\n", " ")[:300])
+        print("      " + inside(as_user("wpctl inspect @DEFAULT_AUDIO_SOURCE@") + " | grep -E 'node.name|media.class'").replace("\n", " "))
+        speak = lambda name: inside(as_user(f"pw-play --target pretend /run/share/{name}.wav") + " 2>&1", 60)
+        seconds = lambda: inside(as_user("lwk list") + " | grep -c 'seconds *on'") == "1"
+        inside(as_user("lwkbuddy wake"))
+        time.sleep(3)
+        shot("12-listens")
+        begun = time.time()
+        print("      " + speak("wake"))
+        check(until_true(seconds, 25), f"his name and a wish, said out loud: {time.time() - begun:.1f} s")
+        shot("12-heard")
+        time.sleep(6)
+        inside(as_user("lwkbuddy talk"))
+        before = inside("pgrep -c -x foot || true")
+        speak("other")
+        time.sleep(6)
+        shot("12-not-meant")
+        inside(as_user("lwk talk"))
+        time.sleep(1.2)
+        shot("12-asked")
+        speak("talk")
+        check(until_true(lambda: int(inside("pgrep -c -x foot || true")) > int(before), 25), "the keys, and a wish said out loud")
+        shot("12-opened")
+        inside(as_user("lwkbuddy wake"))
+        time.sleep(1)
+        check(inside("pgrep -c -x pw-record || true") in ("0", "1"), "the microphone is closed again")
+        print("      " + inside("ps -eo args | grep [p]w-record").replace("\n", "\n      "))
         inside("pkill -x foot")
     # The tour, with him free to walk.
     inside(as_user("lwkbuddy stay"))

@@ -6,6 +6,7 @@ mod brain;
 mod checkup;
 mod claude;
 mod disk;
+mod ears;
 mod gemini;
 mod hands;
 mod parse;
@@ -167,6 +168,8 @@ fn hear(word: &str) {
         // Somebody started him twice.
         "start" => {}
         "quit" => goodnight(),
+        // The keys to talk to him. Pressed again, he has heard enough.
+        "listen" => ears::open(true),
         word => tell("menu", &json!(word)),
     }
 }

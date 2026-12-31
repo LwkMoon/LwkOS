@@ -187,6 +187,7 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
         row('', 'Daily brief', act('brief', true), { on: s.brief }),
         row('', 'Mumble when he types', act('mumble', true), { on: s.mumble }),
         row('', 'Watch my Claude Code', act('watch', true), { on: s.watching })),
+      group(row('mic', 'Talk out loud', turn('voice'), { side: s.sharp === 'on' ? (s.wake ? `"${s.wakeWords}"` : 'ready') : s.sharp || 'off', more: true })),
       choice('Size', 'size', s.size, [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']]),
       group(row('spark', 'His brain', turn('mind'), { side: s.free ? 'Gemini' : 'Claude Code', more: true })),
       s.free ? null : choice('Mode', 'brain', s.brain, [['haiku', 'Quick'], ['sonnet', 'Smart'], ['opus', 'Deep']]),

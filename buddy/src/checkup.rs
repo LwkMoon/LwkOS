@@ -96,6 +96,7 @@ pub fn look() -> Value {
     let eater = after.iter().max_by_key(|p| p.1.1).map(|(name, p)| json!({ "name": name, "mb": p.1 * 4096 / 1_048_576 }));
     let units =
         |who: &[&str]| said("systemctl", &[who, &["--failed", "--no-legend", "--plain"]].concat()).map(|t| firsts(&t)).unwrap_or_default();
+    let failed = [units(&[]), units(&["--user"])].concat();
     json!({
         "busy": busy.round(),
         "hog": hog,
@@ -104,7 +105,7 @@ pub fn look() -> Value {
         "heat": heat().map(f64::round),
         "wear": wear(),
         "net": said("nmcli", &["-t", "-f", "CONNECTIVITY", "general"]).map(|t| t.trim().to_string()),
-        "failed": [units(&[]), units(&["--user"])].concat(),
+        "failed": failed,
         "crashed": said("coredumpctl", &["list", "--since=-1d", "--no-pager", "--json=short"]).map(|t| crashes(&t)).unwrap_or_default(),
     })
 }

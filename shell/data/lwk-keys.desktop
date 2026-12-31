@@ -5,7 +5,7 @@ Exec=/usr/bin/lwk
 StartupNotify=false
 X-KDE-StartupNotify=false
 X-KDE-GlobalShortcutType=Service
-Actions=louder;quieter;mute;mic;brighter;darker;play;next;previous;notch;quit;hide;screenshot;snip;capture;color;emoji;text;buddy;
+Actions=louder;quieter;mute;mic;brighter;darker;play;next;previous;notch;quit;hide;screenshot;snip;capture;color;emoji;text;buddy;talk;
 
 [Desktop Action louder]
 Name=Louder
@@ -101,3 +101,8 @@ X-KDE-Shortcuts=Meta+Shift+7,Meta+&
 Name=Call the buddy
 Exec=/usr/bin/lwk buddy
 X-KDE-Shortcuts=Meta+Ctrl+B
+
+[Desktop Action talk]
+Name=Say something to the buddy
+Exec=/usr/bin/lwk talk
+X-KDE-Shortcuts=Meta+Shift+Space
