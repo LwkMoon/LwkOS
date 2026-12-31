@@ -5,8 +5,13 @@ pub fn is_secret(name: &str) -> bool {
     let n = name.to_lowercase();
     let ends = [".pem", ".key", ".ppk", ".pfx", ".p12", ".kdbx", ".keystore", ".jks", ".ovpn"];
     let is = [".npmrc", ".pgpass", ".netrc", ".git-credentials", "credentials", "credentials.json", ".credentials.json", "secrets.json"];
-    n.starts_with(".env") || n.ends_with(".env") || n.starts_with("id_rsa") || n.starts_with("id_ed25519") || n.starts_with("id_ecdsa")
-        || ends.iter().any(|e| n.ends_with(e)) || is.contains(&n.as_str())
+    n.starts_with(".env")
+        || n.ends_with(".env")
+        || n.starts_with("id_rsa")
+        || n.starts_with("id_ed25519")
+        || n.starts_with("id_ecdsa")
+        || ends.iter().any(|e| n.ends_with(e))
+        || is.contains(&n.as_str())
 }
 
 /// The text in some bytes, or None if they are not text.
@@ -66,10 +71,15 @@ pub fn distraction(program: &str, title: &str, words: &[String]) -> Option<Strin
         t = t.replace(mark, "\n");
     }
     let parts: Vec<&str> = t.lines().map(clean_part).collect();
-    words.iter().find(|w| {
-        let w = w.to_lowercase();
-        parts.iter().any(|p| *p == w || (w == "instagram" && p.starts_with("instagram photos")) || (w == "reddit" && p.starts_with("r/")))
-    }).cloned()
+    words
+        .iter()
+        .find(|w| {
+            let w = w.to_lowercase();
+            parts
+                .iter()
+                .any(|p| *p == w || (w == "instagram" && p.starts_with("instagram photos")) || (w == "reddit" && p.starts_with("r/")))
+        })
+        .cloned()
 }
 
 /// "(3) youtube and 2 more pages" becomes "youtube".

@@ -3,8 +3,14 @@
 //! and does what the page cannot do by itself.
 
 mod brain;
+mod claude;
+mod disk;
+mod gemini;
+mod hands;
+mod parse;
 mod pc;
 mod senses;
+mod work;
 
 #[path = "../../shell/src/apps.rs"]
 #[allow(dead_code)]
@@ -19,6 +25,7 @@ use std::cell::RefCell;
 use std::io::{Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::{Duration, Instant};
 use webkit2gtk::{
@@ -104,6 +111,9 @@ fn socket() -> PathBuf {
 
 fn main() {
     let word = std::env::args().skip(1).collect::<Vec<_>>().join(" ");
+    if word.starts_with("hook") {
+        return work::hook(word == "hook ask");
+    }
     // He is here already: tell him, and leave.
     if let Ok(mut there) = UnixStream::connect(socket()) {
         let _ = there.write_all(word.as_bytes());
@@ -135,6 +145,8 @@ fn main() {
         })),
         Err(e) => eprintln!("lwkbuddy: nobody can call me: {e}"),
     }
+    work::listen();
+    work::SEEN.store(true, Ordering::Relaxed);
     glib::timeout_add_local(Duration::from_millis(700), || {
         with(step_aside);
         glib::ControlFlow::Continue
@@ -196,6 +208,7 @@ fn build() -> (gtk::Window, WebView) {
     settings.set_enable_write_console_messages_to_stdout(std::env::var_os("LWK_TALK").is_some());
     let view = WebView::builder().web_context(&context).user_content_manager(&manager).settings(&settings).build();
     view.set_background_color(&gdk::RGBA::new(0.0, 0.0, 0.0, 0.0));
+    hands::take_drops(&view);
     window.add(&view);
     (window, view)
 }
@@ -425,11 +438,17 @@ impl Buddy {
     }
 }
 
+/// Out of a picture of the screen.
+fn fade(on: bool) {
+    with(|b| b.view.set_opacity(if on || b.away { 0.0 } else { 1.0 }));
+}
+
 /// Out of the way for a game or a film, and back afterwards.
 fn step_aside(b: &mut Buddy) {
     let full = b.senses.feel().full;
     if full != b.away {
         b.away = full;
+        work::SEEN.store(!full, Ordering::Relaxed);
         b.view.set_opacity(if full { 0.0 } else { 1.0 });
         b.window.set_layer(if full { Layer::Bottom } else { Layer::Top });
     }

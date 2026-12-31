@@ -202,7 +202,7 @@ const talk = createTalk({
   told: () => soul.chatted(),
   asking: () => sidekick.asking,
   tagged: (reply) => { hands.tagged(reply); skills.tagged(reply); study.tagged(reply); },
-  offer: () => menu.open('mind'),
+  offer: (page) => menu.open(page),
 });
 
 const sidekick = createSidekick({
@@ -297,7 +297,7 @@ function choose(payload) {
 }
 listen('menu', ({ payload }) => { menu.close(true); choose(payload); });
 
-const menu = createMenu({ buddy, state: menuState, choose, relayout: fit, about: () => soul.about(), feet: () => feet, extras: { ...skills.pages, ...study.pages, ...news.pages, ...week.pages, ...tell.pages, opened: () => { skills.opened(); talk.recount().then(() => menu.refresh()); } } });
+const menu = createMenu({ buddy, state: menuState, choose, relayout: fit, about: () => soul.about(), feet: () => feet, extras: { ...skills.pages, ...study.pages, ...news.pages, ...week.pages, ...tell.pages, ...talk.pages, opened: () => { skills.opened(); menu.refresh(); } } });
 
 // ---- Input ----------------------------------------------------------------
 

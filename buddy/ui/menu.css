@@ -60,7 +60,7 @@
 #menu .keys button { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; }
 #menu .keys button:hover { background: var(--hover); }
 #menu .keys svg { width: 16px; height: 16px; }
-#menu .player input { grid-column: 1 / -1; width: 100%; height: 16px; margin: 3px 0 0; accent-color: #4fcf8a; cursor: pointer; }
+#menu .player input { grid-column: 1 / -1; width: 100%; height: 16px; margin: 3px 0 0; accent-color: #e9a23d; cursor: pointer; }
 
 #menu .wardrobe { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
 #menu .wardrobe button { display: flex; flex-direction: column; align-items: center; padding: 6px 4px 7px; border-radius: 13px; background: var(--lift); font-size: 11px; text-align: center; }
@@ -101,6 +101,6 @@
 
 /* His card of the week, and telling Moon something. */
 #menu .story { display: block; flex: none; width: 212px; height: auto; margin: 0 auto 2px; border-radius: 16px; box-shadow: 0 0 0 1.5px var(--line); }
-#menu textarea { box-sizing: border-box; width: 100%; flex: none; padding: 9px 12px 10px; border: 1.5px solid var(--line); border-radius: 13px; outline: none; resize: none; font: inherit; line-height: 1.4; color: var(--ink); background: var(--lift); user-select: text; scrollbar-width: thin; }
-#menu textarea:focus { border-color: var(--edge); }
-#menu textarea::placeholder { color: var(--soft); }
+#menu textarea, #menu .key { box-sizing: border-box; width: 100%; flex: none; padding: 9px 12px 10px; border: 1.5px solid var(--line); border-radius: 13px; outline: none; resize: none; font: inherit; line-height: 1.4; color: var(--ink); background: var(--lift); user-select: text; scrollbar-width: thin; }
+#menu textarea:focus, #menu .key:focus { border-color: var(--edge); }
+#menu textarea::placeholder, #menu .key::placeholder { color: var(--soft); }

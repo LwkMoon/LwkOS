@@ -109,6 +109,8 @@ if [ -n "$buddy" ]; then
         cargo build --release --locked
     )
     install -Dm755 buddy/target/release/lwkbuddy out/pack/lwkbuddy/usr/bin/lwkbuddy
-    pack lwkbuddy x11 "libc6, libwebkit2gtk-4.1-0, libgtk-3-0t64, libgtk-layer-shell0, fonts-ibm-plex, fonts-noto-color-emoji, gstreamer1.0-plugins-good, lwkglass, lwkshell, pipewire-bin, wireplumber, wl-clipboard, xdg-utils" "Lwk, the buddy who lives on the desktop" LICENSE
+    # KWin only lets him look at the screen because this file asks for it.
+    install -Dm644 buddy/data/lwkbuddy.desktop out/pack/lwkbuddy/usr/share/applications/lwkbuddy.desktop
+    pack lwkbuddy x11 "libc6, libwebkit2gtk-4.1-0, libgtk-3-0t64, libgtk-layer-shell0, fonts-ibm-plex, fonts-noto-color-emoji, curl, foot, gstreamer1.0-plugins-good, libglib2.0-bin, lwkglass, lwkshell, pipewire-bin, unzip, wireplumber, wl-clipboard, xdg-utils" "Lwk, the buddy who lives on the desktop" LICENSE
 fi
 find out/pack -type f -exec ls -l {} +

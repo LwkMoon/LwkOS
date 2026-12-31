@@ -14,7 +14,7 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
   let back = 0, run = null, raw = '', asked = '', waiting = false, focused = false, idleSince = 0, usedAt = 0, face = null;
   let pending = null, handed = false; // a picture waiting for your question, and whether this turn came with one
   let status = 'unknown'; // ready, signed-out, missing
-  let has = { claude: true, free: false }, left = null, leftAt = 0, joining = false; // the brains on this PC, and today's free messages
+  let has = { claude: true, free: false }, joining = false; // the brains on this PC, and whether he is trying a key
   let heardAt = 0, nudged = 0, last = null, retried = false, tool = false, touched = false; // for when his brain is slow or stuck
 
   const today = () => new Date().toLocaleDateString('en-CA');
@@ -31,7 +31,7 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
     /** What he may use of this PC with the brain he has now. */
     get access() { return brain().access; },
     brain,
-    menu() { return { signedOut: talk.signedOut, free: free(), freeKey: has.free, claude: has.claude, joining, left: left ? `${left.left} of ${left.of} free messages left today.` : '' }; },
+    menu() { return { signedOut: talk.signedOut, free: free(), freeKey: has.free, claude: has.claude, joining }; },
 
     /** Finds out what there is to think with, without waking anything. */
     async wakeUp() {
@@ -45,7 +45,7 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
     async offer() {
       talk.end();
       has = await invoke('mind_brains') ?? has;
-      offer();
+      offer('mind');
       speech.say(line('needBrain'));
       speech.slow = true;
     },
@@ -63,45 +63,54 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
       talk.use('claude');
       status = await invoke('mind_status', brain());
       save();
-      if (status === 'missing') return speech.say(line('noClaude'));
+      if (status === 'missing') {
+        speech.say(line('getClaude'), true);
+        has.claude = await invoke('mind_install');
+        if (free()) return; // you picked the other one meanwhile
+        status = await invoke('mind_status', brain());
+        save();
+        if (status === 'missing') return speech.say(line('noClaude'));
+      }
       if (status === 'signed-out') return talk.signIn();
       speech.say(line('claudeOn'));
     },
 
     async pickFree() {
-      if (has.free) { talk.use('free'); status = 'ready'; talk.recount(true); return speech.say(line('freeOn')); }
+      if (has.free) { talk.use('free'); status = 'ready'; return speech.say(line('freeOn')); }
+      talk.end();
+      offer('key');
+      speech.say(line('freeGoing'));
+      speech.slow = true;
+    },
+
+    /** Google is asked whether it is one before he keeps it. */
+    async takeKey(key) {
+      if (joining || !key.trim()) return false;
       joining = true; save();
-      speech.say(line('freeGoing'), true);
-      const mine = pickedFree += 1;
-      try { await invoke('free_sign_in'); } catch (e) {
-        if (mine !== pickedFree) return; // you clicked again, so there is a newer page open
-        joining = false; save();
-        console.error(e);
+      let bad = null;
+      try { await invoke('free_key', { key }); } catch (e) { bad = String(e); }
+      joining = false;
+      if (bad === null) {
+        has.free = true;
+        talk.use('free');
+        status = 'ready';
+        buddy.feel(FACES.surprised, 4);
+        speech.say(line('signedIn'));
+      } else {
+        save();
         buddy.feel(FACES.worried, 5);
-        return speech.say(line(String(e) === 'cancelled' ? 'freeNo' : String(e) === 'offline' ? 'offline' : 'freeFail'), talk.open);
+        speech.say(line({ offline: 'offline', 'free:busy': 'freeBusy', 'free:odd': 'freeOdd', 'free:place': 'freePlace' }[bad] ?? 'freeFail'));
       }
-      joining = false; has.free = true;
-      talk.use('free');
-      status = 'ready';
-      buddy.feel(FACES.surprised, 4);
-      speech.say(line('signedIn'), talk.open);
-      talk.recount(true);
+      speech.slow = true;
+      return bad === null;
     },
 
     async dropFree() {
       await invoke('free_forget');
-      has.free = false; left = null;
+      has.free = false;
       if (free()) { talk.use('claude'); if (!has.claude) status = 'missing'; }
       save();
       speech.say(line('freeDropped'));
-    },
-
-    /** How many free messages are left today. */
-    async recount(now = false) {
-      if (!free() || !has.free || (!now && Date.now() - leftAt < 60_000)) return;
-      leftAt = Date.now();
-      left = await invoke('free_left') ?? left;
-      save();
     },
 
     get waiting() { return waiting; },
@@ -216,7 +225,20 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
     },
   };
 
-  let pickedFree = 0;
+  talk.pages = {
+    key: (_, __, { el, note, row, group, menu }) => {
+      const box = el('input', { className: 'key', type: 'password', autocomplete: 'off', spellcheck: false, maxLength: 300, placeholder: 'paste your key here' });
+      box.setAttribute('aria-label', 'Your Gemini key');
+      const done = async () => { const key = box.value; if (key.trim()) { box.value = ''; menu.close(); await talk.takeKey(key); } };
+      box.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(); });
+      return ['Gemini', [
+        note('Get a free key from Google AI Studio, copy it and paste it here. You need a Google account and have to be 18 or older.'),
+        group(row('open', 'Get a key', () => invoke('free_page'), { side: 'in your browser' })),
+        box,
+        el('button', { className: 'next', textContent: 'Use this key', onclick: done }),
+        note('It stays on this PC, in a file only you can read, and is only ever sent to Google. You can make him forget it at any time.')]];
+    },
+  };
 
   async function check() {
     status = await invoke('mind_status', brain());

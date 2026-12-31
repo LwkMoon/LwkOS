@@ -485,9 +485,9 @@ export function createHands({ buddy, speech, talk, settings, work, effects, save
 
   // ---- News from outside ----------------------------------------------------
 
-  listen('tauri://drag-enter', () => { buddy.hungry = true; });
-  listen('tauri://drag-leave', () => { buddy.hungry = false; });
-  listen('tauri://drag-drop', ({ payload }) => {
+  listen('drag-enter', () => { buddy.hungry = true; });
+  listen('drag-leave', () => { buddy.hungry = false; });
+  listen('drag-drop', ({ payload }) => {
     buddy.hungry = false;
     if (payload.paths?.length && !talk.waiting && !looking) hands.feed(payload.paths);
   });

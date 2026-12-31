@@ -99,7 +99,7 @@ test('his quiz tag never shows, also while it arrives', () => {
 });
 
 test('every problem with the free brain has words', () => {
-  for (const [m, key] of Object.entries({ 'free:out': 'freeOut', 'free:owes': 'freeOwes', 'free:used': 'freeUsed', 'free:busy': 'freeBusy', 'free:private': 'freePrivate', 'free:heavy': 'freeHeavy', 'free:empty': 'brainFog', offline: 'offline', missing: 'missing' })) {
+  for (const [m, key] of Object.entries({ 'free:out': 'freeOut', 'free:odd': 'freeOdd', 'free:place': 'freePlace', 'free:used': 'freeUsed', 'free:busy': 'freeBusy', 'free:refused': 'freeRefused', 'free:heavy': 'freeHeavy', 'free:empty': 'brainFog', offline: 'offline', missing: 'missing' })) {
     assert.equal(trouble(m), key); assert.ok(LINES[key]?.length, key);
   }
 });

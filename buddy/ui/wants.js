@@ -122,7 +122,7 @@ const apart = (a, b) => {
   }
   return row[b.length];
 };
-const NICK = { chrome: 'google chrome', edge: 'microsoft edge', 'vs code': 'visual studio code', vscode: 'visual studio code', code: 'visual studio code', explorer: 'file explorer', files: 'file explorer', terminal: 'windows powershell', calc: 'calculator', word: 'word', settings: 'settings' };
+const NICK = { chrome: 'google chrome', 'vs code': 'visual studio code', vscode: 'visual studio code', code: 'visual studio code', opera: 'opera gx', console: 'terminal', shell: 'terminal', 'task manager': 'system monitor', calc: 'calculator' };
 
 /** Which app you meant. -1 when nothing is close enough, because opening the wrong thing is worse. */
 export function bestApp(names, wanted) {
@@ -207,20 +207,22 @@ export const size = gb;
 
 /** What a big thing on the disk is, in his words. Honest about not knowing. */
 export function explain(hog) {
-  const p = `${hog.path}\\`.toLowerCase(), n = hog.name.toLowerCase();
-  if (hog.kind === 'temp') return 'leftovers from other programs. i can sweep out the ones older than a week.';
+  const p = `${hog.path}/`.toLowerCase(), n = hog.name.toLowerCase();
+  if (hog.kind === 'temp') return 'things your apps keep to be faster. i can sweep out what nobody touched for a week.';
   if (hog.kind === 'bin') return 'things you already threw away. still here. still heavy.';
-  if (n === 'hiberfil.sys') return 'where windows keeps its dreams. leave it.';
-  if (n === 'pagefile.sys' || n === 'swapfile.sys') return 'spare memory for windows. leave it.';
+  if (/^swap(?:file|\.img)?$/.test(n) || p === '/swap/') return 'spare memory for the pc. leave it.';
   if (n === 'node_modules') return 'parts for a coding project. npm install brings them back.';
-  if (n === 'target' || /\\(?:build|debug|release|deps|incremental)\\$/.test(p)) return 'pieces from building code. building again brings them back.';
-  if (/\\(?:\.cargo|\.rustup|\.gradle|\.nuget|npm-cache|pip)\\/.test(p)) return 'tools and downloads for coding.';
-  if (/\\(?:code )?cache|cacheddata|\\inetcache/.test(p)) return 'a cache. its program can make it again.';
-  if (/steamapps|epic games|riot games|\\games\\/.test(p)) return 'a game. you decide who wins.';
-  if (/\\users\\[^\\]+\\appdata\\|^~\\appdata\\/.test(p)) return 'something one of your apps keeps. clean it from inside that app.';
-  if (/\\program files/.test(p)) return 'an installed program. uninstall it from settings if you don\'t use it.';
+  if (n === 'target' || /\/(?:build|debug|release|deps|incremental)\/$/.test(p)) return 'pieces from building code. building again brings them back.';
+  if (/\/(?:\.cargo|\.rustup|\.gradle|\.npm|pip)\//.test(p)) return 'tools and downloads for coding.';
+  if (/steamapps|\/games\/|\/\.minecraft\//.test(p)) return 'a game. you decide who wins.';
+  if (/\/(?:code )?\.?cache\//.test(p)) return 'a cache. its program can make it again.';
+  if (/\/\.wine\/|\/bottles\/|\/drive_c\//.test(p)) return 'your windows programs live in there. delete it and they are gone.';
+  if (/\/waydroid\//.test(p)) return 'your android apps live in there. delete it and they are gone.';
+  if (/^~\/\.(?:config|local|var)\//.test(p)) return 'something one of your apps keeps. clean it from inside that app.';
+  if (/^\/(?:usr|opt|lib|boot|etc)\/|^\/var\/lib\//.test(p)) return 'part of the system or an app you installed. leave it. removing the app cleans it up.';
+  if (/^\/var\/log\//.test(p)) return 'the diary of the system. it cleans up after itself.';
   if (/\.(?:mp4|mov|mkv|avi|webm)$/.test(n)) return 'a video. a long one.';
-  if (/\.(?:iso|exe|msi|zip|rar|7z)$/.test(n)) return 'an installer or an archive. often only needed once.';
-  if (/^~\\downloads\\/.test(p)) return 'your downloads. where files go to be forgotten.';
+  if (/\.(?:iso|img|exe|msi|deb|apk|appimage|zip|rar|7z|xz|gz)$/.test(n)) return 'an installer or an archive. often only needed once.';
+  if (/^~\/downloads\//.test(p)) return 'your downloads. where files go to be forgotten.';
   return hog.kind === 'mine' ? 'one of your files. big one.' : 'a big folder. have a look before you touch it.';
 }

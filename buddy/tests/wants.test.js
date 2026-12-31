@@ -24,14 +24,14 @@ test('opening things', () => {
   assert.equal(want('Can you open up the calculator app for me?').name, 'calculator');
   assert.equal(want('go to github.com/LwkMoon').site, 'github.com/lwkmoon');
   assert.equal(want('open the door'), null);
-  const apps = ['Uninstall Spotify', 'Spotify', 'Google Chrome', 'Visual Studio Code', 'Visual Studio Installer', 'Calculator', 'Paint', 'Paint 3D', 'File Explorer', 'Word'];
+  const apps = ['Uninstall Spotify', 'Spotify', 'Google Chrome', 'Visual Studio Code', 'Visual Studio Installer', 'Calculator', 'Paint', 'Paint 3D', 'System monitor', 'Word'];
   const pick = (w) => apps[bestApp(apps, w)] ?? null;
   assert.equal(pick('spotify'), 'Spotify');
   assert.equal(pick('spotifi'), 'Spotify');
   assert.equal(pick('chrome'), 'Google Chrome');
   assert.equal(pick('vs code'), 'Visual Studio Code');
   assert.equal(pick('paint'), 'Paint');
-  assert.equal(pick('files'), 'File Explorer');
+  assert.equal(pick('task manager'), 'System monitor');
   assert.equal(pick('photoshop'), null);
   assert.equal(pick('p'), null);
 });
@@ -75,10 +75,12 @@ test('he remembers songs, but not skipped ones', () => {
 
 test('he explains big things without guessing', () => {
   const say = (name, path, kind = 'folder') => explain({ name, path, kind });
-  assert.match(say('hiberfil.sys', 'C:\\hiberfil.sys', 'file'), /leave it/);
-  assert.match(say('node_modules', '~\\x\\node_modules'), /npm install/);
-  assert.match(say('Spotify', '~\\AppData\\Local\\Spotify'), /inside that app/);
-  assert.match(say('stuff', 'C:\\stuff'), /before you touch it/);
+  assert.match(say('swapfile', '/swapfile', 'file'), /leave it/);
+  assert.match(say('usr', '/usr'), /leave it/);
+  assert.match(say('.wine', '~/.wine'), /gone/);
+  assert.match(say('node_modules', '~/x/node_modules'), /npm install/);
+  assert.match(say('Spotify', '~/.config/spotify'), /inside that app/);
+  assert.match(say('stuff', '/stuff'), /before you touch it/);
   assert.equal(size(5.25 * 2 ** 30), '5.3 GB');
   assert.equal(size(300 * 2 ** 20), '300 MB');
 });

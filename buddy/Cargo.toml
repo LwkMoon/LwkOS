@@ -10,7 +10,7 @@ repository = "https://github.com/LwkMoon/LwkOS"
 [dependencies]
 glib = "0.18"
 gtk = { version = "0.18", features = ["v3_24"] }
-gtk-layer-shell = "0.8"
+gtk-layer-shell = { version = "0.8", features = ["v0_6"] }
 javascriptcore-rs = "1.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

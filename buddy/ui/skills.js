@@ -68,7 +68,7 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
 
     summary() {
       // Only when he may read them anyway.
-      const seen = files.length && talk.access !== 'none' ? ` your last file search found: ${files.slice(0, 5).map((f) => `${f.folder}\\${f.name}`).join(' ; ')} (~ is their user folder).` : '';
+      const seen = files.length && talk.access !== 'none' ? ` your last file search found: ${files.slice(0, 5).map((f) => `${f.folder}/${f.name}`).join(' ; ')} (~ is their user folder).` : '';
       return (settings.songs === false ? '' : taste.summary()) + seen;
     },
 
@@ -112,7 +112,7 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
 
       found: (_, __, { group, row, note }) => ['Found', [note(found), files.length ? group(...files.map((f) => {
         const b = row('card', f.name, () => { menu().close(); invoke('found_open', { id: f.id, folder: false }); }, { side: when(f.at) });
-        b.title = `${f.folder}\\${f.name}`;
+        b.title = `${f.folder}/${f.name}`;
         b.addEventListener('contextmenu', () => invoke('found_open', { id: f.id, folder: true }));
         return b;
       })) : null, files.length ? note('Click to open. Right click to see it in its folder.') : null]],
@@ -129,11 +129,11 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
       },
 
       hog: (_, h, { group, row, note, turn }) => [h.name, [note(`${size(h.size)}. ${explain(h)}`), note(h.path), group(
-        row('open', h.kind === 'bin' ? 'Open the Recycle Bin' : 'Show me', () => { menu().close(); invoke('disk_show', { id: h.id }); }),
-        { temp: row('disk', 'Sweep out the old ones', turn('sure', h), { more: true }), bin: row('disk', 'Empty it', turn('sure', h), { more: true }), mine: row('disk', 'Move it to the Recycle Bin', turn('sure', h), { more: true }) }[h.kind])]],
+        row('open', h.kind === 'bin' ? 'Open the trash' : 'Show me', () => { menu().close(); invoke('disk_show', { id: h.id }); }),
+        { temp: row('disk', 'Sweep out the old ones', turn('sure', h), { more: true }), bin: row('disk', 'Empty it', turn('sure', h), { more: true }), mine: row('disk', 'Move it to the trash', turn('sure', h), { more: true }) }[h.kind])]],
 
       sure: (_, h, { group, row, note, menu: m }) => ['Are you sure?', [
-        note({ temp: 'Deletes temporary files nobody has touched for a week. Anything in use stays. This cannot be undone.', bin: `Deletes everything in the Recycle Bin for good, ${size(h.size)}. This cannot be undone.`, mine: `Moves "${h.name}" to the Recycle Bin. You can still bring it back, so the space is only free once the bin is emptied.` }[h.kind]),
+        note({ temp: 'Deletes temporary files nobody has touched for a week. Anything in use stays. This cannot be undone.', bin: `Deletes everything in the trash for good, ${size(h.size)}. This cannot be undone.`, mine: `Moves "${h.name}" to the trash. You can still bring it back, so the space is only free once the trash is emptied.` }[h.kind]),
         group(row('go', 'Yes, do it', () => { m.close(); clean(h); }), row('back', 'No, leave it', () => m.close()))]],
 
       room: (s, _, { el, note, onTidy, menu: m }) => {
@@ -305,7 +305,7 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
   mic.addEventListener('pointerdown', (e) => e.preventDefault()); // the text box keeps the keyboard
   mic.addEventListener('click', () => { if (buddy.listening) skills.unear(); else skills.ear(true); });
 
-  /** Fetches the better listening program. Until then the one inside Windows does it. */
+  /** Fetches the better listening program. Until then he is deaf. */
   async function sharpen() {
     if (sharp) return;
     const { free_gb: free } = await invoke('health') ?? {};

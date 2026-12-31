@@ -88,7 +88,7 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
 
     /** Something it shows has changed. */
     refresh() {
-      if (!menu.screen || !menu.page || panel.querySelector('input:active, textarea:focus')) return;
+      if (!menu.screen || !menu.page || panel.querySelector('input:active, textarea:focus, .key:focus')) return;
       const spot = panel.querySelector('.body')?.scrollTop ?? 0, held = [...panel.querySelectorAll('button, input')].indexOf(document.activeElement);
       show(menu.page, menu.data, true);
       panel.querySelector('.body').scrollTop = spot;
@@ -188,21 +188,19 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
       note(s.key === 'off' ? 'Pick a key to talk to him with.' : `Hold ${{ rctrl: 'the right Ctrl key', f8: 'F8', f9: 'F9' }[s.key]} and speak, or tap it twice to type.`),
       group(row('mic', 'Sharper ears', act('sharp', true), { side: s.sharp || 'get, 70 MB' })),
       choice('Size', 'size', s.size, [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']]),
-      group(row('spark', 'His brain', turn('mind'), { side: s.free ? 'free' : 'Claude Code', more: true })),
-      s.free ? note(s.left) : choice('Mode', 'brain', s.brain, [['haiku', 'Quick'], ['sonnet', 'Smart'], ['opus', 'Deep']]),
-      s.free ? note('Using your PC for you takes Claude Code. With the free brain he only sees what you hand him.') : choice('PC', 'access', s.access, [['none', 'Off'], ['look', 'Look'], ['ask', 'Ask'], ['full', 'Full']]),
+      group(row('spark', 'His brain', turn('mind'), { side: s.free ? 'Gemini' : 'Claude Code', more: true })),
+      s.free ? null : choice('Mode', 'brain', s.brain, [['haiku', 'Quick'], ['sonnet', 'Smart'], ['opus', 'Deep']]),
+      s.free ? note('Using your PC for you takes Claude Code. With Gemini he only sees what you hand him.') : choice('PC', 'access', s.access, [['none', 'Off'], ['look', 'Look'], ['ask', 'Ask'], ['full', 'Full']]),
       s.free ? null : note({ none: 'He only sees what you hand him.', look: 'He can find and read your files, and change nothing.', ask: 'He can do anything here, and asks you before he changes something.', full: 'He can read, change and run anything you could, without asking.' }[s.access]),
       note(s.sky), group(row('book', 'Open his memory', act('memory')), row('come', 'Meet him again', act('meet'))),
       group(row('', 'Tell me about new versions', act('updates', true), { on: s.updates }), row('card', `Version ${s.version}`, act('version'), { side: 'look now' }))]],
     mind: (s) => ['His brain', [
-      note('He needs one to chat. Reminders, music, files, games and everything else work without.'),
-      s.freeKey ? group(row('spark', 'Free brain', act('free'), { side: s.free ? 'in use' : 'use it' }))
-        : el('button', { className: 'next', textContent: s.joining ? 'Waiting for your browser. Open it again?' : 'Get a free brain', onclick: act('free') }),
-      note(s.free && s.left ? s.left : 'Opens openrouter.ai in your browser. A free account there is enough, for about 50 messages a day.'),
-      note('You have to be 18 or older. He asks for models that don\'t learn from your chats, but sometimes only others are free, so don\'t tell him secrets.'),
-      group(row('talk', 'My Claude Code', act('claude'), { side: !s.claude ? 'not found' : s.free ? 'use it' : s.signedOut ? 'sign in' : 'in use' })),
-      note(s.claude ? 'The smartest one. Only this one can go on research trips and use your PC for you. It uses your own Claude plan.' : 'The smartest one, but it needs a paid Claude plan and Claude Code on this PC.'),
-      s.freeKey && group(row('bye', 'Sign out of the free brain', act('unfree')))]],
+      note('He needs one to chat. Reminders, music, files, games and everything else work without. You can switch whenever you like: he stays the same and remembers the same things.'),
+      s.freeKey ? group(row('spark', 'Gemini', act('free'), { side: s.free ? 'in use' : 'use it' })) : el('button', { className: 'next', textContent: 'Use Gemini, for free', onclick: turn('key') }),
+      note('Needs a free key from Google. On the free plan Google may read what you send and learn from it, so don\'t tell him secrets.'),
+      group(row('talk', 'My Claude Code', act('claude'), { side: !s.claude ? 'not here yet' : s.free ? 'use it' : s.signedOut ? 'sign in' : 'in use' })),
+      note(s.claude ? 'The smartest one. Only this one can go on research trips and use your PC for you. It uses your own Claude plan.' : 'The smartest one. It needs a paid Claude plan. He can get it for you: a window opens and shows every step.'),
+      s.freeKey && group(row('bye', 'Forget my Gemini key', act('unfree')))]],
     outfits: (s) => ['Outfits', [el('div', { className: 'wardrobe' }, ...s.outfits.map(([id, label, earned]) => {
       const c = el('canvas', { width: 144, height: 144 }), g = c.getContext('2d');
       g.translate(72, 138); g.scale(0.84, 0.84);

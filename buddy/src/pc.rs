@@ -3,7 +3,7 @@
 //! just shown.
 
 use crate::apps::{self, App};
-use crate::{brain, parse};
+use crate::{brain, disk, hands, parse, work};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
@@ -56,10 +56,32 @@ pub fn call(name: &str, args: &Value) -> Answer {
         }
         // The desktop starts him. Its own switch decides about that.
         "wakes_with_windows" => json!(true),
-        "sync_menu" | "talk_key" | "snap_forget" | "wake_with_windows" | "ears_close" | "trip_stop" => Value::Null,
-        "hear" | "ears_level" => json!(0),
-        "work_watching" | "ears_sharp" => json!(false),
+        "sync_menu" | "talk_key" | "wake_with_windows" | "ears_close" => Value::Null,
+        "ears_level" => json!(0),
+        "ears_sharp" => json!(false),
+        // New versions of him come with the rest of the system.
         "news_look" => Value::Null,
+        "bite" => return hands::bite(Path::new(text("path"))),
+        "snap" => json!(hands::snap()),
+        "snap_copy" => json!(hands::size()),
+        "snap_forget" => {
+            hands::forget();
+            Value::Null
+        }
+        "crop" => return hands::crop(args),
+        "keep_picture" => return hands::keep(args),
+        "hear" => json!(hands::hear(args["on"].as_bool().unwrap_or(false))),
+        "disk_look" => disk::look(),
+        "disk_show" => json!(number("id").is_some_and(disk::show)),
+        "disk_clean" => json!(number("id").and_then(disk::clean)),
+        "tell_moon" => json!(open(&told(text("place"), text("words")))),
+        "work_watching" => json!(work::watching()),
+        "work_watch" => return work::watch(args["on"].as_bool().unwrap_or(false)).map(|()| Value::Null),
+        "work_answer" => {
+            work::answer(args["id"].as_u64().unwrap_or(0), args["allow"].as_bool());
+            Value::Null
+        }
+        "trip_start" | "trip_stop" | "dream" | "study_make" | "memory_tidy" => return brain::call(name, args),
         name if name.starts_with("mind_") || name.starts_with("free_") => return brain::call(name, args),
         name => return Err(format!("{name}: not on LwkOS yet")),
     })
@@ -96,11 +118,11 @@ fn keep(name: &str, value: &Value) -> Answer {
     write_whole(&folder().join(format!("{name}.json")), value.to_string().as_bytes()).map(|()| Value::Null)
 }
 
-fn run(command: &mut Command) -> bool {
+pub fn run(command: &mut Command) -> bool {
     apps::run(command.stdout(Stdio::null()).stderr(Stdio::null()))
 }
 
-fn said(program: &str, args: &[&str]) -> Option<String> {
+pub fn said(program: &str, args: &[&str]) -> Option<String> {
     let out = Command::new(program).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
@@ -125,6 +147,17 @@ fn installed() -> Vec<String> {
 
 fn app(id: usize) -> Option<App> {
     APPS.lock().ok()?.get(id).cloned()
+}
+
+/// Where Moon can be told something. Nothing is sent from here: that is still up to you.
+fn told(place: &str, words: &str) -> String {
+    if place == "dm" {
+        return "https://ig.me/m/lwk.devv".into();
+    }
+    // A link can only be so long.
+    let words: String = words.chars().take(900).collect();
+    let plain = |b: u8| if b.is_ascii_alphanumeric() { char::from(b).to_string() } else { format!("%{b:02X}") };
+    format!("https://github.com/LwkMoon/LwkOS/issues/new?body={}", words.bytes().map(plain).collect::<String>())
 }
 
 /// Only plain https addresses.
@@ -223,6 +256,14 @@ fn found(want: &Wanted) -> Vec<Value> {
     out
 }
 
+/// Something he has just made, ready to be opened.
+pub fn listed(path: PathBuf) -> Value {
+    let Ok(mut shown) = SHOWN.lock() else { return Value::Null };
+    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    shown.push(path);
+    json!({ "id": shown.len() - 1, "name": name })
+}
+
 /// Documents and pictures open. Anything that could run is only shown in its folder.
 fn harmless(path: &Path) -> bool {
     const KINDS: [&str; 32] = [
@@ -248,12 +289,20 @@ const BITE: usize = 60_000;
 const BIG: u64 = 12 * 1024 * 1024;
 
 /// Looks at something that was handed to him.
-fn taste(path: &Path) -> Answer {
+pub fn taste(path: &Path) -> Answer {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let of = |kind: &str| Ok(json!({ "name": name, "kind": kind, "text": "", "cut": false }));
     let meta = fs::metadata(path).map_err(|e| e.to_string())?;
     if meta.is_dir() {
-        return of("folder");
+        let tell = |e: fs::DirEntry| {
+            let folder = e.file_type().is_ok_and(|t| t.is_dir());
+            format!("{}{}", e.file_name().to_string_lossy(), if folder { "/" } else { "" })
+        };
+        let mut names: Vec<String> = fs::read_dir(path).map_err(|e| e.to_string())?.flatten().map(tell).collect();
+        names.sort();
+        let cut = names.len() > 300;
+        names.truncate(300);
+        return Ok(json!({ "name": name, "kind": "folder", "text": names.join("\n"), "cut": cut }));
     }
     if parse::is_secret(&name) {
         return of("secret");
@@ -264,14 +313,20 @@ fn taste(path: &Path) -> Answer {
     if meta.len() > BIG {
         return of("big");
     }
-    match path.extension().unwrap_or_default().to_string_lossy().to_lowercase().as_str() {
+    let text = match path.extension().unwrap_or_default().to_string_lossy().to_lowercase().as_str() {
         "png" | "jpg" | "jpeg" | "gif" | "webp" => return of("image"),
         "pdf" => return of("pdf"),
-        _ => {}
-    }
-    let mut bytes = Vec::new();
-    fs::File::open(path).and_then(|f| f.take(BITE as u64 * 4).read_to_end(&mut bytes)).map_err(|e| e.to_string())?;
-    match parse::as_text(&bytes).filter(|t| !t.trim().is_empty()) {
+        "docx" => hands::office(path, "word/document.xml"),
+        "pptx" => hands::office(path, "ppt/slides/slide*.xml"),
+        "xlsx" => hands::office(path, "xl/sharedStrings.xml"),
+        "odt" | "ods" | "odp" => hands::office(path, "content.xml"),
+        _ => {
+            let mut bytes = Vec::new();
+            fs::File::open(path).and_then(|f| f.take(BITE as u64 * 4).read_to_end(&mut bytes)).map_err(|e| e.to_string())?;
+            parse::as_text(&bytes)
+        }
+    };
+    match text.filter(|t| !t.trim().is_empty()) {
         Some(text) => {
             let end = text.char_indices().nth(BITE).map(|(i, _)| i);
             Ok(json!({ "name": name, "kind": "text", "text": &text[..end.unwrap_or(text.len())], "cut": end.is_some() }))
@@ -457,6 +512,11 @@ mod tests {
     fn programs_are_only_shown() {
         assert!(harmless(Path::new("/a/b.PDF")) && harmless(Path::new("song.mp3")));
         assert!(["a.sh", "a.desktop", "a.exe", "a.html", "a"].iter().all(|f| !harmless(Path::new(f))));
+    }
+
+    #[test]
+    fn words_for_moon_fit_into_a_link() {
+        assert!(told("git", "a hat & more").ends_with("?body=a%20hat%20%26%20more"));
     }
 
     #[test]

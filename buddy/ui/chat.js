@@ -48,7 +48,7 @@ export function read(raw) {
 /** What went wrong, in his words. */
 export function trouble(message) {
   const m = message.toLowerCase();
-  if (m.startsWith('free:')) return { out: 'freeOut', owes: 'freeOwes', used: 'freeUsed', busy: 'freeBusy', private: 'freePrivate', heavy: 'freeHeavy' }[m.slice(5)] ?? 'brainFog';
+  if (m.startsWith('free:')) return { out: 'freeOut', odd: 'freeOdd', place: 'freePlace', used: 'freeUsed', busy: 'freeBusy', refused: 'freeRefused', heavy: 'freeHeavy' }[m.slice(5)] ?? 'brainFog';
   if (/log ?in|logged|auth|oauth|credential|401/.test(m)) return 'signedOut';
   if (m === 'missing') return 'missing';
   if (m === 'stuck') return 'stuckBrain';
