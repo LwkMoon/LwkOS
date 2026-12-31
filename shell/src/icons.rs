@@ -28,6 +28,16 @@ impl Shelf {
     }
 }
 
+/// An icon by its name. `extra` is a folder of the app itself, or empty.
+pub fn named(name: &str, extra: &str) -> Option<Pixmap> {
+    let own = Path::new(extra);
+    let tries =
+        ["", "hicolor/scalable/status", "hicolor/scalable/apps", "hicolor/48x48/apps", "hicolor/32x32/apps", "hicolor/24x24/status"];
+    let near = tries.iter().flat_map(|f| [own.join(f).join(format!("{name}.png")), own.join(f).join(format!("{name}.svg"))]);
+    let near = if name.is_empty() || !own.is_absolute() { None } else { near.into_iter().find(|p| p.is_file()) };
+    load(&near.or_else(|| find(name))?)
+}
+
 fn find(name: &str) -> Option<PathBuf> {
     if name.is_empty() {
         return None;
@@ -38,7 +48,11 @@ fn find(name: &str) -> Option<PathBuf> {
     let name = [".png", ".svg", ".xpm"].iter().find_map(|e| name.strip_suffix(e)).unwrap_or(name);
     let folders = data().into_iter().flat_map(|d| {
         let theme = d.join("icons/hicolor");
-        SIZES.iter().map(move |s| theme.join(s).join("apps")).chain([d.join("pixmaps")]).collect::<Vec<_>>()
+        SIZES
+            .iter()
+            .flat_map(move |s| [theme.join(s).join("apps"), theme.join(s).join("status")])
+            .chain([d.join("pixmaps")])
+            .collect::<Vec<_>>()
     });
     folders.flat_map(|f| [f.join(format!("{name}.png")), f.join(format!("{name}.svg"))]).find(|p| p.is_file())
 }

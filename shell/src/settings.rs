@@ -49,6 +49,8 @@ pub struct Settings {
     pub date: bool,
     pub percent: bool,
     pub seconds: bool,
+    /// Icons of apps in the menu bar.
+    pub tray: bool,
     pub stars: bool,
     pub notch: bool,
     pub wave: bool,
@@ -77,6 +79,7 @@ impl Default for Settings {
             date: true,
             percent: true,
             seconds: false,
+            tray: true,
             stars: true,
             notch: true,
             wave: true,
@@ -95,7 +98,7 @@ pub const PAGES: [&str; 4] = ["Look", "Dock", "Menu bar", "Notch"];
 pub const NOTCH_PAGE: usize = 3;
 
 /// Every switch: its name in the file, what the panel calls it, and its page.
-pub const SWITCHES: [(&str, &str, usize); 18] = [
+pub const SWITCHES: [(&str, &str, usize); 19] = [
     ("cursor_light", "Light under the cursor", 0),
     ("halo", "Gold halo", 0),
     ("stars", "Stars around the eclipse", 0),
@@ -108,6 +111,7 @@ pub const SWITCHES: [(&str, &str, usize); 18] = [
     ("date", "Date", 2),
     ("percent", "Battery percentage", 2),
     ("seconds", "Seconds", 2),
+    ("tray", "Icons of apps", 2),
     ("notch", "Notch", NOTCH_PAGE),
     ("wave", "Moving bars with music", NOTCH_PAGE),
     ("pops", "Pop-ups for sound, battery, Wi-Fi", NOTCH_PAGE),
@@ -135,6 +139,7 @@ impl Settings {
             "date" => &mut self.date,
             "percent" => &mut self.percent,
             "seconds" => &mut self.seconds,
+            "tray" => &mut self.tray,
             "stars" => &mut self.stars,
             "notch" => &mut self.notch,
             "wave" => &mut self.wave,

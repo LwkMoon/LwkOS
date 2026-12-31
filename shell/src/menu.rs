@@ -8,6 +8,7 @@ use crate::signs;
 use crate::status::{Network, Status};
 use crate::theme::*;
 use crate::top;
+use crate::tray::{self, Choice};
 use std::env;
 use std::io::{self, Write};
 use std::os::unix::net::UnixStream;
@@ -42,6 +43,8 @@ pub enum Order {
     /// Takes the password that was typed.
     Send,
     Link(Thing),
+    /// Something in the menu of an app.
+    Choose(Choice),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -75,8 +78,9 @@ pub enum Row {
     Net(Net),
     Thing(Thing),
     Note(String),
-    /// What is typed, and whether it can be read.
+    /// What is typed.
     Field(String),
+    Choice(Choice),
 }
 
 impl Row {
@@ -84,6 +88,9 @@ impl Row {
         if *self == Row::Line { 11.0 } else { ROW }
     }
     fn reacts(&self) -> bool {
+        if let Row::Choice(c) = self {
+            return c.enabled;
+        }
         !matches!(self, Row::Head(_) | Row::Line | Row::Text(..) | Row::Gap | Row::Note(_) | Row::Field(_))
     }
 }
@@ -215,6 +222,16 @@ pub fn app(key: &str, name: &str, windows: usize, installed: bool, pinned: bool)
         0 => {}
         1 => rows.push(Row::Do(Order::Close(key.into()), "Close".into())),
         n => rows.push(Row::Do(Order::Close(key.into()), format!("Close all {n} windows"))),
+    }
+    rows
+}
+
+/// The menu of an app, as much as fits.
+pub fn tray(menu: &tray::Menu) -> Vec<Row> {
+    let mut rows = vec![Row::Head(menu.head.clone())];
+    rows.extend(menu.choices.iter().map(|c| if c.line { Row::Line } else { Row::Choice(c.clone()) }));
+    while height(&rows) > 640.0 {
+        rows.pop();
     }
     rows
 }
@@ -367,6 +384,15 @@ pub fn draw(c: &mut Canvas, font: &Type, rows: &[Row], slab: Rect, cursor: Optio
                 };
                 c.fill(Rect::new(end, y - 8.0, 1.5, 16.0), 0.7, rgb(GOLD, 1.0));
             }
+            Row::Choice(choice) => {
+                let end = if choice.deeper || choice.on == Some(true) { r - 16.0 } else { r };
+                c.text(font, &font.head(&choice.label, 14.0, end - l), l, y, 14.0, rgb(if choice.enabled { CREAM } else { DIM }, 1.0));
+                if choice.deeper {
+                    signs::arrow(c, r - 4.0, y, 1.0, rgb(DIM, 1.0));
+                } else if choice.on == Some(true) {
+                    signs::tick(c, r - 6.0, y, rgb(GOLD, 1.0));
+                }
+            }
             Row::Gap => {}
             Row::Slide(kind, level, muted) => {
                 let ink = rgb(AMBER, if *muted { 0.45 } else { 1.0 });
@@ -443,6 +469,10 @@ mod tests {
         let mut all = vec![moon(), center(&Status::default(), &none, true), center(&full, &air, false), app("a", "A", 2, true, true)];
         all.extend([ask(Act::Off), long, nets(&none, None), things(&air, None), things(&none, None), key(&net, "secret", Some("No"))]);
         all.extend(pages);
+        let one = Choice { id: 1, label: "A choice".into(), on: Some(true), enabled: true, deeper: false, line: false };
+        let faint = Choice { enabled: false, deeper: true, on: None, ..one.clone() };
+        all.push(tray(&tray::Menu { key: String::new(), head: "App".into(), choices: [one, faint].repeat(30) }));
+        assert!(all.iter().all(|rows| height(rows) <= 658.0));
         for rows in all {
             let mut c = Canvas::new(400, 700, 1).unwrap();
             draw(&mut c, &Type::load(), &rows, Rect::new(0.0, 0.0, 312.0, height(&rows)), Some((40.0, 60.0)));

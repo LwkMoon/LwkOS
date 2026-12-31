@@ -18,6 +18,7 @@ use crate::settings::{Settings, path};
 use crate::status::{self, Network, Status};
 use crate::theme::*;
 use crate::top::{self, Spot, Top};
+use crate::tray;
 use crate::wallpaper;
 use crate::windows::{ACTIVE, About, Do, MINIMIZED, Window, click};
 use smithay_client_toolkit::{
@@ -95,6 +96,9 @@ enum News {
     Word(String),
     Music(Option<Track>),
     Notice(Said),
+    Tray(Vec<tray::Item>),
+    /// The menu of an app.
+    Menu(tray::Menu),
     Air(Air),
     /// How something with the radios went.
     Radio(Result<(), String>),
@@ -161,6 +165,12 @@ pub fn run(drive: bool) -> Fallible<()> {
         Ok(_) => eprintln!("lwkshell: takes notifications"),
         Err(e) => eprintln!("lwkshell cannot take notifications: {e}"),
     }
+    let to = news.clone();
+    thread::spawn(move || {
+        if let Err(e) = tray::watch(|items| to.send(News::Tray(items)).is_ok()) {
+            eprintln!("lwkshell cannot take the icons of apps: {e}");
+        }
+    });
     let (wake, woken) = mpsc::channel::<()>();
     let wide = Arc::new(AtomicBool::new(false));
     let (to, list_is_open) = (news.clone(), wide.clone());
@@ -230,6 +240,8 @@ pub fn run(drive: bool) -> Fallible<()> {
         area: Rect::default(),
         waving: false,
         track: None,
+        tray: Vec::new(),
+        menu: tray::Menu::default(),
         voice: voice.ok(),
         launcher: Launcher::default(),
         cursor: None,
@@ -332,6 +344,8 @@ enum Kind {
     Center,
     Nets,
     Things,
+    /// Hangs from the icon of an app.
+    Tray(String),
     /// Asks for the password of a network.
     Key(Net),
     /// Stands on an icon in the dock.
@@ -433,6 +447,10 @@ struct Shell {
     area: Rect,
     waving: bool,
     track: Option<Track>,
+    /// The apps with an icon in the menu bar.
+    tray: Vec<tray::Item>,
+    /// The menu of one of them that is open.
+    menu: tray::Menu,
     voice: Option<Voice>,
     launcher: Launcher,
     /// Where the cursor is on the dock.
@@ -494,6 +512,19 @@ impl Shell {
                 self.dirty_notch();
             }
             News::Notice(said) => self.hear_notice(said),
+            News::Tray(items) => {
+                self.tray = items;
+                let gone = |key: &String| !self.tray.iter().any(|i| i.key() == *key);
+                if self.popup.as_ref().is_some_and(|p| matches!(&p.kind, Kind::Tray(key) if gone(key))) {
+                    self.close();
+                }
+                self.dirty_top();
+            }
+            News::Menu(menu) => {
+                let kind = Kind::Tray(menu.key.clone());
+                self.menu = menu;
+                self.open(kind);
+            }
             News::Air(air) => self.hear_air(air),
             News::Radio(result) => {
                 self.say = result.err();
@@ -688,6 +719,7 @@ impl Shell {
                 let installed = self.shelf.apps.iter().any(|a| a.id == *key);
                 menu::app(key, &self.name(key), windows, installed, self.settings.pinned.contains(key))
             }
+            Kind::Tray(_) => menu::tray(&self.menu),
             Kind::Ask(act) => menu::ask(*act),
         }
     }
@@ -714,6 +746,11 @@ impl Shell {
             Kind::Moon => (Anchor::TOP | Anchor::LEFT, -6.0),
             kind if kind.hangs() => {
                 let x = self.top.as_ref().and_then(|t| t.1.find(Spot::Center)).map_or(screen, |r| r.cx());
+                (Anchor::TOP | Anchor::LEFT, (x - w as f32 / 2.0).min(screen - w as f32 + 6.0))
+            }
+            Kind::Tray(key) => {
+                let spot = self.tray.iter().position(|i| i.key() == *key).map(Spot::Tray);
+                let x = spot.and_then(|s| self.top.as_ref()?.1.find(s)).map_or(screen, |r| r.cx());
                 (Anchor::TOP | Anchor::LEFT, (x - w as f32 / 2.0).min(screen - w as f32 + 6.0))
             }
             Kind::App(key) => {
@@ -833,6 +870,20 @@ impl Shell {
                 let typed = std::mem::take(&mut self.typed);
                 self.radio(format!("Connecting to {}", net.name), move || air::join(&net.name, net.lock, Some(&typed)));
             }
+            Order::Choose(choice) => {
+                let Some(item) = self.tray.iter().find(|i| i.key() == self.menu.key).cloned() else { return self.close() };
+                if !choice.deeper {
+                    self.close();
+                }
+                let to = self.news.clone();
+                thread::spawn(move || {
+                    if choice.deeper {
+                        tray::deeper(&item, choice.id, &choice.label).map(|menu| to.send(News::Menu(menu)));
+                    } else {
+                        tray::choose(&item, choice.id);
+                    }
+                });
+            }
             Order::Link(thing) => {
                 let say = format!("{} {}", if thing.on { "Leaving" } else { "Connecting to" }, thing.name);
                 self.radio(say, move || air::link(&thing));
@@ -888,11 +939,22 @@ impl Shell {
     fn click_top(&mut self, x: f32, y: f32, button: u32) {
         let spot = self.top.as_ref().and_then(|t| t.1.under(x, y));
         match spot {
+            Some(Spot::Tray(i)) => self.click_tray(i, x, button == RIGHT_BUTTON),
             _ if button == RIGHT_BUTTON => self.toggle(Kind::Moon),
             Some(Spot::Moon) => self.toggle(Kind::Moon),
             Some(Spot::Network) if self.air.wifi.is_some() => self.toggle(Kind::Nets),
             Some(_) => self.toggle(Kind::Center),
             None => self.close(),
+        }
+    }
+
+    fn click_tray(&mut self, i: usize, x: f32, right: bool) {
+        let Some(item) = self.tray.get(i).cloned() else { return };
+        let was_open = self.popup.as_ref().is_some_and(|p| p.kind == Kind::Tray(item.key()));
+        self.close();
+        if !was_open {
+            let to = self.news.clone();
+            thread::spawn(move || tray::click(&item, right, x as i32, top::HEIGHT as i32).map(|menu| to.send(News::Menu(menu))));
         }
     }
 
@@ -940,6 +1002,7 @@ impl Shell {
                 self.slid = Instant::now() - Duration::from_secs(1);
                 return self.drag(x, false);
             }
+            Row::Choice(choice) => return self.order(Order::Choose(choice.clone())),
             Row::Do(order, _) => {
                 let order = order.clone();
                 return self.order(order);
@@ -1208,6 +1271,7 @@ impl Shell {
             status: &self.status,
             percent: self.settings.percent,
             clock: if self.settings.date { format!("{date}   {}", self.time) } else { self.time.clone() },
+            tray: if self.settings.tray { &self.tray } else { &[] },
             open: self.popup.as_ref().is_some_and(|p| p.kind == Kind::Center),
         };
         let all = Rect::new(0.0, 0.0, sheet.size.0 as f32, sheet.size.1 as f32);

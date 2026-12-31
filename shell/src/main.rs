@@ -20,6 +20,7 @@ mod signs;
 mod status;
 mod theme;
 mod top;
+mod tray;
 mod wallpaper;
 mod windows;
 

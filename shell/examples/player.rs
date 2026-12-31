@@ -1,11 +1,13 @@
 //! Stands in for apps while the desktop is tested: a player that plays
-//! nothing, and an app that sends a notification.
+//! nothing, an app that sends a notification, and one with an icon.
 //!
 //! player play [cover.png]
 //! player notify
+//! player tray
 
 use std::collections::HashMap;
 use std::sync::Mutex;
+use zbus::MatchRule;
 use zbus::blocking::{Connection, MessageIterator, connection::Builder};
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::{ObjectPath, Value};
@@ -81,6 +83,77 @@ impl Player {
     }
 }
 
+struct Icon;
+
+#[zbus::interface(name = "org.kde.StatusNotifierItem")]
+impl Icon {
+    fn activate(&self, _x: i32, _y: i32) {
+        println!("activated");
+    }
+    #[zbus(property)]
+    fn title(&self) -> &str {
+        "Test App"
+    }
+    #[zbus(property)]
+    fn status(&self) -> &str {
+        "Active"
+    }
+    #[zbus(property)]
+    fn menu(&self) -> ObjectPath<'_> {
+        ObjectPath::from_static_str_unchecked("/Menu")
+    }
+    /// A green disc, so it cannot be mistaken for anything of the desktop.
+    #[zbus(property)]
+    fn icon_pixmap(&self) -> Vec<(i32, i32, Vec<u8>)> {
+        let inside = |i: i32| (i % 32 - 16).pow(2) + (i / 32 - 16).pow(2) < 230;
+        vec![(32, 32, (0..1024).flat_map(|i| if inside(i) { [255, 60, 200, 90] } else { [0; 4] }).collect())]
+    }
+}
+
+struct Menu;
+
+type Facts = HashMap<String, Value<'static>>;
+
+#[zbus::interface(name = "com.canonical.dbusmenu")]
+impl Menu {
+    fn get_layout(&self, parent: i32, _depth: i32, _names: Vec<String>) -> (u32, (i32, Facts, Vec<Value<'static>>)) {
+        let entry = |id: i32, about: Vec<(&str, Value<'static>)>| {
+            let about: Facts = about.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+            Value::new((id, about, Vec::<Value>::new()))
+        };
+        let list = if parent == 0 {
+            vec![
+                entry(1, vec![("label", "_Open Test App".into())]),
+                entry(2, vec![("label", "Mute".into()), ("toggle-type", "checkmark".into()), ("toggle-state", 1i32.into())]),
+                entry(3, vec![("label", "Status".into()), ("children-display", "submenu".into())]),
+                entry(4, vec![("type", "separator".into())]),
+                entry(5, vec![("label", "Not now".into()), ("enabled", false.into())]),
+                entry(6, vec![("label", "Quit".into())]),
+            ]
+        } else {
+            vec![entry(31, vec![("label", "Online".into())]), entry(32, vec![("label", "Away".into())])]
+        };
+        (1, (parent, Facts::new(), list))
+    }
+    fn about_to_show(&self, _id: i32) -> bool {
+        false
+    }
+    fn event(&self, id: i32, what: String, _data: Value<'_>, _time: u32) {
+        println!("{what} {id}");
+    }
+}
+
+fn tray() -> zbus::Result<()> {
+    let conn = Builder::session()?.serve_at("/StatusNotifierItem", Icon)?.serve_at("/Menu", Menu)?.build()?;
+    let (name, path) = ("org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher");
+    let own = conn.unique_name().map(|n| n.to_string()).unwrap_or_default();
+    conn.call_method(Some(name), path, Some(name), "RegisterStatusNotifierItem", &(own,))?;
+    println!("ready");
+    loop {
+        std::thread::park();
+    }
+}
+
 fn notify() -> zbus::Result<()> {
     let conn = Connection::session()?;
     let (name, path) = ("org.freedesktop.Notifications", "/org/freedesktop/Notifications");
@@ -88,7 +161,8 @@ fn notify() -> zbus::Result<()> {
     let body = "<b>Your build is ready.</b> All tests passed, and the new version waits for you to try it out on the laptop.";
     let actions = ["default", "Open", "later", "Later"];
     let message = ("Terminal", 0u32, "", "Build finished", body, &actions[..], hints, 20_000i32);
-    let signals = MessageIterator::for_match_rule(format!("type='signal',path='{path}'").as_str().try_into()?, &conn, None)?;
+    let rule = format!("type='signal',path='{path}'");
+    let signals = MessageIterator::for_match_rule(MatchRule::try_from(rule.as_str())?, &conn, None)?;
     let id: u32 = conn.call_method(Some(name), path, Some(name), "Notify", &message)?.body().deserialize()?;
     println!("sent {id}");
     for signal in signals {
@@ -109,6 +183,9 @@ fn main() -> zbus::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).is_some_and(|a| a == "notify") {
         return notify();
+    }
+    if args.get(1).is_some_and(|a| a == "tray") {
+        return tray();
     }
     let player = Player { playing: true, track: 0, cover: args.get(2).cloned().unwrap_or_default(), at: Mutex::new(61_000_000) };
     let path = "/org/mpris/MediaPlayer2";

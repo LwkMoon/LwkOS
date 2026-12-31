@@ -4,15 +4,20 @@
 use crate::paint::{Canvas, Rect, Type};
 use crate::status::{Network, Status};
 use crate::theme::*;
+use crate::tray::Item;
 use tiny_skia::Color;
 
 pub const HEIGHT: f32 = 30.0;
 /// Half of what is left for the notch.
 pub const MIDDLE: f32 = 146.0;
+/// The width of an icon of an app.
+const TRAY: f32 = 27.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Spot {
     Moon,
+    /// The icon of an app.
+    Tray(usize),
     /// The arrow that opens the control centre.
     Center,
     Network,
@@ -28,6 +33,7 @@ pub struct Shown<'a> {
     pub status: &'a Status,
     pub percent: bool,
     pub clock: String,
+    pub tray: &'a [Item],
     /// The control centre is open.
     pub open: bool,
 }
@@ -56,6 +62,15 @@ fn lay_out(font: &Type, shown: &Shown, width: f32) -> Vec<(Spot, Rect)> {
     }
     add(Spot::Network, 32.0);
     add(Spot::Center, 28.0);
+    // As many as fit beside the notch.
+    let mut left = x;
+    for i in 0..shown.tray.len() {
+        left -= TRAY;
+        if left < width / 2.0 + MIDDLE + 4.0 {
+            break;
+        }
+        list.push((Spot::Tray(i), Rect::new(left, 0.0, TRAY, HEIGHT)));
+    }
     list
 }
 
@@ -80,6 +95,17 @@ impl Top {
             let (x, y) = (r.cx(), r.cy() - 0.5);
             match spot {
                 Spot::Moon => c.moon(x, y, 7.5, rgb(AMBER, 1.0)),
+                Spot::Tray(i) => {
+                    let Some(item) = shown.tray.get(*i) else { continue };
+                    match &item.icon {
+                        Some(icon) => c.picture(icon, Rect::new(x - 8.5, y - 8.5, 17.0, 17.0)),
+                        None => {
+                            c.outline(Rect::new(x - 8.0, y - 8.0, 16.0, 16.0), 5.0, 1.2, rgb(GOLD, 0.8));
+                            let first: String = item.name.chars().take(1).flat_map(char::to_uppercase).collect();
+                            c.text_mid(font, &first, x, y, 11.0, ink);
+                        }
+                    }
+                }
                 Spot::Center => {
                     let up = if shown.open { -1.0 } else { 1.0 };
                     c.line(&[(x - 4.5, y - 2.2 * up), (x, y + 2.3 * up), (x + 4.5, y - 2.2 * up)], 1.7, ink);
@@ -173,14 +199,22 @@ mod tests {
     fn nothing_overlaps_and_the_middle_stays_free() {
         let font = Type::load();
         let status = Status { network: Network::Wifi(60), battery: Some((100, true)), sound: Some((1.0, false)), light: None };
+        let tray = crate::tray::tests::some(40);
         for width in [1024.0, 1366.0, 1920.0] {
-            let shown =
-                Shown { app: "App", title: "A window", status: &status, percent: true, clock: "Wed 31 Dec   23:59:59".into(), open: false };
+            let shown = Shown {
+                app: "App",
+                title: "A window",
+                status: &status,
+                percent: true,
+                clock: "Wed 31 Dec   23:59:59".into(),
+                tray: &tray,
+                open: false,
+            };
             let mut top = Top::default();
             let mut c = Canvas::new(width as u32, HEIGHT as u32, 1).unwrap();
             top.draw(&mut c, &font, &shown, Rect::new(0.0, 0.0, width, HEIGHT));
             let mut spots: Vec<Rect> = top.spots.iter().map(|s| s.1).collect();
-            assert_eq!(spots.len(), 6);
+            assert!(spots.len() >= 6 && spots.len() < 46);
             spots.sort_by(|a, b| a.x.total_cmp(&b.x));
             assert!(spots.windows(2).all(|p| p[0].x + p[0].w <= p[1].x + 0.01));
             assert!(spots[1].x > width / 2.0 + MIDDLE && spots[0].x + spots[0].w < 44.0);
@@ -194,7 +228,7 @@ mod tests {
         let font = Type::load();
         let status = Status::default();
         let title = "A very long title ".repeat(30);
-        let shown = Shown { app: "App", title: &title, status: &status, percent: true, clock: "12:00".into(), open: true };
+        let shown = Shown { app: "App", title: &title, status: &status, percent: true, clock: "12:00".into(), tray: &[], open: true };
         let mut c = Canvas::new(1366, HEIGHT as u32, 1).unwrap();
         Top::default().draw(&mut c, &font, &shown, Rect::new(0.0, 0.0, 1366.0, HEIGHT));
         // Only the ground is there, the same everywhere.

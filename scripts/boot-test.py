@@ -322,6 +322,25 @@ if up:
         after = volume()
         check(after != before, f"and changes the sound: {before} to {after}")
 
+        # An app puts its icon into the menu bar, left of the arrow.
+        bare = shot("29-no-icon")
+        inside(as_user("/run/share/player tray") + " > /run/share/tray.txt 2>&1 &")
+        waits(lambda: "ready" in told("tray.txt"))
+        time.sleep(1.5)
+        check(differs(bare, shot("29-icon"), (1110, 0, 1160, 30)) > 80, "the icon of an app is in the menu bar")
+        click(1140, 14)
+        check(waits(lambda: "activated" in told("tray.txt")), "a click on it reaches the app")
+        click(1140, 14, "right")
+        time.sleep(1.5)
+        shot("29-icon-menu")
+        click(1140, 168)
+        time.sleep(1.5)
+        shot("29-icon-deeper")
+        click(1140, 134)
+        check(waits(lambda: "clicked 32" in told("tray.txt")), "its menu works, one level down as well")
+        move(200, 400)
+        time.sleep(1)
+
         # Two Wi-Fi cards that only exist in the machine: one makes a network, the other joins it.
         said = inside("""modprobe mac80211_hwsim radios=2; sleep 4
 nmcli con add type wifi ifname wlan1 con-name ap autoconnect no ssid LwkMoon mode ap wifi-sec.key-mgmt wpa-psk wifi-sec.psk lwkmoon123 ipv4.method manual ipv4.addresses 10.9.0.1/24 ipv6.method disabled
