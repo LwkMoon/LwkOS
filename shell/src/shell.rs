@@ -680,7 +680,9 @@ impl Shell {
                 "text" => self.shoot(pick::Ask::Text, Duration::ZERO),
                 "emoji" => self.toggle(Kind::Emoji),
                 "buddy" => self.call_buddy(),
-                "talk" => self.hear_buddy(),
+                "talk" => self.ask_buddy("listen"),
+                "translate" => self.ask_buddy("translate"),
+                "dictate" => self.ask_buddy("dictate"),
                 "screens" => self.arrange(None),
                 "stage" => {
                     self.settings.stage = !self.settings.stage;

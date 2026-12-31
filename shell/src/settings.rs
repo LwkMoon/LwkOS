@@ -266,7 +266,7 @@ pub const SWITCHES: [(&str, &str, usize); 41] = [
 ];
 
 /// What `lwk` can tell the running desktop.
-pub const WORDS: [&str; 25] = [
+pub const WORDS: [&str; 27] = [
     "launcher",
     "switches",
     "drive",
@@ -292,6 +292,8 @@ pub const WORDS: [&str; 25] = [
     "text",
     "buddy",
     "talk",
+    "translate",
+    "dictate",
 ];
 
 impl Settings {

@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::io::{Read, Write};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
@@ -58,7 +59,7 @@ pub fn call(name: &str, args: &Value) -> Answer {
         "wakes_with_windows" => json!(true),
         "sync_menu" | "talk_key" | "wake_with_windows" => Value::Null,
         "ears_open" => {
-            ears::open(args["alone"].as_bool().unwrap_or(false));
+            ears::open(args["alone"].as_bool().unwrap_or(false), args["type"].as_bool().unwrap_or(false));
             Value::Null
         }
         "ears_close" => {
@@ -78,6 +79,8 @@ pub fn call(name: &str, args: &Value) -> Answer {
             all.map_or(Value::Null, |s| json!({ "place": s["place"], "fahrenheit": s["fahrenheit"] }))
         }
         "checkup" => checkup::look(),
+        "desk_now" => desk_now(),
+        "marked" => json!(marked()),
         "bite" => return hands::bite(Path::new(text("path"))),
         "snap" => json!(hands::snap()),
         "snap_copy" => json!(hands::size()),
@@ -98,7 +101,7 @@ pub fn call(name: &str, args: &Value) -> Answer {
             work::answer(args["id"].as_u64().unwrap_or(0), args["allow"].as_bool());
             Value::Null
         }
-        "trip_start" | "trip_stop" | "dream" | "study_make" | "memory_tidy" => return brain::call(name, args),
+        "trip_start" | "trip_stop" | "translate" | "dream" | "study_make" | "memory_tidy" => return brain::call(name, args),
         name if name.starts_with("mind_") || name.starts_with("free_") => return brain::call(name, args),
         name => return Err(format!("{name}: not on LwkOS yet")),
     })
@@ -121,7 +124,7 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> Result<(), String> {
     fs::rename(&new, path).map_err(|e| e.to_string())
 }
 
-const STORES: [&str; 7] = ["reminders", "pockets", "days", "life", "diary", "songs", "study"];
+const STORES: [&str; 8] = ["reminders", "pockets", "days", "life", "diary", "songs", "study", "shortcuts"];
 
 fn stored(name: &str) -> Option<&'static str> {
     STORES.into_iter().find(|s| *s == name)
@@ -164,6 +167,24 @@ fn installed() -> Vec<String> {
 
 fn app(id: usize) -> Option<App> {
     APPS.lock().ok()?.get(id).cloned()
+}
+
+/// How the desktop is set and what is open, so he can see what somebody changed.
+fn desk_now() -> Value {
+    let list = said("lwk", &["list"]).unwrap_or_default();
+    let rows = list.lines().filter_map(|l| l.split_once(' ')).map(|(name, how)| (name, how.trim()));
+    let mut now = json!({ "switches": {}, "volume": volume().map(|v| v.0) });
+    for (name, how) in rows {
+        match how {
+            "on" | "off" => now["switches"][name] = json!(how == "on"),
+            how => now[name] = json!(how.split(',').next()),
+        }
+    }
+    let all: Value = said("lwk", &["windows"]).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let known = apps::installed();
+    let name = |w: &Value| known.iter().find(|a| w["app"].as_str().is_some_and(|app| a.owns(app))).map(|a| a.name.to_lowercase());
+    now["apps"] = all.as_array().into_iter().flatten().filter_map(name).collect();
+    now
 }
 
 /// Tells the desktop. Only what can be undone with one more word: nothing is reset, and no file is touched.
@@ -397,6 +418,25 @@ fn copies() -> u32 {
         }
     }
     COUNT.load(Ordering::Relaxed)
+}
+
+/// The text that is marked in the app in front. Nothing has to be copied for it.
+fn marked() -> Option<String> {
+    said("wl-paste", &["--primary", "--no-newline", "--type", "text"]).map(|t| t.chars().take(20_000).collect())
+}
+
+/// Types something into the app in front, by pasting it.
+pub fn put(text: &str) -> bool {
+    const TERMINALS: [&str; 9] = ["foot", "konsole", "terminal", "kitty", "alacritty", "wezterm", "ghostty", "ptyxis", "xterm"];
+    let all: Value = said("lwk", &["windows"]).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let front = all.as_array().into_iter().flatten().find(|w| w["front"] == true).and_then(|w| w["app"].as_str()).map(str::to_lowercase);
+    let Some(app) = front else {
+        // Nobody to type for, but it should not be lost.
+        copy(text);
+        return false;
+    };
+    let word = if TERMINALS.iter().any(|t| app.contains(t)) { "paste-terminal" } else { "paste" };
+    copy(text) && UnixStream::connect("/run/lwk-keys.sock").and_then(|mut s| writeln!(s, "{word}")).is_ok()
 }
 
 fn copy(text: &str) -> bool {

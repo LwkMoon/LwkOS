@@ -43,7 +43,7 @@ macro_rules! page {
 }
 
 /// He carries his page with him.
-static PAGE: [(&str, &[u8]); 42] = page![
+static PAGE: [(&str, &[u8]); 44] = page![
     "brain.js",
     "brief.js",
     "cards.js",
@@ -72,6 +72,7 @@ static PAGE: [(&str, &[u8]); 42] = page![
     "postcard.js",
     "room.js",
     "scrapbook.js",
+    "shortcuts.js",
     "sidekick.js",
     "skills.js",
     "soul.js",
@@ -80,6 +81,7 @@ static PAGE: [(&str, &[u8]); 42] = page![
     "talk.js",
     "tell.js",
     "tour.js",
+    "translate.js",
     "voice.js",
     "wants.js",
     "weather.js",
@@ -169,7 +171,8 @@ fn hear(word: &str) {
         "start" => {}
         "quit" => goodnight(),
         // The keys to talk to him. Pressed again, he has heard enough.
-        "listen" => ears::open(true),
+        "listen" => ears::open(true, false),
+        "dictate" => ears::open(true, true),
         word => tell("menu", &json!(word)),
     }
 }

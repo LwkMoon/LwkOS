@@ -85,10 +85,10 @@ impl Shell {
         }
     }
 
-    /// `lwk talk`: he listens to you.
-    pub(super) fn hear_buddy(&mut self) {
+    /// `lwk talk` and its friends. If he is away he only comes back first.
+    pub(super) fn ask_buddy(&mut self, word: &'static str) {
         if self.buddy.child.is_some() {
-            tell("listen");
+            tell(word);
         } else {
             self.call_buddy();
         }

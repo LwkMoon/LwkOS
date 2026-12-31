@@ -57,6 +57,9 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
       return true;
     },
 
+    /** Does one wish of a shortcut. */
+    run: (w) => run(w),
+
     /** Typed or spoken requests. Returns his answer, DONE, a promise of either, or null for his brain. */
     local(text) { const w = want(text); return w ? run(w) : null; },
 

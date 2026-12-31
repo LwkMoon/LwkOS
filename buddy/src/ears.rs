@@ -6,7 +6,7 @@
 //! until you want it, can rest on battery, and the gold light in the menu bar
 //! shows it. Only when somebody speaks does he try to understand anything.
 
-use crate::pc::{folder, said};
+use crate::pc::{self, folder, said};
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{Read, Write};
@@ -35,6 +35,8 @@ const QUIET: f32 = 90.0;
 static HELD: AtomicBool = AtomicBool::new(false);
 /// Nobody holds anything, so he works out for himself when you are done.
 static ALONE: AtomicBool = AtomicBool::new(false);
+/// What you say is typed into the app in front.
+static TYPES: AtomicBool = AtomicBool::new(false);
 /// It was not meant for him. Forget it.
 static NEVER: AtomicBool = AtomicBool::new(false);
 static LEVEL: AtomicU32 = AtomicU32::new(0);
@@ -61,7 +63,7 @@ pub fn close(forget: bool) {
 }
 
 /// Starts at once. Called again, it ends.
-pub fn open(alone: bool) {
+pub fn open(alone: bool, types: bool) {
     if HELD.swap(true, Relaxed) {
         return close(false);
     }
@@ -70,6 +72,7 @@ pub fn open(alone: bool) {
         return heard("deaf", "");
     }
     ALONE.store(alone, Relaxed);
+    TYPES.store(types, Relaxed);
     NEVER.store(false, Relaxed);
     crate::tell_later("hold", json!(true));
     thread::spawn(|| {
@@ -83,6 +86,9 @@ pub fn open(alone: bool) {
             _ if NEVER.load(Relaxed) => heard("never", ""),
             Some(tape) if has_voice(&tape) => match understand(&louder(&tape), HINT) {
                 Some(text) if text.is_empty() => heard("silence", ""),
+                Some(text) if TYPES.load(Relaxed) => {
+                    crate::tell_later("typed", json!(pc::put(&text)));
+                }
                 Some(text) => heard("words", &text),
                 None => heard("deaf", ""),
             },
@@ -435,7 +441,7 @@ fn follow(words: &str, on: impl Fn() -> bool) {
         if rest.is_empty() {
             drop(mic);
             crate::tell_later("called", json!(""));
-            return open(true);
+            return open(true, false);
         }
         crate::tell_later("called", json!(rest));
     }

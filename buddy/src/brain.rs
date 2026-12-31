@@ -68,6 +68,9 @@ pub fn call(name: &str, args: &Value) -> Result<Value, String> {
         }
         "dream" => json!(dream(text("notes"), args["chats"].as_u64().unwrap_or(1), text("model"))?),
         "study_make" => json!(think("study.md", STUDY, text("text"), extras(), text("model"), true, Duration::from_secs(240))?),
+        "translate" => {
+            json!(think("translate.md", text("system"), text("text"), Vec::new(), text("model"), false, Duration::from_secs(60))?)
+        }
         "memory_tidy" => json!(tidy(&args["facts"]).is_some()),
         _ => return Err(format!("{name}: unknown")),
     })

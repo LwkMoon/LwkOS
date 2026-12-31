@@ -152,6 +152,8 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
         row('focus', 'Focus time', turn('focus'), { side: s.focus && `until ${s.focus}`, more: true }),
         row('cap', 'Study buddy', turn('study'), { side: s.studying, more: true }),
         row('bell', 'Reminders', turn('reminders'), { side: count(s.reminders), more: true }),
+        row('go', 'Shortcuts', turn('shortcuts'), { side: s.shortcuts ? String(s.shortcuts) : '', more: true }),
+        row('book', 'Translate and dictate', turn('words'), { more: true }),
         row('pocket', 'Pockets', turn('pockets'), { side: count(s.pockets), more: true }),
         row('card', 'Postcards', turn('postcards'), { side: count(s.postcards), more: true })),
       group(
