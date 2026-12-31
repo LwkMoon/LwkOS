@@ -649,13 +649,19 @@ if up:
             return seen
         inside("pkill -x player")
         inside(as_user("lwk off covers"))
+        # The desktop looks at its switches once a second.
+        time.sleep(2)
         inside(as_user(f"/run/share/player play {web}") + " > /run/share/player.txt 2>&1 &")
         time.sleep(4)
         without = cover("76-no-cover")
         inside(as_user("lwk on covers"))
         time.sleep(8)
         fetched = cover("77-web-cover")
-        check(without < 400 < fetched, f"covers come from the net, unless switched off: {without} and {fetched} colours")
+        inside(as_user("lwk off covers"))
+        time.sleep(2)
+        gone = cover("78-cover-gone")
+        check(without < 400 < fetched and gone < 400, f"covers come from the net, unless switched off: {without}, {fetched}, {gone} colours")
+        inside(as_user("lwk on covers"))
 
         # An app puts its icon into the menu bar, left of the arrow.
         bare = shot("29-no-icon")

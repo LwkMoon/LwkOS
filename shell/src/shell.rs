@@ -621,10 +621,12 @@ impl Shell {
 
     /// Gives the track its cover, or fetches it if the player only has an address.
     fn dress_track(&mut self) {
-        let Some(track) = self.track.as_mut().filter(|t| t.art.is_none() && t.art_url.starts_with("https://")) else { return };
-        if self.cover.0 == track.art_url {
+        let Some(track) = self.track.as_mut().filter(|t| t.art_url.starts_with("https://")) else { return };
+        if !self.settings.covers {
+            track.art = None;
+        } else if self.cover.0 == track.art_url {
             track.art = self.cover.1.clone();
-        } else if self.settings.covers {
+        } else {
             // Asked for once, even if nothing comes back.
             self.cover = (track.art_url.clone(), None);
             let (to, url) = (self.news.clone(), track.art_url.clone());
