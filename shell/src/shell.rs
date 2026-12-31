@@ -487,11 +487,24 @@ impl Shell {
 
     fn end_drive(&mut self) {
         self.slide = 0.0;
-        let Some(report) = self.drive.take().and_then(|d| d.pace.report()) else { return };
+        let hertz = self.hertz();
+        let Some(report) = self.drive.take().and_then(|d| d.pace.report(hertz.map(|h| 1000.0 / h))) else { return };
         let glass = self.settings.glass.name();
-        let text = format!("{:.1} fps   slowest {:.0} ms   late {:.1}%   {glass}", report.fps, report.slow_ms, report.late * 100.0);
+        let text = format!(
+            "{:.1} of {:.0} fps   slowest {:.0} ms   late {:.1}%   {glass}",
+            report.fps,
+            hertz.unwrap_or(0.0),
+            report.slow_ms,
+            report.late * 100.0
+        );
         eprintln!("test drive: {text}");
         self.told = Some(text);
+    }
+
+    /// How many pictures a second the screen shows.
+    fn hertz(&self) -> Option<f32> {
+        let info = self.outputs.outputs().find_map(|o| self.outputs.info(&o))?;
+        info.modes.iter().find(|m| m.current).map(|m| m.refresh_rate as f32 / 1000.0).filter(|h| *h > 1.0)
     }
 
     /// Makes or removes the menu bar.
