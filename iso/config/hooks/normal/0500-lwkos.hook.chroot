@@ -1,0 +1,17 @@
+#!/bin/sh
+set -e
+cat > /usr/lib/os-release <<END
+PRETTY_NAME="LwkOS (step 0)"
+NAME="LwkOS"
+ID=lwkos
+ID_LIKE=debian
+VERSION_CODENAME=trixie
+HOME_URL="https://github.com/LwkMoon/LwkOS"
+BUG_REPORT_URL="https://github.com/LwkMoon/LwkOS/issues"
+ANSI_COLOR="38;2;233;162;61"
+END
+echo 'LwkOS \n \l' > /etc/issue
+echo LwkOS > /etc/issue.net
+echo lwkos > /etc/hostname
+systemctl enable greetd.service
+systemctl set-default graphical.target

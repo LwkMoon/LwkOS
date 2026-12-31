@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Category": "Appearance",
+        "Description": "Glass that bends and blurs what is behind it",
+        "EnabledByDefault": true,
+        "License": "GPL",
+        "Name": "LwkGlass"
+    },
+    "org.kde.kwin.effect": {
+        "enabledByDefaultMethod": true
+    }
+}

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
+    http://www.kde.org/standards/kcfg/1.0/kcfg.xsd" >
+    <kcfgfile arg="true"/>
+    <group name="Effect-lwkglass">
+        <!-- 0 solid, 1 frosted, 2 bending -->
+        <entry name="Level" type="Int"><default>2</default><min>0</min><max>2</max></entry>
+        <entry name="CursorLight" type="Bool"><default>true</default></entry>
+        <entry name="Bend" type="Int"><default>16</default><min>0</min><max>40</max></entry>
+        <entry name="TintColor" type="Color"><default>#0B0A09</default></entry>
+        <!-- In percent. -->
+        <entry name="TintStrength" type="Int"><default>55</default><min>0</min><max>100</max></entry>
+        <entry name="RimColor" type="Color"><default>#F4C877</default></entry>
+        <entry name="RimStrength" type="Int"><default>85</default><min>0</min><max>100</max></entry>
+        <entry name="BlurStrength" type="Int"><default>7</default><min>1</min><max>15</max></entry>
+        <entry name="NoiseStrength" type="Int"><default>0</default><min>0</min><max>14</max></entry>
+    </group>
+</kcfg>

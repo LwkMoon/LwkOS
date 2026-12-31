@@ -1,0 +1,10 @@
+#!/bin/sh
+# Starts the shell again if it stops. Open windows stay open.
+tries=0
+[ -n "${LWK_DRIVE:-}" ] && drive=--test-drive || drive=
+while [ "$tries" -lt 20 ]; do
+    lwkshell $drive
+    tries=$((tries + 1))
+    echo "lwkshell ended with $?, start number $((tries + 1))"
+    sleep 1
+done

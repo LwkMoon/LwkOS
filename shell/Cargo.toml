@@ -1,0 +1,23 @@
+[package]
+name = "lwkshell"
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.85"
+description = "The desktop of LwkOS"
+license = "MIT"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+ab_glyph = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+smithay-client-toolkit = "0.19.2"
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
+wayland-client = "0.31"
+wayland-protocols-plasma = { version = "0.3", features = ["client"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

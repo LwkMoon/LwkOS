@@ -1,0 +1,31 @@
+# Starting up
+live-boot
+live-config
+live-config-systemd
+systemd-sysv
+dbus-user-session
+libpam-systemd
+polkitd
+sudo
+kmod
+udev
+
+# The desktop
+lwkshell
+lwkglass
+kwin-wayland
+greetd
+libgl1-mesa-dri
+libegl-mesa0
+libgles2
+breeze-cursor-theme
+fonts-ibm-plex
+fonts-jetbrains-mono
+xkb-data
+
+# Something to look at through the glass
+foot
+btop
+pciutils
+less
+nano

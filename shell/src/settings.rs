@@ -1,0 +1,194 @@
+//! What is switched on. Kept in `~/.config/lwkos/settings.json`.
+
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::{env, fs, io};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Glass {
+    Solid,
+    Frost,
+    Bend,
+}
+
+impl Glass {
+    pub fn name(self) -> &'static str {
+        match self {
+            Glass::Solid => "solid",
+            Glass::Frost => "frost",
+            Glass::Bend => "bend",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        [Glass::Solid, Glass::Frost, Glass::Bend].into_iter().find(|g| g.name() == s)
+    }
+    pub fn next(self) -> Self {
+        match self {
+            Glass::Bend => Glass::Frost,
+            Glass::Frost => Glass::Solid,
+            Glass::Solid => Glass::Bend,
+        }
+    }
+}
+
+/// Missing entries get their default, so old files keep working.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub glass: Glass,
+    pub cursor_light: bool,
+    pub halo: bool,
+    pub swell: bool,
+    pub clock: bool,
+    pub seconds: bool,
+    pub stars: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { glass: Glass::Bend, cursor_light: true, halo: true, swell: true, clock: true, seconds: false, stars: true }
+    }
+}
+
+/// Every switch: its name in the file, and what the panel calls it.
+pub const SWITCHES: [(&str, &str); 6] = [
+    ("cursor_light", "Light under the cursor"),
+    ("halo", "Gold halo"),
+    ("swell", "Swelling icons"),
+    ("clock", "Clock"),
+    ("seconds", "Seconds"),
+    ("stars", "Stars"),
+];
+
+impl Settings {
+    pub fn switch(&mut self, name: &str) -> Option<&mut bool> {
+        Some(match name {
+            "cursor_light" => &mut self.cursor_light,
+            "halo" => &mut self.halo,
+            "swell" => &mut self.swell,
+            "clock" => &mut self.clock,
+            "seconds" => &mut self.seconds,
+            "stars" => &mut self.stars,
+            _ => return None,
+        })
+    }
+
+    pub fn load() -> Self {
+        fs::read_to_string(path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    }
+
+    /// Written next to the file and then moved, so it is never half there.
+    pub fn save(&self) -> io::Result<()> {
+        let path = path();
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        let new = path.with_extension("new");
+        fs::write(&new, serde_json::to_string_pretty(self)?)?;
+        fs::rename(new, path)
+    }
+
+    /// Hands the glass settings to KWin.
+    pub fn apply(&self) {
+        let set = |key: &str, value: &str| {
+            quiet(Command::new("kwriteconfig6").args(["--file", "kwinrc", "--group", "Effect-lwkglass", "--key", key, value]));
+        };
+        set("Level", &(self.glass as i32).to_string());
+        set("CursorLight", if self.cursor_light { "true" } else { "false" });
+        quiet(Command::new("dbus-send").args([
+            "--session",
+            "--dest=org.kde.KWin",
+            "/Effects",
+            "org.kde.kwin.Effects.reconfigureEffect",
+            "string:lwkglass",
+        ]));
+    }
+}
+
+fn quiet(command: &mut Command) {
+    if let Err(e) = command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status() {
+        eprintln!("could not run {:?}: {e}", command.get_program());
+    }
+}
+
+pub fn path() -> PathBuf {
+    let home = || PathBuf::from(env::var_os("HOME").unwrap_or_default());
+    let config = env::var_os("XDG_CONFIG_HOME").filter(|p| !p.is_empty()).map(PathBuf::from).unwrap_or_else(|| home().join(".config"));
+    config.join("lwkos/settings.json")
+}
+
+/// `lwk`, the command. Gives the exit code.
+pub fn command(args: &[String]) -> i32 {
+    let mut s = Settings::load();
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    match words[..] {
+        [] | ["list"] => {
+            println!("{:<14} {}", "glass", s.glass.name());
+            for (name, _) in SWITCHES {
+                println!("{name:<14} {}", if s.switch(name).is_some_and(|on| *on) { "on" } else { "off" });
+            }
+            return 0;
+        }
+        [state @ ("on" | "off"), name] => match s.switch(name) {
+            Some(on) => *on = state == "on",
+            None => {
+                eprintln!("There is no switch called {name}. `lwk list` shows them all.");
+                return 2;
+            }
+        },
+        ["glass", level] => match Glass::parse(level) {
+            Some(g) => s.glass = g,
+            None => {
+                eprintln!("Glass can be bend, frost or solid.");
+                return 2;
+            }
+        },
+        ["reset"] => s = Settings::default(),
+        _ => {
+            eprintln!("lwk list\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk reset");
+            return 2;
+        }
+    }
+    if let Err(e) = s.save() {
+        eprintln!("Could not save the settings: {e}");
+        return 1;
+    }
+    s.apply();
+    0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_switch_exists_and_turns() {
+        for (name, _) in SWITCHES {
+            let mut s = Settings::default();
+            let on = s.switch(name).unwrap_or_else(|| panic!("no switch {name}"));
+            *on = !*on;
+            assert_ne!(s, Settings::default(), "{name}");
+        }
+        assert!(Settings::default().switch("nothing").is_none());
+    }
+
+    #[test]
+    fn old_and_new_files_can_be_read() {
+        let s: Settings = serde_json::from_str(r#"{"glass":"frost","later":1}"#).unwrap();
+        assert_eq!(s, Settings { glass: Glass::Frost, ..Settings::default() });
+        let text = serde_json::to_string(&s).unwrap();
+        assert_eq!(serde_json::from_str::<Settings>(&text).unwrap(), s);
+    }
+
+    #[test]
+    fn glass_goes_round() {
+        let mut g = Glass::Bend;
+        for _ in 0..3 {
+            assert_eq!(Glass::parse(g.name()), Some(g));
+            g = g.next();
+        }
+        assert_eq!(g, Glass::Bend);
+    }
+}
