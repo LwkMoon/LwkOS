@@ -82,12 +82,18 @@ def differs(a, b, box):
 def follows(image):
     """Does the glass lie under the icons? Compares its lower rim with the moon."""
     px = image.load()
-    rim = [x for x in range(WIDTH) if any(px[x, y][0] > 120 and px[x, y][0] - px[x, y][2] > 35 for y in range(HEIGHT - 13, HEIGHT - 9))]
-    moon = sorted(x for y in range(HEIGHT - 75, HEIGHT - 20) for x in range(WIDTH)
-                  if all(abs(a - b) < 10 for a, b in zip(px[x, y], (244, 200, 119))))
-    if len(rim) < 100 or len(moon) < 60:
+    rim = [x for x in range(WIDTH) if any(px[x, y][0] > 110 and px[x, y][0] - px[x, y][2] > 35 for y in (HEIGHT - 12, HEIGHT - 11))]
+    # The moon is the densest spot of its colour below the upper rim.
+    amber = [sum(all(abs(a - b) < 10 for a, b in zip(px[x, y], (244, 200, 119))) for y in range(HEIGHT - 62, HEIGHT - 20))
+             for x in range(WIDTH)]
+    spots = [sum(amber[x:x + 22]) for x in range(WIDTH - 22)]
+    moon = spots.index(max(spots)) + 11
+    if len(rim) < 100 or max(spots) < 60:
+        print(f"      no glass or no moon: {len(rim)} {max(spots)}")
         return False
-    return -5 <= moon[len(moon) // 2] - rim[0] <= 60
+    print(f"      glass from {rim[0]} to {rim[-1]}, moon at {moon}")
+    # 18 at rest, a little more while the icons swell.
+    return 16 <= moon - rim[0] <= 45 and rim[-1] - moon > 120
 
 BAR = (400, HEIGHT - 75, 960, HEIGHT)
 problems = []
