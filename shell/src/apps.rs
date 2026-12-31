@@ -8,6 +8,8 @@ use std::{env, fs, thread};
 /// The name of this desktop for `OnlyShowIn` and `NotShowIn`.
 const DESKTOP: &str = "LwkOS";
 /// Helpers that come with an app and would show it twice.
+/// Names that say what an app is for.
+const NAMES: [(&str, &str); 2] = [("foot", "Terminal"), ("btop", "System monitor")];
 const TWINS: [&str; 2] = ["footclient", "foot-server"];
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -137,7 +139,7 @@ fn parse(id: &str, text: &str, language: &str) -> Option<App> {
         plain(named(place).or_else(|| named(short)).unwrap_or_else(|| get(key)))
     };
     let exec = split(&plain(get("Exec")), &local("Name"));
-    let name = local("Name");
+    let name = NAMES.iter().find(|n| n.0 == id).map_or_else(|| local("Name"), |n| n.1.into());
     if name.is_empty() || exec.is_empty() {
         return None;
     }
@@ -145,7 +147,7 @@ fn parse(id: &str, text: &str, language: &str) -> Option<App> {
         id: id.into(),
         name,
         icon: get("Icon").into(),
-        also: format!("{} {} {}", local("GenericName"), local("Keywords"), get("Keywords")).to_lowercase(),
+        also: format!("{} {} {} {}", get("Name"), local("GenericName"), local("Keywords"), get("Keywords")).to_lowercase(),
         exec,
         class: get("StartupWMClass").into(),
         terminal: yes("Terminal"),
@@ -230,6 +232,9 @@ mod tests {
         assert_eq!(app.exec, ["files", "--new"]);
         assert!(app.also.contains("file manager"));
         assert_eq!(parse("x", FILE, "de_AT.UTF-8").unwrap().name, "Dateien");
+        // The terminal has a plain name, and is still found by its own.
+        let foot = parse("foot", &FILE.replace("Name=Files", "Name=Foot"), "").unwrap();
+        assert!(foot.name == "Terminal" && foot.also.contains("foot"));
     }
 
     #[test]

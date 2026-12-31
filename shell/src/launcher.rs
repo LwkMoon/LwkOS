@@ -226,6 +226,8 @@ pub fn app_icon(c: &mut Canvas, font: &Type, shelf: &Shelf, app: usize, r: Rect)
 pub fn icon_on_tile(c: &mut Canvas, font: &Type, shelf: &Shelf, id: &str, name: &str, r: Rect) {
     if id == "foot" {
         c.prompt(r);
+    } else if id == "btop" {
+        c.bars(r);
     } else if let Some(icon) = shelf.icons.get(id) {
         c.picture(icon, r.grow(-r.w * 0.12));
     } else {
