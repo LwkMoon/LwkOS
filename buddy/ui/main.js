@@ -90,7 +90,11 @@ function placeBubble() {
   };
   // The text box follows him even while he says nothing.
   const under = buddy.state === 'hang';
-  if (talk.open) { form.style.marginLeft = `${nudge(131)}px`; form.style.setProperty('--drop', under ? '235px' : '19px'); }
+  if (talk.open) {
+    form.style.marginLeft = `${nudge(131)}px`;
+    // Below his feet, but never below the screen.
+    form.style.setProperty('--drop', under ? '235px' : `${Math.min(19, Math.round((m.y + m.h - buddy.y) / dpr) - 5)}px`);
+  }
   if (!speech.active && !sidekick.asking) return;
   const half = box.offsetWidth / 2 + 6, highest = (buddy.y - m.y) / dpr - box.offsetHeight - 4;
   let shift = nudge(half), low = top * scale + 6;

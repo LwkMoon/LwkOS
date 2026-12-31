@@ -34,8 +34,8 @@ const WHOLE: [&str; 15] = [
     ".wine",
     "waydroid",
 ];
-/// Not on a disk, or a second view of something that is.
-const NOWHERE: [&str; 7] = ["proc", "sys", "dev", "run", "tmp", "mnt", "media"];
+/// Not on a disk, a second view of something that is, or LwkOS itself, which nobody can make smaller.
+const NOWHERE: [&str; 13] = ["proc", "sys", "dev", "run", "tmp", "mnt", "media", "usr", "boot", "lib", "lib64", "bin", "sbin"];
 
 struct Node {
     path: PathBuf,
