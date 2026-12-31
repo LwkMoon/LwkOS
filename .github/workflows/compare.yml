@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [gleam, lwkos]
+        os: [gleam]
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -36,19 +36,23 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-system-gui ovmf xorriso python3-pil squashfs-tools >/dev/null
       - name: Look inside, without running anything of it
         run: |
+          set +e
           mkdir in && xorriso -osirrox on -indev test.iso -extract /live in/live 2>/dev/null || true
           chmod -R u+w in; ls -l test.iso in/live
           f=$(ls in/live/*.squashfs | head -1)
           unsquashfs -s "$f" | grep -iE 'compress|size' || true
-          sudo unsquashfs -q -n -d root "$f" var/lib/dpkg/status etc/os-release usr/share/wayland-sessions usr/share/xsessions usr/share/applications usr/bin usr/sbin etc/apt opt >/dev/null 2>&1 || true
+          sudo unsquashfs -q -n -d root "$f" var/lib/dpkg/status etc usr/lib/os-release usr/share/wayland-sessions usr/share/xsessions usr/share/applications usr/bin usr/sbin etc/apt opt >/dev/null 2>&1 || true
           sudo chmod -R a+rX root
-          cat root/etc/os-release
+          cat root/usr/lib/os-release root/etc/os-release
           echo "INSIDE packages: $(grep -c '^Status: install ok installed' root/var/lib/dpkg/status)"
           echo "INSIDE unpacked: $(unsquashfs -lls "$f" | awk '{s+=$3} END {print int(s/1048576)}') MB"
           grep -h '^\(Name\|Exec\)=' root/usr/share/wayland-sessions/* root/usr/share/xsessions/* 2>/dev/null || true
           echo "-- apps"; ls root/usr/share/applications | tr '\n' ' '; echo
-          echo "-- packages worth a look"; grep '^Package: ' root/var/lib/dpkg/status | cut -c10- | grep -iE 'wine|waydroid|proton|steam|flatpak|kwin|wlroots|labwc|cutefish|gleam|firefox|chrom|calamares|network-manager|pipewire|bluez|nvidia|firmware|kernel|linux-image' | tr '\n' ' '; echo
-          echo "-- in no package"; cat root/var/lib/dpkg/info/*.list 2>/dev/null | head -1 || true; ls root/usr/bin | grep -iE 'gleam|cutefish' | tr '\n' ' '; echo; ls root/opt || true
+          echo "-- packages worth a look"; grep '^Package: ' root/var/lib/dpkg/status | cut -c10- | grep -iE 'wine|waydroid|proton|steam|flatpak|kwin|wlroots|labwc|cutefish|gleam|firefox|chrom|calamares|network-manager|pipewire|bluez|nvidia|firmware|linux-image|lightdm|sddm|greetd|kde|gnome|xfce|libreoffice|vlc|timeshift|apt-daemon|snapd|qemu|box64' | tr '\n' ' '; echo
+          echo "-- in no package"; cat root/var/lib/dpkg/info/*.list 2>/dev/null | head -1 || true; ls root/usr/bin | grep -iE 'gleam|cutefish' | tr '\n' ' '; echo; ls root/opt
+          echo "-- packages not from Debian"; awk -v RS= '/\nMaintainer: / && !/Debian|debian.org/' root/var/lib/dpkg/status | grep '^Package: ' | cut -c10- | head -80 | tr '\n' ' '; echo
+          echo "-- apt sources"; cat root/etc/apt/sources.list root/etc/apt/sources.list.d/* 2>/dev/null | grep -vE '^#|^$' | tr '\n' ' '; echo
+          exit 0
       - run: python3 scripts/compare.py test.iso shots
       - uses: actions/upload-artifact@v7
         if: always()
