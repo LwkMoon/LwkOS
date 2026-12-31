@@ -174,7 +174,8 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
         return ['Talk out loud', sharp !== 'on' ? [
           note('He can understand what you say, on this PC, without the internet. For that he needs ears first: one download of 60 MB. It is not in LwkOS from the start, so that LwkOS stays small.'),
           group(row('mic', sharp ? 'On their way...' : 'Get his ears', act('sharp', true), { side: sharp || '60 MB' }))] : [
-          group(row('mic', 'Say something', act('listen'), { side: 'Windows key + Shift + Space' })),
+          group(row('mic', 'Say something', act('listen'))),
+          note('Or press Windows key, Shift and Space from anywhere.'),
           group(row('', 'Wake him by voice', act('wake', true), { on: settings.wake && !['short', 'common'].includes(wakeWhy) })),
           note('Pick any words you like:'),
           box,

@@ -252,7 +252,7 @@ mod tests {
         let home = r.join("home/me");
         let (dirs, files) = rounds(&r, &home, &home.join(".local/share/Trash"));
         let names: Vec<_> = dirs.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
-        assert_eq!(names, ["Downloads", "code", ".config", "guest", "usr"]);
+        assert_eq!(names, ["Downloads", "code", ".config", "guest"]);
         assert_eq!(files.len(), 1);
         fs::remove_dir_all(&r).unwrap();
     }

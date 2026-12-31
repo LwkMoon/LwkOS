@@ -62,8 +62,9 @@ export function createTranslate({ buddy, speech, talk, settings, menu, save }) {
     },
     pages: {
       words: (s, _, { row, group, note, act, el, menu: m }) => ['Translate and dictate', [
-        group(row('book', 'Translate what I marked', act('translate'), { side: 'Windows key + Shift + 8' }), row('mic', 'Type what I say', act('dictate'), { side: 'Windows key + Shift + 9' })),
+        group(row('book', 'Translate what I marked', act('translate')), row('mic', 'Type what I say', act('dictate'))),
         el('div', { className: 'choice' }, el('b', { textContent: 'Translate into' }), el('div', { className: 'chips' }, ...LANGUAGES.map((l) => el('button', { className: l === settings.into ? 'on' : '', textContent: l, onclick: () => { settings.into = l; if (l !== 'English') settings.second = l; save(); m.refresh(); } })))),
+        note('The keys: Windows key, Shift and 8 to translate, 9 to type what you say.'),
         note(`Text that already is ${settings.into} becomes ${settings.into === 'English' ? settings.second : 'English'}. The answer is copied too.`),
         note('Translating uses his brain, so the text goes to Google or Claude, whichever he has. What you dictate stays on this PC.')]],
     },
