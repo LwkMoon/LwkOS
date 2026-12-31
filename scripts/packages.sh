@@ -69,7 +69,7 @@ if [ -n "$shell" ]; then
         install -Dm644 shell/data/lwk-$keys.desktop out/pack/lwkshell/usr/share/kglobalaccel/lwk-$keys.desktop
     done
     install -Dm755 shell/target/release/examples/player out/test/player
-    pack lwkshell x11 "libc6, libxkbcommon0, dbus-bin, libkf6config-bin, fonts-ibm-plex" "The desktop of LwkOS" LICENSE
+    pack lwkshell x11 "libc6, libxkbcommon0, dbus-bin, libkf6config-bin, fonts-ibm-plex, wl-clipboard, curl, xdg-utils" "The desktop of LwkOS" LICENSE
 fi
 
 if [ -n "$glass" ]; then
@@ -79,8 +79,11 @@ if [ -n "$glass" ]; then
     # All windows at a glance.
     mkdir -p out/pack/lwkglass/usr/share/kwin/effects
     cp -r views out/pack/lwkglass/usr/share/kwin/effects/lwkviews
+    # Command and Tab.
+    mkdir -p out/pack/lwkglass/usr/share/kwin/tabbox
+    cp -r switcher out/pack/lwkglass/usr/share/kwin/tabbox/lwkswitcher
     # A KWin plugin only fits the KWin it was built for.
     kwin=$(dpkg-query -W -f '${Version}' kwin-dev)
-    pack lwkglass kde "kwin-wayland (= $kwin), qml6-module-qtquick" "Glass for KWin that bends what is behind it" glass/COPYING
+    pack lwkglass kde "kwin-wayland (= $kwin), qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtcore" "Glass for KWin that bends what is behind it" glass/COPYING
 fi
 find out/pack -type f -exec ls -l {} +
