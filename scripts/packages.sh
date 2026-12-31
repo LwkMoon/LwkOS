@@ -105,7 +105,7 @@ if [ -n "$glass" ]; then
     cp -r lock out/pack/lwkglass/usr/share/plasma/shells/org.lwkmoon.lock
     # A KWin plugin only fits the KWin it was built for.
     kwin=$(dpkg-query -W -f '${Version}' kwin-dev)
-    pack lwkglass kde "kwin-wayland (= $kwin), qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtcore, libkscreenlocker6, plasma-desktoptheme" "Glass for KWin that bends what is behind it" glass/COPYING
+    pack lwkglass kde "kwin-wayland (= $kwin), qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtcore, layer-shell-qt, libkscreenlocker6, plasma-desktoptheme, qt6-wayland" "Glass for KWin that bends what is behind it" glass/COPYING
 fi
 if [ -n "$buddy" ]; then
     (

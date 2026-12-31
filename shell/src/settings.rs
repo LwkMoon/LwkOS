@@ -508,11 +508,14 @@ impl Settings {
         if *last == now {
             return;
         }
-        let set = |key: &str, value: &str| {
-            // With `--notify` KWin hears about it by itself.
-            quiet(Command::new("kwriteconfig6").args(["--notify", "--file", "kwinrc", "--group", "NightColor", "--key", key, value]));
-        };
-        wanted.iter().for_each(|(key, value)| set(key, value));
+        for (key, value) in &wanted {
+            quiet(Command::new("kwriteconfig6").args(["--file", "kwinrc", "--group", "NightColor", "--key", key, value]));
+        }
+        // `kwriteconfig6 --notify` can be gone before its word is out, and then KWin
+        // stays warm. So it is told once, by something that waits until it is said.
+        let mut word = Command::new("busctl");
+        word.args(["--user", "emit", "/kwinrc", "org.kde.kconfig.notify", "ConfigChanged", "a{saay}", "1", "NightColor", "1", "6"]);
+        quiet(word.args(b"Active".map(|b| b.to_string())));
         *last = now;
     }
 }
