@@ -14,10 +14,7 @@ const TWINS: [&str; 2] = ["footclient", "foot-server"];
 
 /// How we call an app that says who it is by its id.
 pub fn called(id: &str) -> &str {
-    NAMES
-        .iter()
-        .find(|n| n.0.eq_ignore_ascii_case(id))
-        .map_or(id, |n| n.1)
+    NAMES.iter().find(|n| n.0.eq_ignore_ascii_case(id)).map_or(id, |n| n.1)
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -40,24 +37,14 @@ impl App {
     pub fn owns(&self, window: &str) -> bool {
         let last = |s: &str| s.rsplit('.').next().unwrap_or(s).to_lowercase();
         !window.is_empty()
-            && (self.id.eq_ignore_ascii_case(window)
-                || self.class.eq_ignore_ascii_case(window)
-                || last(&self.id) == last(window))
+            && (self.id.eq_ignore_ascii_case(window) || self.class.eq_ignore_ascii_case(window) || last(&self.id) == last(window))
     }
 
     pub fn start(&self) -> bool {
         let mut words = self.exec.clone();
         if self.terminal {
             // Under its own name, so the dock shows its icon and not the terminal's.
-            words.splice(
-                0..0,
-                [
-                    "foot".into(),
-                    format!("--app-id={}", self.id),
-                    format!("--title={}", self.name),
-                    "--".into(),
-                ],
-            );
+            words.splice(0..0, ["foot".into(), format!("--app-id={}", self.id), format!("--title={}", self.name), "--".into()]);
         }
         let Some((program, args)) = words.split_first() else {
             return false;
@@ -88,19 +75,11 @@ pub fn run(command: &mut Command) -> bool {
 /// Folders with shared data, the most important first.
 pub fn data() -> Vec<PathBuf> {
     let home = PathBuf::from(env::var_os("HOME").unwrap_or_default());
-    let own = env::var_os("XDG_DATA_HOME")
-        .filter(|d| !d.is_empty())
-        .map_or_else(|| home.join(".local/share"), PathBuf::from);
-    let all = env::var("XDG_DATA_DIRS")
-        .ok()
-        .filter(|d| !d.is_empty())
-        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    let own = env::var_os("XDG_DATA_HOME").filter(|d| !d.is_empty()).map_or_else(|| home.join(".local/share"), PathBuf::from);
+    let all = env::var("XDG_DATA_DIRS").ok().filter(|d| !d.is_empty()).unwrap_or_else(|| "/usr/local/share:/usr/share".into());
     let mut list = vec![own.clone()];
     list.extend(all.split(':').filter(|d| !d.is_empty()).map(PathBuf::from));
-    list.extend([
-        own.join("flatpak/exports/share"),
-        "/var/lib/flatpak/exports/share".into(),
-    ]);
+    list.extend([own.join("flatpak/exports/share"), "/var/lib/flatpak/exports/share".into()]);
     let mut seen = HashSet::new();
     list.retain(|d| seen.insert(d.clone()));
     list
@@ -108,10 +87,7 @@ pub fn data() -> Vec<PathBuf> {
 
 /// Everything that belongs in the launcher, by name.
 pub fn installed() -> Vec<App> {
-    let language = env::var("LC_ALL")
-        .or_else(|_| env::var("LC_MESSAGES"))
-        .or_else(|_| env::var("LANG"))
-        .unwrap_or_default();
+    let language = env::var("LC_ALL").or_else(|_| env::var("LC_MESSAGES")).or_else(|_| env::var("LANG")).unwrap_or_default();
     let mut found: HashMap<String, Option<App>> = HashMap::new();
     for dir in data() {
         read_folder(&dir.join("applications"), "", &language, &mut found);
@@ -135,13 +111,8 @@ fn read_folder(dir: &Path, before: &str, language: &str, found: &mut HashMap<Str
             if before.matches('-').count() < 3 {
                 read_folder(&path, &format!("{before}{name}-"), language, found);
             }
-        } else if let Some(id) = name
-            .strip_suffix(".desktop")
-            .map(|n| format!("{before}{n}"))
-        {
-            if let (Entry::Vacant(place), Ok(text)) =
-                (found.entry(id.clone()), fs::read_to_string(&path))
-            {
+        } else if let Some(id) = name.strip_suffix(".desktop").map(|n| format!("{before}{n}")) {
+            if let (Entry::Vacant(place), Ok(text)) = (found.entry(id.clone()), fs::read_to_string(&path)) {
                 place.insert(parse(&id, &text, language).filter(|_| !TWINS.contains(&id.as_str())));
             }
         }
@@ -155,10 +126,7 @@ fn parse(id: &str, text: &str, language: &str) -> Option<App> {
     for line in text.lines().map(str::trim) {
         if line.starts_with('[') {
             inside = line == "[Desktop Entry]";
-        } else if let Some((key, value)) = line
-            .split_once('=')
-            .filter(|_| inside && !line.starts_with('#'))
-        {
+        } else if let Some((key, value)) = line.split_once('=').filter(|_| inside && !line.starts_with('#')) {
             keys.entry(key.trim()).or_insert(value.trim());
         }
     }
@@ -178,22 +146,11 @@ fn parse(id: &str, text: &str, language: &str) -> Option<App> {
     let place = language.split(['.', '@']).next().unwrap_or_default();
     let short = place.split('_').next().unwrap_or_default();
     let local = |key: &str| {
-        let named = |l: &str| {
-            keys.get(format!("{key}[{l}]").as_str())
-                .copied()
-                .filter(|v| !v.is_empty())
-        };
-        plain(
-            named(place)
-                .or_else(|| named(short))
-                .unwrap_or_else(|| get(key)),
-        )
+        let named = |l: &str| keys.get(format!("{key}[{l}]").as_str()).copied().filter(|v| !v.is_empty());
+        plain(named(place).or_else(|| named(short)).unwrap_or_else(|| get(key)))
     };
     let exec = split(&plain(get("Exec")), &local("Name"));
-    let name = NAMES
-        .iter()
-        .find(|n| n.0 == id)
-        .map_or_else(|| local("Name"), |n| n.1.into());
+    let name = NAMES.iter().find(|n| n.0 == id).map_or_else(|| local("Name"), |n| n.1.into());
     if name.is_empty() || exec.is_empty() {
         return None;
     }
@@ -201,14 +158,7 @@ fn parse(id: &str, text: &str, language: &str) -> Option<App> {
         id: id.into(),
         name,
         icon: get("Icon").into(),
-        also: format!(
-            "{} {} {} {}",
-            get("Name"),
-            local("GenericName"),
-            local("Keywords"),
-            get("Keywords")
-        )
-        .to_lowercase(),
+        also: format!("{} {} {} {}", get("Name"), local("GenericName"), local("Keywords"), get("Keywords")).to_lowercase(),
         exec,
         class: get("StartupWMClass").into(),
         terminal: yes("Terminal"),
@@ -301,34 +251,18 @@ mod tests {
 
     #[test]
     fn hidden_apps_stay_hidden() {
-        for line in [
-            "NoDisplay=true",
-            "Hidden=true",
-            "OnlyShowIn=KDE;",
-            "NotShowIn=GNOME;LwkOS;",
-            "TryExec=/no/such/file",
-        ] {
+        for line in ["NoDisplay=true", "Hidden=true", "OnlyShowIn=KDE;", "NotShowIn=GNOME;LwkOS;", "TryExec=/no/such/file"] {
             let text = FILE.replace("Icon=folder", line);
             assert_eq!(parse("x", &text, ""), None, "{line}");
         }
-        assert!(
-            parse(
-                "x",
-                &FILE.replace("Icon=folder", "OnlyShowIn=KDE;LwkOS;"),
-                ""
-            )
-            .is_some()
-        );
+        assert!(parse("x", &FILE.replace("Icon=folder", "OnlyShowIn=KDE;LwkOS;"), "").is_some());
         assert_eq!(parse("x", "", ""), None);
     }
 
     #[test]
     fn command_lines() {
         assert_eq!(split("a  b\tc", ""), ["a", "b", "c"]);
-        assert_eq!(
-            split(r#""/opt/My App/run" --name=%c %f "a \"b\"" 5%%"#, "Moon"),
-            ["/opt/My App/run", "--name=Moon", r#"a "b""#, "5%"]
-        );
+        assert_eq!(split(r#""/opt/My App/run" --name=%c %f "a \"b\"" 5%%"#, "Moon"), ["/opt/My App/run", "--name=Moon", r#"a "b""#, "5%"]);
         assert_eq!(split(r#"x "" %"#, ""), ["x", ""]);
         // What looks like shell stays plain text.
         assert_eq!(split("x ; rm $(y)", ""), ["x", ";", "rm", "$(y)"]);
