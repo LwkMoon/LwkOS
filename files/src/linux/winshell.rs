@@ -482,15 +482,15 @@ mod tests {
         let file = dir.join("50% off.txt");
         for text in ["first", "second"] {
             std::fs::write(&file, text).unwrap();
-            recycle_to(&[file.clone()], &trash).unwrap();
+            recycle_to(std::slice::from_ref(&file), &trash).unwrap();
             assert!(!file.exists());
         }
         let (one, two) = (trash.join("files/50% off.txt"), trash.join("files/50% off.2.txt"));
         assert!(in_bin(&one) && two.exists());
         assert_eq!(came_from(&one).unwrap(), file);
-        assert!(recycle_to(&[one.clone()], &trash).is_err(), "deleted twice");
+        assert!(recycle_to(std::slice::from_ref(&one), &trash).is_err(), "deleted twice");
 
-        assert_eq!(put_back(&[one]).unwrap(), [file.clone()]);
+        assert_eq!(put_back(&[one]).unwrap(), std::slice::from_ref(&file));
         assert_eq!(put_back(&[two]).unwrap(), [dir.join("50% off (2).txt")]);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "first");
         assert_eq!(std::fs::read_dir(trash.join("info")).unwrap().count(), 0);
