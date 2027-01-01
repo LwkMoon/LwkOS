@@ -144,7 +144,7 @@ fn main() {
     let mut words = std::env::args_os().skip(1);
     match words.next().as_deref().and_then(|w| w.to_str()) {
         Some("window") => window::run(),
-        Some("open") => open::run(&words.next().map(Into::into).unwrap_or_default()),
+        Some("open") => open::run(words.next().unwrap_or_default().as_ref()),
         _ => {}
     }
     if let Err(e) = serve() {

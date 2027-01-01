@@ -125,7 +125,7 @@ def inside(what, wait=30):
 
 who = "lwk"
 def as_user(what):
-    return f"runuser -u {who} -- env HOME=/home/{who} XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus " + what
+    return f"runuser -u {who} -- env HOME=/home/{who} XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus " + what
 
 def inside_soon(what):
     """The same while it may still be starting."""
@@ -283,7 +283,8 @@ def settings():
             return {}
     for name in ("day", "music", "battery", "buddy"):
         inside(as_user(f"lwk off {name}"))
-    inside(as_user("lwk settings"))
+    # As part of the desktop, or it would not count as somebody who sits at the PC.
+    inside(as_user("systemd-run --user --quiet lwksettings"))
     check(until_true(lambda: "lwksettings" in there(), 15), f"LwkSettings opens: {list(there())}")
     time.sleep(3)
     for page in ("look", "bar", "notch", "keys", "screen", "power", "private", "about"):
@@ -321,6 +322,7 @@ def settings():
     spot(500, 174)
     write("karachi")
     time.sleep(1)
+    shot("set-karachi")
     spot(500, 218)
     check(until_true(lambda: inside("timedatectl show -p Timezone --value") == "Asia/Karachi", 6), "the time zone needs no password")
     inside(as_user("lwk on twelve"))
@@ -1225,9 +1227,9 @@ elif up:
     time.sleep(1)
     still = shot("1-desktop")
     y = HEIGHT - 39
-    # The icons are 52 apart.
+    # The icons are 52 apart, and LwkExplorer is the first one.
     moon = find_moon(still)[0]
-    terminal = moon + 52
+    terminal = moon + 104
     MIDDLE, SCREEN = (380, 210, 990, 670), (350, 100, 1016, 600)
     move(moon + 20, y)
     time.sleep(1)
