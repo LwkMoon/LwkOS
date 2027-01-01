@@ -315,6 +315,7 @@ function choose(payload) {
   else if (kind === 'unfree') talk.dropFree();
   else if (kind === 'other') talk.pick(value);
   else if (kind === 'unother') talk.drop();
+  else if (kind === 'small') talk.fetchSmall(value);
   else if (kind === 'offline') settings.offline = settings.offline === false;
   else if (kind === 'open') menu.open(value);
   else if (kind === 'brief') settings.brief = settings.brief === false;

@@ -13,14 +13,14 @@ from PIL import Image, ImageChops
 iso, mode, out = sys.argv[1:4]
 os.makedirs(out, exist_ok=True)
 # These boot without the start menu and can be asked from inside.
-INNER = mode in ("direct", "screens", "buddy", "hands", "errands", "monitor", "store", "files", "android", "looks", "sleep", "repair", "install", "install-bios")
+INNER = mode in ("direct", "screens", "buddy", "voice", "hands", "errands", "monitor", "store", "files", "android", "looks", "sleep", "repair", "install", "install-bios")
 out = os.path.abspath(out)
 # The plain graphics card that can sleep only knows widths of whole eights.
 WIDTH, HEIGHT = 1360 if mode == "sleep" else 1366, 768
 qmp_path = f"/tmp/lwk-{mode}.sock"
 serial = f"{out}/serial.log"
 
-cmd = ["qemu-system-x86_64", "-machine", "q35", "-m", {"store": "10240", "android": "8192"}.get(mode, "3072"), "-smp", "3", "-display", "none",
+cmd = ["qemu-system-x86_64", "-machine", "q35", "-m", {"store": "10240", "voice": "10240", "android": "8192"}.get(mode, "3072"), "-smp", "3", "-display", "none",
        # The first one has no picture any more after a sleep, which real ones do have.
        "-device", f"{'VGA' if mode == 'sleep' else 'virtio-vga'},id=screen,xres={WIDTH},yres={HEIGHT}", "-device", "qemu-xhci", "-device", "usb-tablet",
        "-serial", f"file:{serial}", "-qmp", f"unix:{qmp_path},server,nowait", "-nic", "user"]
@@ -68,8 +68,12 @@ if INNER:
     with wave.open(f"{share}/tone.wav", "wb") as tone:
         tone.setparams((1, 2, 8000, 0, "NONE", ""))
         tone.writeframes(b"".join(struct.pack("<h", int(3000 * math.sin(i / 3))) for i in range(8000)) * 120)
-    if mode == "buddy":
-        for name, words in (("wake", "Hey buddy. Turn on seconds."), ("talk", "Open terminal."), ("other", "The weather is nice today, and I like my bike.")):
+    if mode in ("buddy", "voice"):
+        # What his page asks you to read out. See lessons() in buddy/ui/aloud.js.
+        lessons = ("Hey buddy, what are you doing right now?", "Open Spotify, and turn the volume down to thirty.", "Yes, send it. No, wait, please don't send it yet.",
+                   "Remind me tomorrow morning to call my best friend.", "The moon is up, and I am still awake again.")
+        for name, words in (("wake", "Hey buddy. Turn on seconds."), ("talk", "Open terminal."), ("other", "The weather is nice today, and I like my bike."),
+                            *([(f"lesson{i}", words) for i, words in enumerate(lessons)] + [("yes", "Yes, do it."), ("no", "No, don't do it.")] if mode == "voice" else [])):
             subprocess.check_call(["espeak-ng", "-v", "en-us", "-s", "145", "-w", f"{share}/{name}.wav", words])
             # It starts to play a moment before it reaches the microphone, and the first word must not be lost.
             with wave.open(f"{share}/{name}.wav") as said:
@@ -1541,6 +1545,30 @@ def monitor():
     print(f"      hundredths of a second in 10 s, program and page: {cost}")
     check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
 
+def microphone():
+    """A pretend microphone that recordings are played into."""
+    with open(f"{share}/pretend.sh", "w") as f:
+        f.write("""pw-cli create-node adapter '{ factory.name=support.null-audio-sink node.name=pretend media.class=Audio/Source/Virtual object.linger=true audio.position=[MONO] }'
+sleep 1
+pw-metadata 0 default.configured.audio.source '{ "name": "pretend" }' Spa:String:JSON
+sleep 1
+""")
+    print("      " + inside(as_user("sh /run/share/pretend.sh") + " 2>&1").replace("\n", " ")[:300])
+    print("      " + inside(as_user("wpctl inspect @DEFAULT_AUDIO_SOURCE@") + " | grep -E 'node.name|media.class'").replace("\n", " "))
+    # Nothing plays into a microphone by itself, so the two get connected by hand.
+    with open(f"{share}/speak.sh", "w") as f:
+        f.write('''pw-play --target 0 -P '{ node.name = voice }' "/run/share/$1.wav" &
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    from=$(pw-link -o | grep '^voice:' | head -1)
+    to=$(pw-link -i | grep '^pretend:' | head -1)
+    [ -n "$from" ] && [ -n "$to" ] && pw-link "$from" "$to" && echo "$from > $to" && break
+    sleep 0.1
+done
+timeout 4 pw-record --target pretend --rate 16000 --channels 1 --format s16 /tmp/said.wav
+wait
+''')
+    return lambda name: inside(as_user(f"sh /run/share/speak.sh {name}") + " 2>&1; od -An -v -t d2 -j 44 /tmp/said.wav | awk '{ for (i = 1; i <= NF; i++) { v = $i < 0 ? -$i : $i; if (v > m) m = v } } END { print \"loudest \" m }'", 60).replace("\n", " ")
+
 def buddy():
     """Lwk: he is there, stands on things, and goes when he is told."""
     talk = f"{as_user('env WAYLAND_DISPLAY=wayland-0 LWK_TALK=1 lwkbuddy call')} > /run/buddy.log 2>&1 &"
@@ -1677,27 +1705,7 @@ def buddy():
     shot("12-voice")
     keys("esc")
     if have:
-        with open(f"{share}/pretend.sh", "w") as f:
-            f.write("""pw-cli create-node adapter '{ factory.name=support.null-audio-sink node.name=pretend media.class=Audio/Source/Virtual object.linger=true audio.position=[MONO] }'
-sleep 1
-pw-metadata 0 default.configured.audio.source '{ "name": "pretend" }' Spa:String:JSON
-sleep 1
-""")
-        print("      " + inside(as_user("sh /run/share/pretend.sh") + " 2>&1").replace("\n", " ")[:300])
-        print("      " + inside(as_user("wpctl inspect @DEFAULT_AUDIO_SOURCE@") + " | grep -E 'node.name|media.class'").replace("\n", " "))
-        # Nothing plays into a microphone by itself, so the two get connected by hand.
-        with open(f"{share}/speak.sh", "w") as f:
-            f.write('''pw-play --target 0 -P '{ node.name = voice }' "/run/share/$1.wav" &
-for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-    from=$(pw-link -o | grep '^voice:' | head -1)
-    to=$(pw-link -i | grep '^pretend:' | head -1)
-    [ -n "$from" ] && [ -n "$to" ] && pw-link "$from" "$to" && echo "$from > $to" && break
-    sleep 0.1
-done
-timeout 4 pw-record --target pretend --rate 16000 --channels 1 --format s16 /tmp/said.wav
-wait
-''')
-        speak = lambda name: inside(as_user(f"sh /run/share/speak.sh {name}") + " 2>&1; od -An -v -t d2 -j 44 /tmp/said.wav | awk '{ for (i = 1; i <= NF; i++) { v = $i < 0 ? -$i : $i; if (v > m) m = v } } END { print \"loudest \" m }'", 60).replace("\n", " ")
+        speak = microphone()
         # The shell knows him again. He was started by hand before.
         inside(as_user("lwk on buddy"))
         time.sleep(3)
@@ -2109,12 +2117,176 @@ def hands():
     print("      " + inside("journalctl -b --no-pager | grep -iE 'lwkbuddy|fake|a11y|at-spi' | tail -25").replace("\n", "\n      "))
     check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
 
-if up and INNER and mode not in ("buddy", "hands", "errands"):
+def voice():
+    """He learns a voice and reacts to no other, takes a yes that is said, talks himself, and thinks without the internet."""
+    with open(f"{share}/claude", "w") as f:
+        f.write(PRETEND)
+    inside("install -D -o lwk -g lwk -m755 /run/share/claude /home/lwk/.local/bin/claude; chown lwk: /home/lwk/.local /home/lwk/.local/bin")
+    for name in ("day", "music", "battery", "seconds"):
+        inside(as_user(f"lwk off {name}"))
+    home = "/home/lwk/.lwkbuddy"
+    size = lambda file: inside(f"stat -c %s {home}/{file} 2> /dev/null")
+    def wake(**more):
+        inside(as_user("lwk off buddy"))
+        until_true(lambda: inside("pgrep -c -x lwkbuddy || true") == "0", 12)
+        with open(f"{share}/settings.json", "w") as f:
+            json.dump({"met": True, "stay": True, "tourAsked": "tourAsk", "mind": "claude", "access": "none", "askedBrain": True, **more}, f)
+        inside(f"install -d -o lwk -g lwk -m700 {home}; install -o lwk -g lwk -m600 /run/share/settings.json {home}/settings.json")
+        inside(as_user("lwk on buddy"))
+        until_true(lambda: inside("pgrep -c -x lwkbuddy || true") == "1", 12)
+        time.sleep(6)
+    wake()
+    # Everything he needs is fetched at the same time, the large one last.
+    for word in ("sharp", "whoget", "speak"):
+        inside(as_user(f"lwkbuddy {word}"))
+        time.sleep(1)
+    check(until_true(lambda: size("ears/words.bin") == "59721011", 150), "his ears arrive")
+    check(until_true(lambda: size("ears/who.onnx") == "26534404", 90), "and what he tells voices apart with")
+    check(until_true(lambda: size("voice/ljspeech.onnx") == "63531379", 90), "and a voice")
+    inside(as_user("lwkbuddy small:small"))
+    time.sleep(3)
+    print("      " + inside(as_user("lwkbuddy says /tmp/stranger.raw 'Hey buddy. Turn on seconds.'") + " 2>&1; cp /tmp/stranger.raw /run/share/; chmod 644 /run/share/stranger.raw", 60).replace("\n", "\n      "))
+    print("      " + inside(as_user("lwkbuddy says /tmp/lwk.raw 'hey, i am lwk. lwkos is my home. your battery is at 80%.'") + " 2>&1; cp /tmp/lwk.raw /run/share/; chmod 644 /run/share/lwk.raw", 60).replace("\n", "\n      "))
+    sound = open(f"{share}/lwk.raw", "rb").read() if os.path.exists(f"{share}/lwk.raw") else b""
+    loud = [abs(v[0]) for v in struct.iter_unpack("<h", sound[: len(sound) // 2 * 2])]
+    rms = math.sqrt(sum(v * v for v in loud) / max(1, len(loud)))
+    print(f"      how he sounds: {len(loud) / 22050:.1f} s, loudness {rms:.0f}, loudest {max(loud, default=0)}")
+    check(len(loud) > 22050 * 2 and 900 < rms < 4200 and max(loud, default=0) < 26000, "he says it clearly, and not too loud")
+    for name in ("stranger", "lwk"):
+        if os.path.exists(f"{share}/{name}.raw"):
+            shutil.copy(f"{share}/{name}.raw", f"{out}/{name}.raw")
+            with wave.open(f"{share}/{name}.wav", "wb") as said:
+                said.setparams((1, 2, 22050, 0, "NONE", ""))
+                said.writeframes(bytes(44100) + open(f"{share}/{name}.raw", "rb").read())
+
+    # Five sentences.
+    speak = microphone()
+    wake(speak=True, peek=False)
+    inside(as_user("lwkbuddy open:mine"))
+    time.sleep(2)
+    shot("1-first-sentence")
+    for i in range(5):
+        button = until_true(lambda: find_gold(shot("2-lesson")) is not None, 12)
+        if not button:
+            break
+        click(*find_gold(shot(f"2-lesson-{i}")))
+        time.sleep(0.8)
+        speak(f"lesson{i}")
+        time.sleep(3)
+    check(until_true(lambda: size("ears/me.json") not in ("", "0"), 12), "five sentences, and he knows your voice")
+    shot("3-knows-you")
+    keys("esc")
+
+    # Somebody else calls him, and then you.
+    seconds = lambda: inside(as_user("lwk list") + " | grep -c 'seconds *on'") == "1"
+    inside(as_user("lwkbuddy wake"))
+    time.sleep(3)
+    speak("stranger")
+    time.sleep(7)
+    shot("4-stranger")
+    check(not seconds(), "he does not react to somebody else")
+    begun = time.time()
+    speak("wake")
+    check(until_true(seconds, 20), f"but to you he does: {time.time() - begun:.1f} s with playing it")
+    shot("5-you")
+    time.sleep(4)
+
+    # A question, answered out loud.
+    def go(plan):
+        with open(f"{share}/plan.json", "w") as f:
+            json.dump(plan, f)
+        inside("rm -f /tmp/told.json; install -o lwk -m644 /run/share/plan.json /tmp/plan.json")
+        inside(as_user("lwkbuddy talk"))
+        time.sleep(2)
+        write("do it")
+        keys("ret")
+    pads = lambda: inside("pgrep -c -x mousepad || true") not in ("0", "")
+    talks = lambda: inside("pgrep -c -x pw-play || true") not in ("0", "")
+    def quiet():
+        """He asks out loud himself, and does not listen to that."""
+        time.sleep(1.5)
+        until_true(lambda: not talks(), 15)
+        time.sleep(1)
+    wake(access="use", asks="each", speak=True)
+    go([["open", {"what": "mousepad"}]])
+    check(until_true(lambda: find_yes(shot("6-asks")) is not None, 25), "he asks")
+    quiet()
+    speak("stranger")
+    time.sleep(3)
+    check(not pads() and find_yes(shot("7-still-asks")) is not None, "somebody else's voice is no answer")
+    begun = time.time()
+    speak("yes")
+    check(until_true(pads, 12), f"yours is: {time.time() - begun:.1f} s with playing it")
+    shot("8-said-yes")
+    time.sleep(3)
+    inside("pkill mousepad")
+    wake(access="use", asks="each", speak=True)
+    go([["open", {"what": "mousepad"}]])
+    until_true(lambda: find_yes(shot("9-asks")) is not None, 25)
+    quiet()
+    speak("no")
+    check(until_true(lambda: find_yes(shot("10-said-no")) is None, 12) and not pads(), "a no is a no")
+    wake(access="use", asks="never", speak=True)
+    go([["open", {"what": "Terminal"}], ["type", {"text": "touch ~/by-voice", "enter": True}]])
+    until_true(lambda: find_yes(shot("11-grave")) is not None, 25)
+    quiet()
+    speak("yes")
+    time.sleep(4)
+    check(inside("ls /home/lwk/by-voice 2> /dev/null") == "" and find_yes(shot("12-needs-a-click")) is not None, "a command needs your click, whatever you say")
+    inside("pkill -x foot")
+    time.sleep(1)
+
+    # The small brain, and no internet.
+    have = until_true(lambda: size("small/small.gguf") == "1280835840", 400)
+    check(have, "the small brain arrives")
+    print("      free: " + inside("free -m | sed -n 2p; df -h /home | tail -1").replace("\n", " | "))
+    said = lambda: [json.loads(l) for l in inside(f"cat {home}/chat.jsonl 2> /dev/null").splitlines() if l.startswith("{")]
+    def chat(words, name, most=90):
+        n = len(said())
+        inside(as_user("lwkbuddy talk"))
+        time.sleep(2)
+        begun = time.time()
+        write(words)
+        keys("ret")
+        loud = until_true(lambda: talks(), most)
+        first = time.time() - begun
+        until_true(lambda: len(said()) > n, most)
+        shot(name)
+        answer = said()[-1]["him"] if len(said()) > n else ""
+        print(f"      {words}: {answer!r}, {time.time() - begun:.1f} s, his voice after {first:.1f} s: {loud}")
+        time.sleep(6)
+        inside(as_user("lwkbuddy talk"))
+        time.sleep(1)
+        return answer, loud
+    wake(mind="local", speak=True)
+    answer, loud = chat("what is a black hole", "13-small-brain")
+    check(len(answer) > 10, "he answers with the small brain")
+    check(loud, "and out loud")
+    chat("i failed my exam today", "14-small-sad")
+    print("      " + inside("ps -o rss,pcpu,args -C llama-server,lwk-voice,whisper-cli | cut -c1-90").replace("\n", "\n      "))
+    inside("nmcli networking off")
+    time.sleep(3)
+    wake(mind="claude", speak=False)
+    answer, _ = chat("why is the sky blue", "15-no-internet", 120)
+    check(len(answer) > 10 and "did it" not in answer, "when the internet is gone, the small brain takes over")
+    inside("nmcli networking on")
+    time.sleep(8)
+    answer, _ = chat("and now", "16-internet-again", 40)
+    for page in ("mind", "local", "own", "voice", "aloud", "mine"):
+        inside(as_user(f"lwkbuddy open:{page}"))
+        time.sleep(1.6)
+        shot(f"17-page-{page}")
+    print("      " + inside("journalctl -b --no-pager | grep -iE 'lwkbuddy|lwk-voice|llama|killed|out of memory' | tail -25").replace("\n", "\n      "))
+    check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c -E 'lwk|llama' || true") in ("0", ""), "nothing crashed")
+
+if up and INNER and mode not in ("buddy", "hands", "errands", "voice"):
     # He walks through every picture.
     inside(as_user("lwk off buddy"))
     time.sleep(3)
 if up and mode == "buddy":
     buddy()
+elif up and mode == "voice":
+    voice()
 elif up and mode == "hands":
     hands()
 elif up and mode == "errands":

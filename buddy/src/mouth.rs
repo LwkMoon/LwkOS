@@ -180,8 +180,8 @@ pub fn say(args: &Value) -> bool {
     let mouth = MOUTH.get_or_init(|| {
         let (send, hear) = channel::<Words>();
         thread::spawn(move || {
-            let mut next = hear.recv();
-            while let Ok(first) = next {
+            let mut next: Option<Words> = None;
+            while let Some(first) = next.take().or_else(|| hear.recv().ok()) {
                 let round = first.round;
                 let mut now = Some(first);
                 let mut out = None;
@@ -193,13 +193,10 @@ pub fn say(args: &Value) -> bool {
                     now = match hear.recv_timeout(Duration::from_millis(if out.is_some() { 1200 } else { 0 })) {
                         Ok(w) if w.round == round => Some(w),
                         Ok(w) => {
-                            next = Ok(w);
-                            break;
+                            next = Some(w);
+                            None
                         }
-                        Err(RecvTimeoutError::Timeout) => {
-                            next = Err(std::sync::mpsc::RecvError);
-                            break;
-                        }
+                        Err(RecvTimeoutError::Timeout) => None,
                         Err(RecvTimeoutError::Disconnected) => return,
                     };
                 }
@@ -216,9 +213,6 @@ pub fn say(args: &Value) -> bool {
                 }
                 if TALKING.swap(false, Relaxed) {
                     crate::tell_later("talking", json!(false));
-                }
-                if next.is_err() {
-                    next = hear.recv();
                 }
             }
         });
