@@ -29,7 +29,7 @@ static FRAME: Frame = Frame {
     title: "LwkTurn",
     id: "io.github.lwkmoon.LwkTurn",
     icon: "lwkturn",
-    size: (940, 660),
+    size: (1060, 690),
     least: (600, 460),
     page: &[
         ("index.html", include_bytes!("../ui/index.html")),

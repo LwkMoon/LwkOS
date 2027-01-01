@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { became, plain, size, wishes } from '../ui/say.js';
+import { became, less, parts, plain, size, wishes } from '../ui/say.js';
 
 test('sizes', () => {
   assert.deepEqual([size(0), size(999), size(4_100_000), size(99_960_000)], ['0 B', '999 B', '4.1 MB', '100 MB']);
-  assert.equal(became(4_100_000, 900_000), '4.1 MB became 900 KB, 78% smaller');
+  assert.equal(became(4_100_000, 900_000), '4.1 MB became 900 KB');
+  assert.deepEqual([less(4_100_000, 900_000), less(100, 99), less(100, 200), less(0, 5)], ['78% smaller', '', '', '']);
+  assert.deepEqual([parts('/a/holiday.final.mov'), parts('/a/.hidden'), parts('/a/Dr. Moon')], [['holiday.final', 'mov'], ['.hidden', ''], ['Dr. Moon', '']]);
   assert.equal(became(100, 200), '100 B became 200 B');
   assert.equal(became(100, null), 'Ready');
 });

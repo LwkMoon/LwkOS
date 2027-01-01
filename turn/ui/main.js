@@ -1,5 +1,5 @@
 import { invoke } from './host.js';
-import { became, plain, size, wishes } from './say.js';
+import { became, less, parts, plain, size, wishes } from './say.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -12,11 +12,13 @@ const SIGNS = {
   Video: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.3v5.4l4.6-2.7z"/>', Sound: '<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>',
   Text: '<path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/>', Sheet: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M4 15h16M10 4v16"/>', Archive: '<rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v11h14V9M10 13h4"/>',
   Font: '<path d="M5 19l6-14h2l6 14M8 13h8"/>', Data: '<path d="M9 4c-4 0 0 8-4 8 4 0 0 8 4 8M15 4c4 0 0 8 4 8-4 0 0 8-4 8"/>', cross: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>', folder: '<path d="M3.5 18V6.5h6l2 2.5h9v9z"/>', bin: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',
+  on: '<path d="M5 12h13M13 7l5 5-5 5"/>', words: '<path d="M5 7V5h14v2M12 5v14M9 19h6"/>', clean: '<path d="M12 21s-6.500-5.800-6.500-11a6.500 6.500 0 0 1 11-4.700M18.400 9c.5 5-6.400 12-6.400 12M4 4l16 16"/>',
   turn: '<path d="M5 11a7 7 0 0 1 12.5-3.5L20 10M20 5v5h-5M19 13a7 7 0 0 1-12.5 3.5L4 14M4 19v-5h5"/>',
 };
 SIGNS.Pdf = SIGNS.Slides = SIGNS.Book = SIGNS.Subtitle = SIGNS.Text;
 const sign = (name) => el('span', { innerHTML: `<svg viewBox="0 0 24 24">${SIGNS[name] ?? SIGNS.Text}</svg>` }).firstChild;
 
+const GOALS = { docx: 'word', one: 'pdf', small: 'small', clean: 'clean', txt: 'text' };
 let files = [], about = { files: [], goals: [], office: true }, goal = '', wish = {}, jobs = [], fetching = '', turns = 0;
 
 function say(text) {
@@ -41,7 +43,8 @@ async function take(more) {
 const heavy = () => about.files.some((f) => ['Text', 'Sheet', 'Slides'].includes(f.kind) && !(/\.(txt|md|html?)$/i.test(f.name) && ['pdf', 'html'].includes(goal)));
 
 function draw() {
-  $('start').hidden = files.length > 0;
+  $('start').hidden = $('ways').hidden = files.length > 0;
+  $('all').classList.toggle('busy', files.length > 0);
   $('work').hidden = !files.length;
   $('files').replaceChildren(...about.files.slice(0, 40).map((f) => el('div', { className: 'file', title: f.file }, sign(f.kind), el('b', { textContent: f.name }), el('small', { textContent: f.size ? size(f.size) : '' }),
     el('button', { ariaLabel: `Take ${f.name} away`, onclick: () => { files = files.filter((x) => x !== f.file); files.length ? take([]) : draw(); } }, sign('cross')))),
@@ -108,15 +111,17 @@ async function start() {
 // ---- What is going on --------------------------------------------------------------------
 function drawJobs() {
   $('done').hidden = !jobs.length;
-  $('all').classList.toggle('calm', !jobs.length);
   $('jobs').replaceChildren(...[...jobs].reverse().map((j) => {
-    const name = j.made ? j.made.split('/').pop() : j.files[0].split('/').pop() + (j.files.length > 1 ? ` and ${j.files.length - 1} more` : '');
-    const word = { waits: 'Waits for its turn', works: j.far ? `${Math.round(j.far / 10)}%` : 'Works on it', done: became(j.before, j.after), failed: j.word }[j.state];
+    const [old, from] = parts(j.files[0]), [now, to] = j.made ? parts(j.made) : ['', ''];
+    const name = j.files.length > 1 && !now ? `${old} and ${j.files.length - 1} more` : now || old;
+    const word = { waits: 'Waits for its turn', works: 'Works on it', done: became(j.before, j.after), failed: j.word }[j.state];
     const nav = el('nav', {});
     if (j.state === 'done') nav.append(el('button', { title: 'Show in its folder', ariaLabel: 'Show in its folder', onclick: () => ask('folder', { file: j.made }) }, sign('folder')));
     if (j.state === 'waits' || j.state === 'works') nav.append(el('button', { title: 'Stop', ariaLabel: 'Stop', onclick: () => ask('stop', { id: j.id }).then(tick_) }, sign('cross')));
     const bar = j.state === 'works' && el('div', { className: j.far ? 'bar' : 'bar open' }, Object.assign(el('i'), { style: j.far ? `width:${j.far / 10}%` : '' }));
-    return el('div', { className: `row ${j.state}`, ondblclick: () => j.made && ask('open', { file: j.made }) }, el('div', { className: 'face', textContent: (j.made?.match(/\.(\w{1,5})$/)?.[1] ?? j.goal).toUpperCase() }), el('div', {}, el('b', { textContent: name }), el('p', { textContent: word })), nav, bar);
+    const told = j.state === 'works' ? (j.far ? `${Math.round(j.far / 10)}%` : '') : j.state === 'done' ? less(j.before, j.after) : '';
+    return el('div', { className: `row ${j.state}`, ondblclick: () => j.made && ask('open', { file: j.made }) }, el('span', { className: 'from', textContent: from || 'file' }), sign('on'), el('span', { className: 'from to', textContent: to || GOALS[j.goal] || j.goal }),
+      el('div', {}, el('b', { textContent: name }), el('p', { textContent: word })), told && el('em', { textContent: told }), bar, nav);
   }));
 }
 
@@ -171,14 +176,33 @@ function keep() {
   name.focus();
 }
 
-// The ring, as it looks at the cursor.
+// ---- Nothing chosen yet ----------------------------------------------------------------------
+// One click for what most people want. Files can be let go right on them, too.
+const QUICK = [
+  ['small', 'Video', 'Small enough to send', 'For mails and chats'], ['one', 'Pdf', 'All in one PDF', 'Photos and papers together'], ['jpg', 'Picture', 'Opens everywhere', 'iPhone photos to JPG'],
+  ['clean', 'clean', 'Forget the place', 'No location, no camera in it'], ['mp3', 'Sound', 'Only the sound', 'Video to MP3'], ['txt', 'words', 'Text from a picture', 'Ready to copy'],
+];
+async function begin(want, more) {
+  const f = more ?? (await ask('pick'));
+  if (!f.length) return;
+  goal = want;
+  await take(f);
+  // One paper alone needs no joining.
+  if (want === 'one' && goal !== want && about.goals.some((g) => g.id === 'pdf')) { goal = want = 'pdf'; draw(); }
+  if (goal !== want) say('These files cannot become that. Here is what they can be.');
+}
+$('quick').append(...QUICK.map(([id, face, name, word]) => { const b = el('button', { className: 'way', onclick: () => begin(id) }, el('span', { className: 'sq' }, sign(face)), el('span', {}, el('b', { textContent: name }), el('small', { textContent: word }))); b.dataset.goal = id; return b; }));
 {
-  const names = ['JPG', 'PNG', 'PDF', 'MP4', 'MP3', 'WORD', 'ZIP', 'GIF'];
-  const at = (a, r) => [100 + r * Math.sin(a), 100 - r * Math.cos(a)].map((n) => n.toFixed(1)).join(' ');
-  $('ring').innerHTML = names.map((n, i) => {
-    const a = ((i - 0.5) * Math.PI) / 4 + 0.03, b = ((i + 0.5) * Math.PI) / 4 - 0.03, m = (i * Math.PI) / 4;
-    return `<path class="${i ? '' : 'on'}" d="M${at(a, 44)}L${at(a, 92)}A92 92 0 0 1 ${at(b, 92)}L${at(b, 44)}A44 44 0 0 0 ${at(a, 44)}Z"/><text class="${i ? '' : 'on'}" x="${at(m, 69).split(' ')[0]}" y="${at(m, 69).split(' ')[1]}">${n}</text>`;
-  }).join('') + '<path class="moon" d="M114 104a15 15 0 1 1-17-19 12 12 0 0 0 17 19z"/>';
+  const list = [['jpg', 'Picture', 'JPG'], ['png', 'Picture', 'PNG'], ['pdf', 'Pdf', 'PDF'], ['mp4', 'Video', 'MP4'], ['mp3', 'Sound', 'MP3'], ['docx', 'words', 'WORD'], ['zip', 'Archive', 'ZIP'], ['gif', 'Picture', 'GIF']];
+  const at = (a, r) => [200 + r * Math.sin(a), 200 - r * Math.cos(a)].map((n) => n.toFixed(1)).join(' ');
+  $('ring').innerHTML = '<defs><radialGradient id="lit" gradientUnits="userSpaceOnUse" cx="200" cy="200" r="190"><stop offset=".45" stop-color="#d98f2b"/><stop offset="1" stop-color="#f4c877"/></radialGradient></defs>' + list.map(([id, face, name], i) => {
+    const m = (i * Math.PI) / 4, a = m - Math.PI / 8 + 0.021, b = m + Math.PI / 8 - 0.021, [x, y] = at(m, 138).split(' ').map(Number);
+    return `<g class="${id === 'pdf' ? 'on' : ''}" data-goal="${id}" role="button" tabindex="0" aria-label="${name}"><path d="M${at(a, 92)}L${at(a, 184)}A184 184 0 0 1 ${at(b, 184)}L${at(b, 92)}A92 92 0 0 0 ${at(a, 92)}Z"/><g class="s" transform="translate(${x - 11} ${y - 21}) scale(.92)">${SIGNS[face]}</g><text x="${x}" y="${y + 14}">${name}</text></g>`;
+  }).join('');
+  for (const g of $('ring').querySelectorAll('[data-goal]')) {
+    g.onclick = () => begin(g.dataset.goal);
+    g.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); begin(g.dataset.goal); } };
+  }
 }
 
 $('pick').onclick = $('more').onclick = async () => { const f = await ask('pick'); if (f.length) take(f); };
@@ -188,7 +212,7 @@ $('keep').onclick = keep;
 $('sweep').onclick = () => ask('clear').then(tick_);
 document.addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('over'); });
 document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('over'); });
-document.addEventListener('drop', async (e) => { e.preventDefault(); document.body.classList.remove('over'); const f = await ask('dropped'); if (f.length) take(f); });
+document.addEventListener('drop', async (e) => { e.preventDefault(); document.body.classList.remove('over'); const on = e.target.closest?.('[data-goal]')?.dataset.goal, f = await ask('dropped'); if (f.length) on ? begin(on, f) : take(f); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('sheet').hidden = true; });
 window.lwk.called = async () => { const f = await invoke('opened'); if (f.length) take(f); };
 window.lwk.called();

@@ -6,12 +6,23 @@ export function size(n) {
   return `${step && v < 99.95 ? v.toFixed(1).replace(/\.0$/, '') : Math.round(v)} ${['B', 'KB', 'MB', 'GB', 'TB'][step]}`;
 }
 
-/// "4.1 MB became 900 KB, 78% smaller"
+/// "4.1 MB became 900 KB"
 export function became(before, after) {
   if (!after) return 'Ready';
   if (!before) return size(after);
-  const less = Math.round((1 - after / before) * 100);
-  return `${size(before)} became ${size(after)}${less >= 3 ? `, ${less}% smaller` : ''}`;
+  return `${size(before)} became ${size(after)}`;
+}
+
+/// How much smaller it became, if that is worth a word.
+export function less(before, after) {
+  const n = before && after ? Math.round((1 - after / before) * 100) : 0;
+  return n >= 3 ? `${n}% smaller` : '';
+}
+
+/// "holiday.final.mov" is "holiday.final" and "mov".
+export function parts(file) {
+  const name = file.split('/').pop(), at = name.lastIndexOf('.');
+  return at > 0 && /^\w{1,5}$/.test(name.slice(at + 1)) ? [name.slice(0, at), name.slice(at + 1)] : [name, ''];
 }
 
 const SOUND = ['mp3', 'm4a', 'wav', 'flac', 'opus', 'ogg', 'aac', 'aiff', 'm4r', 'loud'];

@@ -33,7 +33,8 @@ fn door() -> Result<UnixStream, String> {
     }
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut c = Command::new(me);
-    c.arg("work").stdin(Stdio::null()).stdout(Stdio::null()).current_dir("/");
+    // Whoever reads what we say would otherwise wait until the worker rests, too.
+    c.arg("work").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).current_dir("/");
     // It stays when the window or the terminal is closed.
     std::os::unix::process::CommandExt::process_group(&mut c, 0);
     let mut child = c.spawn().map_err(|e| e.to_string())?;
