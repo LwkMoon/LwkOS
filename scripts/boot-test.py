@@ -2837,7 +2837,7 @@ def voice():
 
     # The small brain, and no internet.
     have = until_true(lambda: size("small/small.gguf") == "1280835840", 400)
-    check(have, "the small brain arrives")
+    check(have, f"the small brain arrives: {size('small/small.gguf')}, {inside('ls -l /home/lwk/.lwkbuddy/small | tail -3')}")
     print("      free: " + inside("free -m | sed -n 2p; df -h /home | tail -1").replace("\n", " | "))
     said = lambda: [json.loads(l) for l in inside(f"cat {home}/chat.jsonl 2> /dev/null").splitlines() if l.startswith("{")]
     def chat(words, name, most=90, aloud=True):

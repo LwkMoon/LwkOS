@@ -1,7 +1,7 @@
 //! The welcome and the guide: one layer over the whole screen, in a process of its own. Only its cards
 //! take the mouse. Everything else goes through to the desktop, so what it teaches is tried for real.
 
-use crate::{PAGE, pc, safe, senses, serve};
+use crate::{pc, safe, senses, serve};
 use gtk::prelude::*;
 use gtk::{cairo, gdk, gio, glib};
 use gtk_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
@@ -225,6 +225,7 @@ pub fn show(word: &str) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::PAGE;
 
     #[test]
     fn only_says_what_it_may() {
