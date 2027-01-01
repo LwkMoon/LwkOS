@@ -198,7 +198,7 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
       note({ none: 'He only sees what you hand him.', look: 'He can see your screen, find and read your files, and change nothing.', ask: 'He can use your apps and files for you, and asks before he starts and before anything he can\'t undo.', full: 'He can use, read and change anything you could. In apps he only asks before sending, paying or deleting.' }[s.access]),
       s.free && s.access !== 'none' ? note('What he sees goes to Google. On a free key, people at Google may read it and Google may learn from it. Keep private things closed, or use Claude Code.') : null,
       s.access === 'ask' || s.access === 'full' ? note('The edge of the screen glows while he uses it. Grab the mouse and he stops. Passwords he never types.') : null,
-      note(s.sky), group(row('book', 'Open his memory', act('memory')), row('come', 'Meet him again', act('meet'))),
+      note(s.sky), group(row('book', 'Open his memory', act('memory')), row('look', 'What he did on your PC', act('handslog')), row('come', 'Meet him again', act('meet'))),
       group(row('', 'Tell me about new versions', act('updates', true), { on: s.updates }), row('card', `Version ${s.version}`, act('version'), { side: 'look now' }))]],
     mind: (s) => ['His brain', [
       note('He needs one to chat. Reminders, music, files, games and everything else work without. You can switch whenever you like: he stays the same and remembers the same things.'),

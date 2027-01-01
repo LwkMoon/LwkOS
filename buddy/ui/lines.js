@@ -189,6 +189,7 @@ export const LINES = {
   step_scroll: ['scrolling...'],
   step_move: ['moving {x}...'],
   step_trash: ['putting {x} in the trash...'],
+  noLog: ['i haven\'t touched anything yet. my hands are clean.'],
   grabbed: ['ok ok. your mouse. i stopped.', 'hands up. i let go of everything.'],
   showLost: ['i lost it on the way to showing you. annoying.'],
   access_none: ['hands off. i only see what you hand me now.'],

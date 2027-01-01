@@ -59,6 +59,7 @@ pub fn call(name: &str, args: &Value) -> Result<Value, String> {
         "mind_install" => json!(claude::install()),
         "mind_keep" => return nothing(keep(args)),
         "mind_past" => past(),
+        "mind_open_log" => json!(reach::diary().is_file() && open(&reach::diary().display().to_string())),
         "mind_open_memory" => return nothing(open_memory()),
         "free_page" => json!(open("https://aistudio.google.com/apikey")),
         "free_key" => return nothing(gemini::take(text("key"))),

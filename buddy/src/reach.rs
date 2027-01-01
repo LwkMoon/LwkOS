@@ -473,8 +473,35 @@ fn words(text: impl Into<String>) -> Vec<Value> {
     vec![json!({ "type": "text", "text": text.into() })]
 }
 
+/// Everything he touches is written down, so it can be looked up later.
+pub fn diary() -> PathBuf {
+    pc::folder().join("hands.log")
+}
+
+fn write_down(what: &str, came: &Result<Vec<Value>, String>) {
+    const MOST: u64 = 400_000;
+    let (file, when) = (diary(), pc::said("date", &["+%Y-%m-%d %H:%M:%S"]).unwrap_or_default());
+    if std::fs::metadata(&file).is_ok_and(|m| m.len() > MOST) {
+        let _ = std::fs::rename(&file, file.with_extension("old.log"));
+    }
+    let how = came.as_ref().err().map_or("done", |e| e.lines().next().unwrap_or("did not work"));
+    let what = what.split_whitespace().collect::<Vec<_>>().join(" ");
+    let line = format!("{}  {}  ({how})\n", when.trim(), crate::brain::clip(&what, 200));
+    let open = std::fs::OpenOptions::new().create(true).append(true).open(file);
+    let _ = open.and_then(|mut f| f.write_all(line.as_bytes()));
+}
+
 /// Uses a tool. What comes back is for the brain: words, and sometimes a picture.
 pub fn act(name: &str, args: &Value, files: bool) -> Result<Vec<Value>, String> {
+    let mut what = String::new();
+    let came = attempt(name, args, files, &mut what);
+    if !what.is_empty() {
+        write_down(&what, &came);
+    }
+    came
+}
+
+fn attempt(name: &str, args: &Value, files: bool, what: &mut String) -> Result<Vec<Value>, String> {
     let _one = hold(&HANDS);
     let (level, allowed) = {
         let now = hold(&NOW);
@@ -502,6 +529,7 @@ pub fn act(name: &str, args: &Value, files: bool) -> Result<Vec<Value>, String> 
     };
     check(name, &front, thing.as_ref(), args)?;
     let (detail, last) = plan(name, args, &front, thing.as_ref());
+    what.clone_from(&detail);
     // Files only ask when they said they want to be asked. What can't be taken back in an app always does.
     let card = if tool.kind == Kind::Change { level == Access::Ask } else { last || !allowed };
     if card {

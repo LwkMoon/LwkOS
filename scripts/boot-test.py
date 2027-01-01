@@ -1346,6 +1346,8 @@ def hands():
     go([])
     time.sleep(6)
     shot("8-none")
+    print("      " + inside("cat /home/lwk/.lwkbuddy/hands.log").replace("\n", "\n      ")[:2500])
+    check("touch ~/by-hand" in inside("cat /home/lwk/.lwkbuddy/hands.log"), "what he did is written down")
     check("--mcp-config" not in inside("cat /tmp/claude-args") and "--safe-mode" in inside("cat /tmp/claude-args"), "without access he has no hands at all")
     print("      " + inside("journalctl -b --no-pager | grep -iE 'lwkbuddy|fake|a11y|at-spi' | tail -25").replace("\n", "\n      "))
     check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")

@@ -309,6 +309,7 @@ function choose(payload) {
   else if (kind === 'pet' && known(value)) { settings.pet = value; if (value !== 'none') announce('petHere'); }
   else if (kind === 'watch') sidekick.toggle();
   else if (kind === 'memory') invoke('mind_open_memory');
+  else if (kind === 'handslog') invoke('mind_open_log').then((there) => { if (!there) speech.say(line('noLog')); });
   else {
     if (kind === 'drive' || kind === 'home' || kind === 'sleep') talk.end();
     buddy.command(kind);
