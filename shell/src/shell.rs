@@ -894,11 +894,12 @@ impl Shell {
         self.front_key().is_some_and(|k| is_terminal(&k))
     }
 
-    /// In a terminal, Command and C must not stop the program.
+    /// In a terminal, Command and C must not stop the program. In LwkExplorer, Command and Backspace delete the file.
     fn fit_keys(&mut self) {
         let keys = match self.settings.mac_keys {
             false => "windows",
             true if self.in_terminal() => "terminal",
+            true if self.front_key().is_some_and(|k| k.contains("lwkexplorer")) => "files",
             true => "mac",
         };
         if keys != self.keys {
