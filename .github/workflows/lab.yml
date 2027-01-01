@@ -2,12 +2,18 @@ name: Lab
 on: { push: { branches: ["lab-*"] } }
 permissions: { contents: read }
 jobs:
-  say:
+  mind:
     runs-on: ubuntu-24.04
     container: debian:trixie
-    timeout-minutes: 30
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        model:
+          - unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_K_M.gguf
+          - unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf
+          - unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf
+          - unsloth/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_K_M.gguf
     steps:
       - uses: actions/checkout@v7
-      - run: sh lab/say.sh
-      - uses: actions/upload-artifact@v7
-        with: { name: voices, path: voices/ }
+      - run: sh lab/mind.sh "${{ matrix.model }}" bea78fd38b70c714edfe5ab838f9d9dd771ac14f
