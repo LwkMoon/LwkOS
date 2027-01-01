@@ -2,6 +2,7 @@ import { studio } from '../ui/studio.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { OTHERS } from '../ui/licenses.js';
 import { INKS, PLACES, SETS, ago, day, find, hour, long, rainbow, room, rows, told, turnOf } from '../ui/places.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -34,6 +35,17 @@ test('every page is in one group, and the small desktop is all of our own words'
   assert.equal(new Set(seen).size, 3);
   for (const s of [...seen, studio({ ...look, wall: 2, icons: 'original', left: false })]) assert.doesNotMatch(s, /undefined|null|NaN/);
   assert.match(studio({ ...look, wall: 2 }), /icon\/2"/);
+});
+
+test('everybody who made a part is named with terms and a page', () => {
+  const all = OTHERS.flatMap((g) => g[1]);
+  assert.ok(all.length > 40);
+  assert.equal(new Set(all.map((a) => a[0])).size, all.length);
+  for (const [name, what, terms, text, home] of all) {
+    assert.ok(what && terms, name);
+    assert.match(home, /^https:\/\/\S+$/, name);
+    assert.match(text, /^[a-zA-Z0-9.+\/-]*$/, name);
+  }
 });
 
 test('the search finds what people call it', () => {

@@ -1,5 +1,7 @@
 // What is on which page. A test checks that every switch of the desktop is here once.
 
+import { OTHERS } from './licenses.js';
+
 const on = (name, more = '') => ({ kind: 'switch', name, more });
 const one = (key, label, options, more = '') => ({ kind: 'one', key, label, options, more });
 const act = (label, word, what, more = '') => ({ kind: 'open', label, word, what, more });
@@ -10,7 +12,7 @@ export const SETS = [
   ['Look', 'Wallpaper, dock, notch', ['look', 'dock', 'bar', 'notch', 'desk', 'windows']],
   ['This PC', 'Screen, sound, battery', ['screen', 'phone', 'sound', 'power', 'keys', 'print']],
   ['You', 'Lwk, launcher, privacy', ['buddy', 'find', 'time', 'private', 'drive']],
-  ['Safe and fresh', 'Updates, backups, disk', ['updates', 'backups', 'space', 'about']],
+  ['Safe and fresh', 'Updates, backups, disk', ['updates', 'backups', 'space', 'about', 'licenses']],
 ];
 
 export const PLACES = [
@@ -203,6 +205,15 @@ export const PLACES = [
       act('Test drive', 'Start', 'drive', 'Moves everything for ten seconds and measures how smooth it is.'),
       { kind: 'reset', label: 'Start over', more: 'All switches as they were on the first day. Your files, apps and the buddy stay.' },
     ]],
+  ] },
+  { id: 'licenses', name: 'Licenses', icon: 'M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h5', about: 'LwkOS is free and open source, and so is what it stands on.', groups: [
+    ['', [
+      { kind: 'credit', label: 'LwkOS', more: 'Made by LwkMoon. MIT, LwkGlass is under the GPL 2 or later.', text: 'lwkshell', home: 'https://github.com/LwkMoon/LwkOS' },
+      { kind: 'credit', label: 'Small pieces in the Lwk apps', more: 'Libraries for Rust, with the terms of each one.', text: 'parts', home: '' },
+      { kind: 'credit', label: 'Everything that is installed', more: 'The terms of every single package, in a folder each.', text: 'all', home: '' },
+    ]],
+    ...OTHERS.map(([name, list]) => [name, list.map(([label, what, terms, text, home]) => ({ kind: 'credit', label, more: `${what}. ${terms}.`, text, home }))]),
+    ['', [{ kind: 'fact', label: 'The source code', more: 'That of LwkOS is on GitHub. That of every Debian package is at sources.debian.org, and apt source gets it too.' }]],
   ] },
 ];
 

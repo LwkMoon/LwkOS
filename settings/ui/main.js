@@ -120,6 +120,10 @@ const ROWS = {
   one: (row) => line(row, choose(row.label, row.options, String(desk.settings[row.key]), (v) => lwk(row.key, v))),
   open: (row) => line(row, el('button', { cls: 'act', 'data-key': row.label, onclick: () => invoke('open', { what: row.what }).catch(say) }, row.word)),
   fact: (row) => line(row),
+  credit: (row) => {
+    const go = (word, text, home) => el('button', { cls: 'act', 'data-key': `${row.label} ${word}`, 'aria-label': `${word}: ${row.label}`, onclick: () => invoke('license', { text, home }).catch(say) }, word);
+    return line(row, el('div', { cls: 'chips', style: 'flex-wrap: nowrap' }, row.home ? go('Page', '', row.home) : '', row.text ? go(row.text === 'all' ? 'Open' : 'Read', row.text, row.home) : ''));
+  },
   walls: () => {
     const now = desk.settings.wallpaper;
     const first = desk.walls[0]?.path;

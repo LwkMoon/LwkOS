@@ -82,6 +82,18 @@ Description: $4
 END
     dpkg-deb --root-owner-group --build "$root" "out/$1_${version}_amd64.deb"
 }
+# The terms of the libraries inside a program have to come with it.
+parts() { # its folder, its package
+    mkdir -p "out/pack/$2/usr/share/doc/$2"
+    crates=${CARGO_HOME:-$HOME/.cargo}/registry/src
+    (cd "$1" && cargo tree --locked -e normal --prefix none -f '{p}|{l}|{r}') | sed 's/ (\*)$//' | sort -u | while IFS='|' read -r name terms home; do
+        case $name in *"("*) continue ;; esac
+        printf '%s\n%s, for %s\n%s\n%s\n\n' "----------------------------------------" "$name" "$2" "${terms:-See its page}" "$home"
+        for text in "$crates"/*/"${name% v*}-${name#* v}"/[Ll][Ii][Cc][Ee][Nn][CcSs][Ee]*; do [ -f "$text" ] && cat "$text" && echo; done
+        :
+    done > "out/pack/$2/usr/share/doc/$2/parts.txt"
+    [ -s "out/pack/$2/usr/share/doc/$2/parts.txt" ] || { echo "no parts of $2" >&2; exit 1; }
+}
 rm -rf out/pack
 
 if [ -n "$shell" ]; then
@@ -108,6 +120,7 @@ if [ -n "$shell" ]; then
     chmod 644 out/pack/lwkshell/usr/share/lwkos/emoji.txt
     grep -c . out/pack/lwkshell/usr/share/lwkos/emoji.txt
     grep -m3 -E 'tears of joy|Pakistan|red heart' out/pack/lwkshell/usr/share/lwkos/emoji.txt
+    parts shell lwkshell
     pack lwkshell x11 "libc6, libxkbcommon0, dbus-bin, libkf6config-bin, fonts-ibm-plex, wl-clipboard, curl, xdg-utils, fonts-noto-color-emoji, ffmpegthumbnailer, pipewire-bin, wireplumber, libkscreen-bin, espeak-ng, qt6-wayland, tesseract-ocr, gstreamer1.0-tools, gstreamer1.0-pipewire, gstreamer1.0-plugins-good, gstreamer1.0-plugins-ugly, gstreamer1.0-libav" "The desktop of LwkOS" LICENSE
 fi
 
@@ -218,6 +231,7 @@ if [ -n "$buddy" ]; then
     "$small/llama-server" --help 2>&1 | grep -m3 -E -- '--no-slots|--reasoning-budget |--jinja'
     # KWin only lets him look at the screen because this file asks for it.
     install -Dm644 buddy/data/lwkbuddy.desktop out/pack/lwkbuddy/usr/share/applications/lwkbuddy.desktop
+    parts buddy lwkbuddy
     pack lwkbuddy x11 "at-spi2-core, espeak-ng, $onnx, libc6, libstdc++6, network-manager, libwebkit2gtk-4.1-0, libgtk-3-0t64, libgtk-layer-shell0, fonts-ibm-plex, fonts-noto-color-emoji, curl, foot, gstreamer1.0-plugins-good, libglib2.0-bin, lwkglass, lwkshell, pipewire-bin, unzip, wireplumber, wl-clipboard, xdg-utils" "Lwk, the buddy who lives on the desktop" LICENSE
 fi
 if [ -n "$monitor" ]; then
@@ -230,6 +244,7 @@ if [ -n "$monitor" ]; then
     )
     install -Dm755 monitor/target/release/lwkmonitor out/pack/lwkmonitor/usr/bin/lwkmonitor
     install -Dm644 monitor/data/lwkmonitor.desktop out/pack/lwkmonitor/usr/share/applications/lwkmonitor.desktop
+    parts monitor lwkmonitor
     pack lwkmonitor x11 "libc6, libwebkit2gtk-4.1-0, libgtk-3-0t64, fonts-ibm-plex, xdg-utils" "The task manager of LwkOS" LICENSE
 fi
 if [ -n "$store" ]; then
@@ -245,6 +260,7 @@ if [ -n "$store" ]; then
     install -Dm644 store/data/lwkstore.desktop out/pack/lwkstore/usr/share/applications/lwkstore.desktop
     install -Dm755 store/data/lwk-maker out/pack/lwkstore/usr/libexec/lwk-maker
     install -Dm644 store/data/io.github.lwkmoon.LwkStore.policy out/pack/lwkstore/usr/share/polkit-1/actions/io.github.lwkmoon.LwkStore.policy
+    parts store lwkstore
     pack lwkstore x11 "libc6, libwebkit2gtk-4.1-0, libgtk-3-0t64, curl, flatpak, fonts-ibm-plex, gpg, gzip, pkexec, polkitd, xdg-utils" "The app store of LwkOS" LICENSE
 fi
 if [ -n "$settings" ]; then
@@ -265,6 +281,7 @@ if [ -n "$settings" ]; then
     for file in lwk-update@.service lwk-update.service lwk-update.timer lwk-started.service lwk-history.service lwk-history.timer lwk-charge.service lwk-speed@.service lwk-repair.target lwk-repair.service; do install -Dm644 settings/data/$file out/pack/lwksettings/usr/lib/systemd/system/$file; done
     for file in lwk-news.path lwk-news.service lwk-backup.service lwk-backup.timer lwk-drive.service; do install -Dm644 settings/data/$file out/pack/lwksettings/usr/lib/systemd/user/$file; done
     install -Dm644 settings/data/49-lwk-update.rules out/pack/lwksettings/usr/share/polkit-1/rules.d/49-lwk-update.rules
+    parts settings lwksettings
     pack lwksettings x11 "libc6, libwebkit2gtk-4.1-0, libgtk-3-0t64, fonts-ibm-plex, libkf6config-bin, libnotify-bin, fuse3, lwkshell, pciutils, polkitd, rclone, restic, systemd, udisks2, whiptail, xdg-utils, xkb-data" "Everything in LwkOS that can be changed" LICENSE
 fi
 if [ -n "$get" ]; then
@@ -280,6 +297,7 @@ if [ -n "$get" ]; then
     install -Dm644 get/data/lwkget-wake.desktop out/pack/lwkget/etc/xdg/autostart/lwkget-wake.desktop
     # The button for browsers, which LwkGet hands out.
     for file in get/data/button/*; do install -Dm644 "$file" "out/pack/lwkget/usr/share/lwkget/button/${file##*/}"; done
+    parts get lwkget
     pack lwkget x11 "aria2, ffmpeg, fonts-ibm-plex, libc6, libcurl4t64, libglib2.0-bin, libgtk-3-0t64, libnotify-bin, libssl3t64, libwebkit2gtk-4.1-0, python3, quickjs, xdg-utils" "Gets files, videos, songs and torrents" LICENSE
 fi
 if [ -n "$turn" ]; then
@@ -297,6 +315,7 @@ if [ -n "$turn" ]; then
     install -Dm644 turn/data/lwkturn.desktop out/pack/lwkturn/usr/share/applications/lwkturn.desktop
     install -Dm644 turn/data/lwkturn.svg out/pack/lwkturn/usr/share/icons/hicolor/scalable/apps/lwkturn.svg
     install -Dm644 turn/data/lwk-turn-watch.service out/pack/lwkturn/usr/lib/systemd/user/lwk-turn-watch.service
+    parts turn lwkturn
     pack lwkturn x11 "ffmpeg, fonts-ibm-plex, imagemagick, libarchive-tools, libc6, libgtk-3-0t64, libheif-plugin-aomenc, libheif-plugin-x265, libnotify-bin, librsvg2-bin, libwebkit2gtk-4.1-0, pkexec, potrace, python3-brotli, python3-fonttools, python3-pymupdf, python3-yaml, tesseract-ocr, tesseract-ocr-eng, tesseract-ocr-urd, xdg-utils" "Turns files into other files" LICENSE
 fi
 if [ -n "$paper" ]; then
@@ -313,6 +332,7 @@ if [ -n "$paper" ]; then
     install -Dm644 paper/data/lwkpaper.desktop out/pack/lwkpaper/usr/share/applications/lwkpaper.desktop
     install -Dm644 paper/data/lwkpaper.svg out/pack/lwkpaper/usr/share/icons/hicolor/scalable/apps/lwkpaper.svg
     # The helper for papers comes with LwkTurn.
+    parts paper lwkpaper
     pack lwkpaper x11 "cups-client, fontconfig, fonts-crosextra-caladea, fonts-crosextra-carlito, fonts-dancingscript, fonts-ibm-plex, fonts-liberation, imagemagick, libc6, libgtk-3-0t64, libwebkit2gtk-4.1-0, lwkturn, python3-pymupdf, tesseract-ocr, xdg-utils" "Reads, marks, edits, fills in and signs PDFs" LICENSE
 fi
 if [ -n "$vault" ]; then
@@ -325,6 +345,7 @@ if [ -n "$vault" ]; then
     )
     install -Dm755 vault/target/release/lwkvault out/pack/lwkvault/usr/bin/lwkvault
     install -Dm644 vault/data/lwkvault.desktop out/pack/lwkvault/usr/share/applications/lwkvault.desktop
+    parts vault lwkvault
     pack lwkvault x11 "libc6, libwebkit2gtk-4.1-0, libgtk-3-0t64, fonts-ibm-plex, fonts-jetbrains-mono, keepassxc-minimal" "Your passwords and codes in one encrypted file" LICENSE
 fi
 if [ -n "$files" ]; then
@@ -337,6 +358,7 @@ if [ -n "$files" ]; then
     install -Dm755 files/target/release/LwkExplorer out/pack/lwkexplorer/usr/bin/lwkexplorer
     install -Dm644 files/data/lwkexplorer.desktop out/pack/lwkexplorer/usr/share/applications/lwkexplorer.desktop
     install -Dm644 files/assets/logo.svg out/pack/lwkexplorer/usr/share/icons/hicolor/scalable/apps/lwkexplorer.svg
+    parts files lwkexplorer
     pack lwkexplorer x11 "libc6, libwayland-client0, libwayland-egl1, libxkbcommon0, libegl1, libgl1, ffmpegthumbnailer, fonts-ibm-plex, fonts-material-design-icons-iconfont, libarchive-tools, libglib2.0-bin, libnotify-bin, librsvg2-bin, poppler-utils, shared-mime-info, udisks2, unzip, xdg-utils" "The file explorer of LwkOS" files/LICENSE
 fi
 if [ -n "$ask" ]; then
@@ -349,6 +371,7 @@ if [ -n "$ask" ]; then
     install -Dm755 ask/target/release/lwkask out/pack/lwkask/usr/bin/lwkask
     install -Dm755 ask/data/lwk-android out/pack/lwkask/usr/libexec/lwk-android
     install -Dm644 ask/data/lwk-open.desktop out/pack/lwkask/usr/share/applications/lwk-open.desktop
+    parts ask lwkask
     pack lwkask x11 "libc6, flatpak, libfuse2t64, libgtk-3-0t64, libgtk-layer-shell0, fonts-ibm-plex, pkexec, polkitd, unzip" "Asks for the password, and before a program from somewhere is opened" LICENSE
 fi
 find out/pack -type f -exec ls -l {} +
