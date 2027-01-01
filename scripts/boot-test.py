@@ -1426,7 +1426,9 @@ def mirror():
 def android():
     """An .apk is opened for the first time. Android arrives, and the app gets a window."""
     inside("mkfs.ext4 -q /dev/vda; mkdir -p /var/lib/waydroid; mount /dev/vda /var/lib/waydroid")
-    print("      " + inside("curl -fsSL -o /home/lwk/Downloads/F-Droid.apk https://f-droid.org/F-Droid.apk 2>&1 || (apt-get install -y -qq curl > /dev/null 2>&1; curl -fsSL -o /home/lwk/Downloads/F-Droid.apk https://f-droid.org/F-Droid.apk); chown lwk: /home/lwk/Downloads/F-Droid.apk; ls -l /home/lwk/Downloads", 120))
+    url, sum_, _ = afar("fdroid")
+    said = inside(f"curl -fsSL -o /home/lwk/Downloads/F-Droid.apk {url}; chown lwk: /home/lwk/Downloads/F-Droid.apk; sha256sum /home/lwk/Downloads/F-Droid.apk | cut -d' ' -f1", 120)
+    check(said == sum_, f"F-Droid is the file of its maker: {said}")
     open_it = lambda file: inside(as_user(f"systemd-run --user --quiet xdg-open {file}") + " 2>&1")
     # On a stick nobody asks for a password. An installed system does.
     inside("for f in $(grep -rl 'Result.YES' /etc/polkit-1/rules.d /usr/share/polkit-1/rules.d); do dpkg -S $f > /dev/null 2>&1 || rm $f; done; sleep 2")
@@ -1469,7 +1471,7 @@ def android():
     check(until_true(lambda: "newpipe" in there(), 60), f"NewPipe opens: {there()[:300]}")
     time.sleep(15)
     shot("android-7-newpipe")
-    print("      " + inside("ls /home/lwk/.local/share/applications; sha256sum /home/lwk/Downloads/F-Droid.apk").replace("\n", " "))
+    print("      " + inside("ls /home/lwk/.local/share/applications").replace("\n", " "))
     mirror()
     print("      " + inside("ls /home/lwk/.local/share/applications; free -m; df -h /var/lib/waydroid; systemctl --no-pager status waydroid-container | tail -5; tail -40 /var/lib/waydroid/waydroid.log | cut -c1-200; dpkg -l | grep -E 'bpo13|waydroid' | cut -c1-100").replace("\n", "\n      "))
     inside(as_user("waydroid session stop"), 60)

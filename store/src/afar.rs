@@ -112,7 +112,7 @@ const ALL: [Afar; 6] = [
         version: "2.0.3",
         url: "https://f-droid.org/repo/org.fdroid.fdroid_2000053.apk",
         size: 12_774_751,
-        sum: "0000000000000000000000000000000000000000000000000000000000000000",
+        sum: "dac55a0d17b1edf7e7286b48cfbd70c7c52fbb32a00af062c68830a437c47959",
         entry: "waydroid.org.fdroid.fdroid.desktop",
     },
     Afar {
