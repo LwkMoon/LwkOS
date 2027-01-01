@@ -18,7 +18,7 @@ export const CHAPTERS = [
   ] },
   { id: 'dock', name: 'Dock and launcher', icon: 'open', stops: [
     stop('dock', 'dock', 'the dock. click an app to open it, click it again to put it away. the icons swell under the mouse, and the dot under one means it\'s open.', { quick: true, about: ['dock', 'open an app', 'swell', 'dots'], switches: ['swell', 'labels', 'dots'] }),
-    stop('aside', 'dock', 'make a window as large as it gets and the dock steps aside. touch the lower edge with the mouse and it\'s back. a switch makes it stay.', { quick: true, about: ['dock is gone', 'where is the dock', 'hide the dock', 'dock disappeared', 'maximize', 'maximise'], switches: ['aside'] }),
+    stop('aside', 'dock', 'a window that fills the screen gets all of it, and the dock steps aside. touch the lower edge and it\'s back.', { about: ['dock is gone', 'where is the dock', 'hide the dock', 'dock disappeared', 'maximize', 'maximise'], switches: ['aside'] }),
     stop('pin', 'dock', 'right click an app in the dock to keep it there or take it out. middle click opens one more window.', { about: ['pin', 'keep in dock', 'remove from dock', 'add to dock', 'new window'] }),
     stop('launcher', 'dock', 'tap the windows key. that\'s the launcher. type and press enter. it opens apps, does sums, and knows your projects.', { quick: true, about: ['launcher', 'find an app', 'search', 'start menu', 'calculator', 'sum', 'project'], switches: ['find_projects'], keys: ['Windows + Space'] }),
     stop('downloads', 'dock', 'the last thing in the dock is your downloads, sorted by kind. drag one out, or click it to open it.', { about: ['download', 'stack'], switches: ['downloads'] }),
