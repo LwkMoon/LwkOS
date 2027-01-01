@@ -440,13 +440,22 @@ def store():
     shot("1-launcher")
     keys("ret")
     check(until_true(lambda: "lwkstore" in there(), 15), f"the launcher asks the store for what is not here: {list(there())}")
+    folder = "/home/lwk/.local/share/flatpak"
+    log = "journalctl -b --no-pager | grep -oE 'lwkstore: [0-9]+ apps' | head -1"
+    check(until_true(lambda: inside(log), 10), f"its list of apps is there at once: {inside(log)}")
     time.sleep(2)
     shot("2-first-time")
-    folder = "/home/lwk/.local/share/flatpak"
-    check(until_true(lambda: inside(f"ls {folder}/appstream/flathub/x86_64/active 2> /dev/null | grep -c appstream.xml || true") not in ("", "0"), 240), "the list of apps arrives")
-    time.sleep(12)
-    shot("3-list")
-    print("      " + inside(f"ls -l {folder}/appstream/flathub/x86_64/active/; du -sh {folder}").replace("\n", "\n      "))
+    # And without any internet. That is how it hung for an hour on a slow line.
+    inside(as_user("lwkstore") + " > /dev/null 2>&1 & sleep 1; pkill -x lwkstore; sleep 1; nmcli networking off")
+    inside(as_user("systemd-run --user --quiet lwkstore"))
+    time.sleep(6)
+    first = shot("3-list")
+    check(gold(first, (0, 30, WIDTH, HEIGHT - 80)) > 1500 and len(set(first.resize((136, 76)).getdata())) > 400, "it shows its front page without internet")
+    inside(as_user("pkill -x lwkstore"))
+    inside("nmcli networking on; sleep 4")
+    inside(as_user("systemd-run --user --quiet lwkstore supertux"))
+    check(until_true(lambda: "lwkstore" in there(), 15), "and opens again")
+    time.sleep(6)
     for word in ("supertux", "opera", "discord", "claude", "minecraft"):
         found = inside(as_user(f"lwkstore --find {word}"), 60)
         print(f"      {word}:\n        " + "\n        ".join(line[:150] for line in found.split("\n")[:6]))

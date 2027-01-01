@@ -45,7 +45,11 @@ export const icon = (id, name) => {
   if (own) { box.className = 'pic own'; box.replaceChildren(drawn(own[3])); return box; }
   if (SIGNS[id]) { box.className = 'pic sign'; box.style.background = SIGNS[id][0]; box.replaceChildren(drawn(SIGNS[id][1])); }
   const img = el('img', { alt: '', loading: 'lazy', src: `icon/${id}`, onload: () => { box.className = 'pic'; box.style.background = ''; box.replaceChildren(img); } });
-  img.onerror = () => {};
+  // Not on this PC yet: it is fetched, and the letter stays until then.
+  img.onerror = async () => {
+    img.onerror = null;
+    if (!id.startsWith('lwk.') && await invoke('icon', { id }).catch(() => false)) img.src = `icon/${id}?new`;
+  };
   // Loading only starts for pictures that are in the page.
   if (img.loading) { img.loading = 'eager'; }
   return box;
@@ -244,7 +248,7 @@ async function show(to) {
 function missing() {
   const job = state.jobs.get(''), runs = job && ['waits', 'runs'].includes(job.state);
   if (runs) return [head('One moment'), el('p', { className: 'none load' }, el('span', { className: 'spin' }), 'Getting the list of apps from Flathub. Only the first time.')];
-  return [head('Almost there', job?.state === 'failed' ? job.why : ''), el('p', { className: 'none' }, 'LwkStore shows the apps of Flathub, the biggest place for Linux apps. It needs their list once, about 15 MB.'),
+  return [head('Almost there', job?.state === 'failed' ? job.why : ''), el('p', { className: 'none' }, 'LwkStore shows the apps of Flathub, the biggest place for Linux apps. It needs their list once, about 12 MB.'),
     el('button', { className: 'more', onclick: load }, 'Get the list')];
 }
 async function load() {
@@ -284,8 +288,9 @@ addEventListener('keydown', (e) => {
   await Promise.all([own(), learn()]);
   if (state.ready) {
     await called();
-    // The list is refreshed quietly, for the next look.
+    // The list is refreshed quietly, for the next look. First what you came for.
     fresh();
+    setTimeout(() => invoke('newer').catch(console.error), 20_000);
   } else await load();
   try { const { busy } = await invoke('jobs'); if (busy) follow(); } catch { /* No work, then. */ }
 })();

@@ -4,6 +4,7 @@
 mod afar;
 mod catalog;
 mod makers;
+mod shelf;
 mod work;
 
 #[path = "../../shell/src/apps.rs"]
@@ -15,7 +16,6 @@ mod frame;
 use catalog::App;
 use serde_json::{Value, json};
 use std::collections::HashSet;
-use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -63,20 +63,11 @@ fn main() {
 /// Does something with all apps. They are read when they are needed first.
 fn with<T>(what: impl FnOnce(&[App]) -> T) -> Result<T, String> {
     let mut held = LIST.lock().unwrap_or_else(PoisonError::into_inner);
-    let folder = work::shelf().ok_or("no home")?;
-    let plain = folder.join("appstream.xml");
-    let packed = folder.join("appstream.xml.gz");
-    let file = if plain.exists() { plain } else { packed };
-    let age = fs::metadata(&file).and_then(|m| m.modified()).map_err(|_| "no list")?;
+    let (file, age) = shelf::list().ok_or("no list")?;
     if held.0 != Some(age) {
-        let list = if file.extension().is_some_and(|e| e == "gz") {
-            let mut unpack = Command::new("gzip").arg("-dc").arg(&file).stdout(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
-            let list = unpack.stdout.take().map(|out| catalog::read(BufReader::new(out))).unwrap_or_default();
-            let _ = unpack.wait();
-            list
-        } else {
-            catalog::read(BufReader::new(File::open(&file).map_err(|e| e.to_string())?))
-        };
+        let mut unpack = Command::new("gzip").arg("-dc").arg(&file).stdout(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+        let list = unpack.stdout.take().map(|out| catalog::read(BufReader::new(out))).unwrap_or_default();
+        let _ = unpack.wait();
         eprintln!("lwkstore: {} apps", list.len());
         // Once is enough, unless somebody already has the other one.
         let own = PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share/flatpak/app");
@@ -91,9 +82,7 @@ fn picture(id: &str) -> Option<frame::Picture> {
     if !work::is_id(id) {
         return None;
     }
-    let icons = work::shelf()?.join("icons");
-    let read = |id: &str| ["128x128", "64x64"].iter().find_map(|size| fs::read(icons.join(size).join(format!("{id}.png"))).ok());
-    Some((read(id).or_else(|| makers::like(id).iter().find_map(|id| read(id)))?, "image/png"))
+    Some((shelf::icon(id).or_else(|| makers::like(id).iter().find_map(|id| shelf::icon(id)))?, "image/png"))
 }
 
 fn names(list: &Value) -> Vec<&str> {
@@ -117,6 +106,10 @@ fn installed() -> Result<Value, String> {
 }
 
 fn updates() -> Result<Value, String> {
+    // Nothing of Flathub is here yet, so nothing of it can be old.
+    if !work::knows() {
+        return Ok(json!([]));
+    }
     let text = work::ask(&["remote-ls", "--user", "--updates", "--columns=application,name,version,download-size"])?;
     let mut seen = HashSet::new();
     let rows = work::table(&text).into_iter().filter(|r| seen.insert(r.join("\t")));
@@ -163,10 +156,14 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
         // Asked for on its own, because it needs the internet.
         "cost" if work::is_id(text("id")) => {
             let id = text("id");
+            work::know()?;
             let said = work::ask(&["remote-info", "--user", "flathub", id])?;
             let reach = work::ask(&["remote-info", "--user", "--show-metadata", "flathub", id]).unwrap_or_default();
             Ok(json!({ "load": work::fact(&said, "Download"), "disk": work::fact(&said, "Installed"), "reach": reach, "room": room() }))
         }
+        // A picture that is not on this PC yet, and a newer list. Both take a moment.
+        "icon" => Ok(json!(work::is_id(text("id")) && !text("id").starts_with("lwk.") && shelf::bring(text("id")))),
+        "newer" => Ok(json!(!work::busy() && shelf::refresh(false).unwrap_or(false))),
         "installed" => installed(),
         "updates" => updates(),
         "add" => work::add(text("what"), text("id")).map(|()| Value::Null),
