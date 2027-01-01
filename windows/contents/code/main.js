@@ -1,8 +1,12 @@
 // Picture in picture. Browsers open a small window for a video, which this
 // puts into a corner. Any other window can be made small with a key.
+//
+// And new windows open above the dock, not behind it.
 
 const NAME = /^(picture[ -]in[ -]picture|video pop-?out)$/i;
 const GAP = 16;
+// The dock with the air around it.
+const DOCK = 76;
 
 // What a small window was like before.
 const before = new Map();
@@ -77,8 +81,26 @@ function watch(window) {
     look();
 }
 
+// Only when it opens. Where you move it later is your business.
+function clearDock(window) {
+    const first = (workspace.screenOrder ?? workspace.screens)[0];
+    if (!window.normalWindow || !window.moveable || window.transient || window.fullScreen || window.output !== first || isSmall(window)) {
+        return;
+    }
+    const all = room(window), at = window.frameGeometry, free = all.height - DOCK;
+    // One that is as wide as the screen wants all of it.
+    if (at.width >= all.width - 20 || at.y + at.height <= all.y + free) {
+        return;
+    }
+    const height = window.resizeable ? Math.min(at.height, Math.max(free, 400)) : at.height;
+    put(window, at.x, all.y + Math.max(0, (free - height) / 2), at.width, height);
+}
+
 workspace.windowList().forEach(watch);
-workspace.windowAdded.connect(watch);
+workspace.windowAdded.connect(window => {
+    watch(window);
+    clearDock(window);
+});
 workspace.windowRemoved.connect(window => before.delete(window.internalId.toString()));
 
 registerShortcut("LwkPictureInPicture", "Picture in picture for the window in front", "Meta+Shift+P", () => {
