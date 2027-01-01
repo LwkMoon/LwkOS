@@ -67,6 +67,12 @@ if INNER:
     if mode == "buddy":
         for name, words in (("wake", "Hey buddy. Turn on seconds."), ("talk", "Open terminal."), ("other", "The weather is nice today, and I like my bike.")):
             subprocess.check_call(["espeak-ng", "-v", "en-us", "-s", "145", "-w", f"{share}/{name}.wav", words])
+            # It starts to play a moment before it reaches the microphone, and the first word must not be lost.
+            with wave.open(f"{share}/{name}.wav") as said:
+                how, sound = said.getparams(), said.readframes(said.getnframes())
+            with wave.open(f"{share}/{name}.wav", "wb") as said:
+                said.setparams(how)
+                said.writeframes(bytes(how.framerate * 2) + sound)
     Image.radial_gradient("L").resize((300, 300)).convert("RGB").save(f"{share}/cover.png")
     swipe = os.path.join(os.path.dirname(os.path.abspath(__file__)), "swipe.c")
     subprocess.run(["gcc", "-O1", "-static", "-o", f"{share}/swipe", swipe], check=True)
@@ -1225,7 +1231,7 @@ for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
     [ -n "$from" ] && [ -n "$to" ] && pw-link "$from" "$to" && echo "$from > $to" && break
     sleep 0.1
 done
-timeout 2 pw-record --target pretend --rate 16000 --channels 1 --format s16 /tmp/said.wav
+timeout 4 pw-record --target pretend --rate 16000 --channels 1 --format s16 /tmp/said.wav
 wait
 ''')
         speak = lambda name: inside(as_user(f"sh /run/share/speak.sh {name}") + " 2>&1; od -An -v -t d2 -j 44 /tmp/said.wav | awk '{ for (i = 1; i <= NF; i++) { v = $i < 0 ? -$i : $i; if (v > m) m = v } } END { print \"loudest \" m }'", 60).replace("\n", " ")
@@ -1257,6 +1263,9 @@ wait
         time.sleep(1.2)
         shot("12-asked")
         speak("talk")
+        time.sleep(1)
+        shot("12-wish")
+        print("      it reached him as: " + inside(as_user("lwkbuddy hears /tmp/said.wav") + " 2>&1", 60).replace("\n", " "))
         check(until_true(lambda: int(inside("pgrep -c -x foot || true")) > int(before), 25), "the keys, and a wish said out loud")
         shot("12-opened")
         # Typed into the terminal that has just been opened.
