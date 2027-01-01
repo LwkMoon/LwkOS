@@ -15,7 +15,8 @@ os.makedirs(out, exist_ok=True)
 # These boot without the start menu and can be asked from inside.
 INNER = mode in ("direct", "screens", "buddy", "hands", "monitor", "store", "files", "android", "looks", "sleep", "repair", "install", "install-bios")
 out = os.path.abspath(out)
-WIDTH, HEIGHT = 1366, 768
+# The plain graphics card that can sleep only knows widths of whole eights.
+WIDTH, HEIGHT = 1360 if mode == "sleep" else 1366, 768
 qmp_path = f"/tmp/lwk-{mode}.sock"
 serial = f"{out}/serial.log"
 
