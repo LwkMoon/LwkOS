@@ -100,6 +100,7 @@ export const PLACES = [
       { kind: 'fact', label: 'The weather', more: 'The place you typed, to open-meteo.com. Nothing until there is one.' },
       { kind: 'fact', label: 'Your builds', more: 'The name you typed, to api.github.com. Nothing until there is one.' },
       { kind: 'fact', label: 'Album covers', more: 'Fetched from the address the player gives. The switch is on the page of the notch.' },
+      { kind: 'fact', label: 'Updates', more: 'Once a day the lists of Debian are fetched. The switch is on the page of the updates.' },
       { kind: 'fact', label: 'LwkStore', more: 'Fetches the list of all apps. Searching stays on this PC.' },
       { kind: 'fact', label: 'The buddy', more: 'What you write to him goes to the brain you picked. Without a brain nothing goes anywhere. What you say out loud is turned into words on this PC.' },
     ]],
@@ -107,6 +108,14 @@ export const PLACES = [
   ] },
   { id: 'time', name: 'Time', icon: 'M12 4a8 8 0 100 16 8 8 0 000-16zM12 8v4l3 2', about: '', groups: [
     ['', [own('zone', 'Time zone', 'clock city region')]],
+  ] },
+  { id: 'updates', name: 'Updates', icon: 'M20 11a8 8 0 10-2.3 6.3M20 5v6h-6', about: 'Before each update LwkOS keeps a copy of the system, so that you can go back.', groups: [
+    ['', [own('news', 'Updates of the system', 'update upgrade debian security new version')]],
+    ['As it was before', [own('older', 'Older copies', 'undo an update go back snapshot restore roll back')]],
+    ['', [
+      act('Updates of your apps', 'Open', 'lwkstore', 'What came from LwkStore is updated there.'),
+      { kind: 'fact', label: 'LwkOS itself', more: 'These updates come from Debian. New versions of LwkOS are not offered here yet.' },
+    ]],
   ] },
   { id: 'about', name: 'About', icon: 'M12 4a8 8 0 100 16 8 8 0 000-16zM12 11v5M12 8h.01', about: '', groups: [
     ['', [own('about', 'About this PC', 'version processor memory disk graphics kernel')]],
@@ -117,6 +126,16 @@ export const PLACES = [
     ]],
   ] },
 ];
+
+/** `2027-01-03_14-05` for people. */
+export function day(id) {
+  const [, y, m, d, h, min] = /^(\d{4})-(\d\d)-(\d\d)_(\d\d)-(\d\d)/.exec(id) ?? [];
+  if (!y) return id;
+  return `${Number(d)} ${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][m - 1]}, ${h}:${min}`;
+}
+
+/** How long ago something was, from seconds. */
+export const ago = (then, now) => now - then < 90 ? 'just now' : `${long(now - then).split(',')[0]} ago`;
 
 /** Every row, with the page it is on. */
 export const rows = () => PLACES.flatMap((p) => p.groups.flatMap(([group, list]) => list.map((row) => ({ ...row, place: p, group }))));

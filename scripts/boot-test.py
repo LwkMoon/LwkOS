@@ -688,6 +688,61 @@ def install():
     check(inside("systemctl --failed --no-legend | grep -vc lwktest || true") == "0", "everything that should run runs")
     check(inside("runuser -u moon -- sudo -n true 2>&1 | grep -c password") == "1", "being admin needs the password")
 
+    # An update, and back again. One small package says that it is older than it is.
+    start_unit = lambda word, wait=60: inside(as_user(f"systemctl --no-ask-password start 'lwk-update@{word}.service'") + " 2>&1", wait)
+    problem = lambda: inside("cat /var/lib/lwk-update/problem 2> /dev/null")
+    inside("sed -i '/^Package: hostname$/,/^$/s/^Version: .*/Version: 3.0/' /var/lib/dpkg/status; echo before > /etc/lwk-test; cp /etc/lwk-test /home/moon/kept")
+    print("      " + start_unit("check", 120))
+    check("hostname" in inside("cat /var/lib/lwk-update/news"), f"an update is found: {problem()}")
+    check("denied" in inside(as_user("systemctl --no-ask-password start lwk-update@snapshot.service") + " 2>&1").lower()
+          or "authentication" in inside(as_user("systemctl --no-ask-password start lwk-update@snapshot.service") + " 2>&1").lower(), "only what is allowed can be started")
+    inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwksettings updates") + " > /dev/null 2>&1 &")
+    time.sleep(8)
+    shot("60-updates")
+    print("      " + start_unit("install", 400))
+    time.sleep(3)
+    shot("61-updated")
+    tell("cat /var/lib/lwk-update/news /var/lib/lwk-update/last; tail -5 /var/lib/lwk-update/log; ls -la /.snapshots /boot/older /boot/older/*; df -h /boot | tail -1; grep -a 'as it was' -A12 /boot/grub/grub.cfg")
+    copies = inside("ls /.snapshots | grep -v txt").split()
+    check(problem() == "" and inside("dpkg-query -W -f '${Version}' hostname") != "3.0", f"the update is installed: {problem()}")
+    check(len(copies) == 1, f"there is a copy of before: {copies}")
+    inside("echo after > /etc/lwk-test; echo after > /home/moon/kept; sync")
+
+    def again(name):
+        """Restarts, gets past the password and waits for the desktop."""
+        inside("sync")
+        serve()
+        inside("rm -f /run/share/out-do-*; (sleep 1; systemctl reboot) > /dev/null 2>&1 &", 5)
+        time.sleep(12)
+        begun, typed = time.time(), False
+        while time.time() - begun < (150 if kvm else 700):
+            time.sleep(2)
+            image = shot(name)
+            if image.size == (WIDTH, HEIGHT) and gold(image, BAR) > 150 and (typed or time.time() - begun > 60):
+                time.sleep(8)
+                return True
+            field = gold(image, (image.width // 2 - 150, image.height // 2 + 100, image.width // 2 - 110, image.height // 2 + 190))
+            if not typed and (field > 60 if moon else time.time() - begun > 20 and "0" not in inside_soon("pgrep -c kscreenlocker")):
+                time.sleep(3)
+                write(secret)
+                keys("ret")
+                typed = True
+        return False
+    if copies:
+        print("      " + start_unit(f"back:{copies[0]}"))
+        check(again("62-older"), f"it starts as it was: {problem()}")
+        check("lwk.older" in inside("cat /proc/cmdline") and inside("cat /etc/lwk-test") == "before", "this is the system of before the update")
+        check(inside("cat /home/moon/kept") == "after", "the files of now are still there")
+        inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwksettings updates") + " > /dev/null 2>&1 &")
+        time.sleep(8)
+        shot("63-older-page")
+        print("      " + start_unit("keep", 120))
+        check(problem() == "", f"it can be kept: {problem()}")
+        check(again("64-kept"), "and it starts")
+        check("lwk.older" not in inside("cat /proc/cmdline") and inside("cat /etc/lwk-test") == "before", "the older one is the system now")
+        check("subvol=/@" in inside("findmnt -no OPTIONS /").replace("subvol=@", "subvol=/@"), "and it is in its usual place")
+        tell("btrfs subvolume list / | cut -c1-120; ls /boot; cat /boot/grub/grubenv | head -4; systemctl --failed --no-legend; journalctl -b -p err --no-pager | tail -12 | cut -c1-170")
+
 def monitor():
     """LwkMonitor: opens, shows the truth, and ends what it is told to end."""
     def there():

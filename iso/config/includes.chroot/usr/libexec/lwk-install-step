@@ -43,6 +43,15 @@ last)
         sed -i "/^#*$name=/d" /etc/default/grub
         echo "$line" >> /etc/default/grub
     done
+    if [ -z "$efi" ]; then
+        # An update of GRUB has to know where it is, or it cannot be installed.
+        disk=$(lsblk -nspo NAME,TYPE "$(findmnt -nvo SOURCE /boot)" | awk '$2 == "disk" { print $1; exit }' | tr -dc 'a-zA-Z0-9/')
+        for link in /dev/disk/by-id/*; do
+            case $link in *-part*) continue ;; esac
+            [ "$(readlink -f "$link")" = "$disk" ] && disk=$link && break
+        done
+        echo "grub-pc grub-pc/install_devices multiselect $disk" | debconf-set-selections
+    fi
     mkdir -p /boot/grub/themes
     cp -r /usr/share/grub/themes/lwk /boot/grub/themes/
     if [ -n "$efi" ]; then

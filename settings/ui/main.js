@@ -1,5 +1,5 @@
 import { invoke } from './host.js';
-import { PLACES, find, hour, long, room } from './places.js';
+import { PLACES, ago, day, find, hour, long, room } from './places.js';
 
 const $ = (id) => document.getElementById(id);
 const page = $('page'), search = $('find').querySelector('input');
@@ -48,7 +48,7 @@ function once(name) {
 // ---- Rows --------------------------------------------------------------------
 
 const line = (row, control, tall = false) => el('div', { cls: tall ? 'line tall' : 'line' },
-  el('div', {}, el('b', {}, label(row)), row.more && !['walls', 'about', 'hours', 'warmth', 'zone', 'layouts', 'projects', 'touchpad', 'mouse'].includes(row.kind) ? el('p', {}, row.more) : ''), control ?? '');
+  el('div', {}, el('b', {}, label(row)), row.more && !['walls', 'about', 'news', 'older', 'hours', 'warmth', 'zone', 'layouts', 'projects', 'touchpad', 'mouse'].includes(row.kind) ? el('p', {}, row.more) : ''), control ?? '');
 const toggle = (name, on, change) => el('button', { cls: 'toggle', role: 'switch', 'aria-checked': String(!!on), 'aria-label': name, 'data-key': name, onclick: () => change(!on) });
 const choose = (name, options, now, change) => el('div', { cls: 'pickone', role: 'radiogroup', 'aria-label': name },
   options.map(([value, word]) => el('button', { role: 'radio', 'aria-checked': String(value === now), 'data-key': `${name} ${value}`, onclick: () => value !== now && change(value) }, word)));
@@ -143,8 +143,45 @@ const ROWS = {
     return facts.filter((f) => f[1]).map(([name, text]) => el('div', { cls: 'line' }, el('div', {}, el('b', {}, name)), el('span', { cls: 'side told' }, text)))
       .concat(it.stick ? line({ label: 'Install LwkOS', more: 'Puts it on a disk of this PC, so that everything stays. It asks before it touches anything.' }, el('button', { cls: 'act', 'data-key': 'install', onclick: () => invoke('open', { what: 'install' }).catch(say) }, 'Install')) : []);
   },
+  news: () => {
+    const it = once('updates');
+    if (!it) return line({ label: 'Looking' });
+    const does = (what) => learn('updates', 'update', { what });
+    const daily = line({ label: 'Look once a day', more: 'It only looks. Nothing is installed before you say so.' }, toggle('Look once a day', it.daily, (on) => does(on ? 'daily' : 'never')));
+    if (it.stick) return line({ label: 'Not on a stick', more: 'What is installed here would be gone after a restart. Once LwkOS is on a disk, its updates are here.' });
+    if (it.runs) return line({ label: `This is LwkOS as it was on ${day(it.runs)}`, more: it.doing ? `${it.doing}.` : it.problem || (it.restart ? 'Restart once, then it is the system.' : 'Restart, and the newer one is back. Or keep this one, and the newer one is gone.') },
+      it.doing ? '' : it.restart ? again() : el('button', { cls: 'act', 'data-key': 'keep', onclick: () => ask('Keep this one?', 'This copy becomes the system, and the updates after it are gone. Your files stay as they are.', 'Keep it', () => does('keep')) }, 'Keep this one'));
+    if (it.doing) return el('div', { cls: 'line tall' }, el('div', {}, el('b', {}, it.doing), el('p', {}, it.doing === 'Installing' ? 'You can go on with what you do. Please leave the PC on.' : 'This takes a moment.')), el('progress', { max: 100, value: it.part ?? null, 'aria-label': it.doing }));
+    const list = it.news.length, when = it.asked ? `Asked ${ago(it.asked, Date.now() / 1000)}.` : 'Not asked yet.';
+    return [
+      line({ label: it.restart ? 'Ready after a restart' : list ? (list === 1 ? 'One update' : `${list} updates`) : it.asked ? 'Everything is up to date' : 'Updates of the system', more: it.problem || (it.restart ? 'The new versions are used then.' : when) },
+        el('div', { cls: 'chips' }, it.restart ? again() : '', el('button', { cls: 'act', 'data-key': 'check', onclick: () => does('check') }, 'Look now'), list ? el('button', { cls: 'act', 'data-key': 'install updates', onclick: () => does('install') }, 'Install') : '')),
+      list ? el('div', { cls: 'line tall' }, el('div', { cls: 'found' }, it.news.map((n) => el('div', { cls: 'new' }, n.name, el('small', {}, n.old ? `${n.old} to ${n.new}` : n.new))))) : '',
+      daily,
+    ].filter(Boolean);
+  },
+  older: () => {
+    const it = once('updates');
+    if (!it) return line({ label: 'Looking' });
+    if (!it.older.length) return line({ label: 'No copies yet', more: it.stick ? 'There are none on a stick.' : 'The first one is made before the first update. The three newest stay.' });
+    return it.older.map(({ id, why }) => line({ label: day(id), more: id === it.runs ? 'This one runs now.' : `${why || 'A copy'}. Also in the menu at the start of the PC.` },
+      id === it.runs || it.runs || it.doing ? '' : el('div', { cls: 'chips' },
+        el('button', { cls: 'act', 'data-key': `back ${id}`, onclick: () => ask(`Go back to ${day(id)}?`, 'LwkOS restarts as it was then. Your files stay as they are now. If all is well you can keep it, and if not, the next restart brings you back here.', 'Restart into it', async () => {
+          try { await invoke('update', { what: `back:${id}` }); await invoke('restart'); } catch (e) { say(e); }
+        }) }, 'Go back'),
+        el('button', { cls: 'act', 'data-key': `forget ${id}`, onclick: () => ask('Delete this copy?', `You cannot go back to ${day(id)} after that. The system of now stays as it is.`, 'Delete', () => learn('updates', 'update', { what: `forget:${id}` })) }, 'Delete'))));
+  },
   reset: (row) => line(row, el('button', { cls: 'act', 'data-key': 'reset', onclick: () => ask('Start over?', 'The look, all switches, the apps in the dock and the wallpaper go back to how they were on the first day. The pictures you added stay in their folder.', 'Start over', () => lwk('reset')) }, 'Start over')),
 };
+
+const again = () => el('button', { cls: 'act', 'data-key': 'restart', onclick: () => ask('Restart now?', 'Save what is open first.', 'Restart', () => invoke('restart').catch(say)) }, 'Restart');
+
+// While something is installed, the page follows it.
+setInterval(async () => {
+  if (place !== 'updates' || search.value || !known.updates || !$('ask').hidden) return;
+  const now = await invoke('updates').catch(() => null);
+  if (now && JSON.stringify(now) !== JSON.stringify(known.updates)) { known.updates = now; draw(); }
+}, 1200);
 
 async function add(file) {
   if (!file) return;
@@ -193,7 +230,7 @@ function go(id) {
   place = id;
   search.value = '';
   // Things that can be plugged in and out are asked for again.
-  for (const name of ['pads', 'about']) delete known[name];
+  for (const name of ['pads', 'about', 'updates']) delete known[name];
   draw();
   page.scrollTop = 0;
 }

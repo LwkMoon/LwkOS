@@ -29,5 +29,7 @@ mkdir -p /usr/share/lwkos/boot
 (cd /usr/share/lwkos/boot && apt-get download grub-pc grub-efi-amd64)
 ls -l /usr/share/lwkos/boot /usr/share/grub/themes/lwk
 update-initramfs -u -k all
+systemctl enable lwk-update.timer lwk-started.service
+systemctl --global enable lwk-news.path
 systemctl enable greetd.service keyd.service lwk-keys.socket nftables.service
 systemctl set-default graphical.target

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PLACES, find, hour, long, room, rows } from '../ui/places.js';
+import { PLACES, ago, day, find, hour, long, room, rows } from '../ui/places.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const rust = read('../../shell/src/settings.rs');
@@ -41,6 +41,11 @@ test('numbers for people', () => {
   assert.deepEqual([hour('7'), hour('0730'), hour('19.30'), hour('24:00'), hour('x')], ['07:00', '07:30', '19:30', null, null]);
   assert.deepEqual([room(16 * 1024 ** 3, 1024), room(8246337208, 1024), room(238e9), room(512e6), room(0)], ['16 GB', '7.7 GB', '238 GB', '512 MB', '']);
   assert.deepEqual([long(5), long(60), long(3700), long(90000 + 86400)], ['a moment', '1 minute', '1 hour, 1 minute', '2 days, 1 hour']);
+});
+
+test('copies of the system have a day', () => {
+  assert.deepEqual([day('2027-01-03_14-05'), day('2027-12-24_09-30-12'), day('no')], ['3 January, 14:05', '24 December, 09:30', 'no']);
+  assert.deepEqual([ago(100, 130), ago(0, 3700), ago(0, 300)], ['just now', '1 hour ago', '5 minutes ago']);
 });
 
 test('nothing in the texts is unclear', () => {

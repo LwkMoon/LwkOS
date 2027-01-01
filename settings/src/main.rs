@@ -2,6 +2,7 @@
 //! a web page. The desktop's own things go through `lwk`, the same command
 //! that works in a terminal, so there is only one place that knows the rules.
 
+mod fresh;
 mod pc;
 
 #[path = "../../monitor/src/frame.rs"]
@@ -63,6 +64,9 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
         "zones" => Ok(json!(run(Command::new("timedatectl").arg("list-timezones"))?.lines().collect::<Vec<_>>())),
         "set_zone" => pc::set_zone(text("name")).map(|()| json!(pc::zone())),
         "about" => Ok(pc::about()),
+        "updates" => Ok(fresh::state()),
+        "update" => fresh::start(text("what")).map(|()| fresh::state()),
+        "restart" => run(Command::new("systemctl").args(["--no-ask-password", "reboot"])).map(|_| json!(true)),
         _ => Err("no such thing".into()),
     }
 }

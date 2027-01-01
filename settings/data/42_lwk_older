@@ -1,0 +1,23 @@
+#!/bin/sh
+# The start menu also offers the system as it was before the last updates.
+set -e
+. /usr/share/grub/grub-mkconfig_lib
+[ -d /boot/older ] || exit 0
+disk=$(findmnt -no UUID / || true)
+[ -n "$disk" ] || exit 0
+for dir in $(ls -rd /boot/older/*/ 2> /dev/null); do
+    id=$(basename "$dir")
+    kernel=$(ls "$dir"vmlinuz-* 2> /dev/null | head -1)
+    start=$(ls "$dir"initrd.img-* 2> /dev/null | head -1)
+    [ -n "$kernel" ] && [ -n "$start" ] || continue
+    day=$(date -d "$(echo "$id" | cut -c1-10)" "+%-d %B" 2> /dev/null || echo "$id")
+    at=$(echo "$id" | cut -c12-16 | tr - :)
+    echo "Found the system of $day, $at" >&2
+    echo "menuentry 'LwkOS as it was on $day, $at' --id 'lwk-older-$id' {"
+    prepare_grub_to_access_device "$(grub-probe --target=device /boot)" | sed 's/^/	/'
+    cat << END
+	linux	$(make_system_path_relative_to_its_root "$kernel") root=UUID=$disk ro rootflags=subvol=@snapshots/$id ${GRUB_CMDLINE_LINUX} ${GRUB_CMDLINE_LINUX_DEFAULT} lwk.older=$id
+	initrd	$(make_system_path_relative_to_its_root "$start")
+}
+END
+done

@@ -1,0 +1,11 @@
+[Unit]
+Description=Looks for updates once a day
+ConditionKernelCommandLine=!boot=live
+
+[Timer]
+OnBootSec=8min
+OnUnitActiveSec=1d
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

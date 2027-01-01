@@ -1,0 +1,11 @@
+[Unit]
+Description=Remembers that LwkOS came up
+ConditionPathExists=/boot/grub/grubenv
+After=greetd.service
+
+[Service]
+Type=simple
+ExecStart=/bin/sh -c 'sleep 15; systemctl is-active -q greetd && grub-editenv /boot/grub/grubenv unset lwk_trying'
+
+[Install]
+WantedBy=graphical.target

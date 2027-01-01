@@ -1,0 +1,8 @@
+[Unit]
+Description=Hears when there are updates
+
+[Path]
+PathChanged=/var/lib/lwk-update/news
+
+[Install]
+WantedBy=default.target

@@ -95,6 +95,7 @@ export const CHAPTERS = [
     stop('switches', 'left', 'almost everything i showed you can be turned off. click the moon, then switches for the quick ones, or settings for everything.', { quick: true, about: ['turn off', 'disable', 'switches', 'options'] }),
     stop('settings', 'dock', 'lwksettings has it all in one window, with a search. your own wallpaper, how the trackpad scrolls, more languages for the keyboard, when the night light comes, the time zone, and what is inside this pc.', { about: ['settings', 'preferences', 'control panel', 'trackpad speed', 'time zone', 'mouse speed', 'scroll the other way'] }),
     stop('languages', null, 'you can type in more than one language. add urdu or hindi in the settings, then control, windows key and k goes to the next one.', { about: ['keyboard language', 'layout', 'urdu', 'hindi', 'type in'], keys: ['Control + Windows + K'] }),
+    stop('updates', null, 'updates are in lwksettings. i never install one by myself. before each, lwkos keeps a copy of the system, and you can go back to it. your files stay.', { about: ['update', 'upgrade', 'undo an update', 'go back to an older', 'snapshot'] }),
     stop('missing', null, 'to be honest: no windows or android apps yet. moon is on it. ask me again after an update.', { quick: true, about: ['exe', 'apk', 'android app', 'windows app', 'windows program', 'game'] }),
     stop('done', null, 'that\'s all of it. "show me around" in my menu opens any part again. or just ask me how something works.', { quick: true }),
   ] },

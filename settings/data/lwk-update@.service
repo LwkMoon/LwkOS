@@ -1,0 +1,10 @@
+[Unit]
+Description=LwkOS updates: %i
+After=network-online.target
+
+[Service]
+Type=oneshot
+TimeoutStartSec=infinity
+ExecStart=/usr/bin/systemd-inhibit --what=shutdown:sleep:handle-lid-switch --who=LwkOS --why="The system is being updated" /usr/libexec/lwk-update %i
+Nice=10
+IOSchedulingClass=idle
