@@ -2208,6 +2208,7 @@ def phone():
     say("kdeconnect.telephony", event="ringing", contactName="Mom", phoneNumber="+10000")
     time.sleep(2)
     shot("14-call")
+    check("kdeconnectd" not in inside(as_user("lwk windows")) and "Daemon" not in inside(as_user("lwk windows")), "no window of KDE Connect stays open after a file")
     say("kdeconnect.telephony", event="ringing", contactName="Mom", phoneNumber="+10000", isCancel=True)
 
     # The phone is the touchpad and the keyboard, if the switch for it is on.

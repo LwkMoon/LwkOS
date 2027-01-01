@@ -58,7 +58,12 @@ def offer(send, path):
     plain, _ = door.accept()
     with secure(True).wrap_socket(plain, server_side=True) as s:
         s.sendall(data)
-        s.unwrap()
+        # A phone says goodbye and hangs up. The PC only closes its side after that.
+        s.settimeout(1)
+        try:
+            s.unwrap()
+        except OSError:
+            pass
     door.close()
 
 def talk(plain):
