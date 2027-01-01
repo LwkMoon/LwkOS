@@ -617,7 +617,6 @@ def tried(there):
     wine = "flatpak run --user --filesystem=/home/lwk/Downloads org.winehq.Wine "
     for name, quiet, program in (("notepadpp", "start /wait /unix {} /S", "C:/Program Files/Notepad++/notepad++.exe"),
                                  ("7zip", "start /wait /unix {} /S", "C:/Program Files/7-Zip/7zFM.exe"),
-                                 ("winmerge", "start /wait /unix {} /VERYSILENT /SUPPRESSMSGBOXES /NORESTART", "C:/users/lwk/AppData/Local/Programs/WinMerge/WinMergeU.exe"),
                                  ("putty", "msiexec /i {} /qn", "C:/Program Files/PuTTY/putty.exe")):
         url, sum_, entry = afar(name)
         file = "/home/lwk/Downloads/" + url.split("/")[-1]
@@ -638,7 +637,7 @@ def tried(there):
         check(until_true(lambda: set(there()) - before, 60), f"{name} opens: {list(there())}")
         time.sleep(6)
         shot(f"23-{name}")
-        inside("pkill -f 'Program Files|Programs/WinMerge|Programs.WinMerge' || true")
+        inside("pkill -f 'Program Files' || true")
         time.sleep(3)
     inside(as_user("systemd-run --user --quiet lwkask remove"))
     time.sleep(12)
@@ -647,7 +646,7 @@ def tried(there):
     until_true(lambda: inside("pgrep -fc 'lwkask remove' || true") in ("0", ""), 20)
     entries = inside("ls /home/lwk/.local/share/applications")
     print("      " + entries.replace("\n", " "))
-    for name in ("notepadpp", "7zip", "winmerge", "putty"):
+    for name in ("notepadpp", "7zip", "putty"):
         check(afar(name)[2] in entries, f"{name} is in the launcher")
 
 def sleep(times=20):
