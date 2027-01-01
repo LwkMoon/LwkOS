@@ -1,8 +1,13 @@
 //! The quick ears of Lwk. It reads sounds and writes down the words, one line for each, until
-//! nothing comes any more: `lwk-quick MODEL VOICES`.
+//! nothing comes any more: `lwk-quick MODEL VOICES [URDU]`. With the third one it knows Urdu and Hindi
+//! too, and works out by itself which one somebody speaks.
+//!
+//! A line is the language, a tab, the words, a tab, and the words as the English ears heard them.
 //!
 //! A sound is two numbers of four bytes, how long the words to expect are and how long the sound is,
 //! and then both: the words in lines, the sound in 16 bits, 16000 times a second.
+
+mod roman;
 
 use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -25,11 +30,11 @@ fn size(from: &mut impl Read) -> io::Result<usize> {
     if size > MOST { Err(io::ErrorKind::InvalidData.into()) } else { Ok(size) }
 }
 
-fn words(models: &Models, expect: &str, sound: &[u8]) -> Result<String, String> {
+fn words(models: &Models, lang: &str, expect: &str, sound: &[u8]) -> Result<String, String> {
     let mut pcm: Vec<f32> = sound.chunks_exact(2).map(|s| f32::from(i16::from_le_bytes([s[0], s[1]])) / 32_768.0).collect();
     // A moment of silence, so that the last word is over.
     pcm.extend([0.0; 4_800]);
-    let mut all = Transcription::new(models, "en", DEFAULT_BEAM)?;
+    let mut all = Transcription::new(models, lang, DEFAULT_BEAM)?;
     let expect: Vec<&str> = expect.lines().filter(|l| !l.trim().is_empty()).collect();
     all.set_context_phrases(&expect, 0.0);
     all.push(&pcm);
@@ -46,15 +51,19 @@ fn words(models: &Models, expect: &str, sound: &[u8]) -> Result<String, String> 
 
 fn main() {
     let files: Vec<String> = env::args().skip(1).collect();
-    let [model, voices] = &files[..] else {
-        eprintln!("lwk-quick MODEL VOICES");
+    let [model, voices, urdu @ ..] = &files[..] else {
+        eprintln!("lwk-quick MODEL VOICES [URDU]");
         process::exit(2);
     };
-    let mut models = Models::load_file(model, voices).unwrap_or_else(|e| {
-        eprintln!("{e}");
-        process::exit(1);
-    });
-    models.set_threads(thread::available_parallelism().map_or(1, |n| n.get()).div_ceil(2).min(4));
+    let open = |model: &str| {
+        let mut models = Models::load_file(model, voices).unwrap_or_else(|e| {
+            eprintln!("{e}");
+            process::exit(1);
+        });
+        models.set_threads(thread::available_parallelism().map_or(1, |n| n.get()).div_ceil(2).min(4));
+        models
+    };
+    let (english, urdu) = (open(model), urdu.first().map(|m| open(m)));
 
     // Whoever waits for the words should not wait forever.
     static SINCE: AtomicU64 = AtomicU64::new(0);
@@ -74,12 +83,18 @@ fn main() {
         let Ok(sound) = size(&mut from) else { break };
         let (Ok(expect), Ok(sound)) = (block(&mut from, expect), block(&mut from, sound)) else { break };
         SINCE.store(start.elapsed().as_secs().max(1), Relaxed);
-        let text = words(&models, &String::from_utf8_lossy(&expect), &sound).unwrap_or_else(|e| {
-            eprintln!("{e}");
-            String::new()
-        });
+        let hear = |models: &Models, lang: &str| {
+            words(models, lang, &String::from_utf8_lossy(&expect), &sound).unwrap_or_else(|e| {
+                eprintln!("{e}");
+                String::new()
+            })
+        };
+        let plain = hear(&english, "en");
+        // Who talks English gets English letters from both, and then the English ears know better.
+        let other = urdu.as_ref().map(|m| hear(m, "hi")).filter(|t| roman::share(t) >= 0.25);
+        let (lang, text) = other.map_or(("en", plain.clone()), |t| ("ur", roman::roman(&t)));
         SINCE.store(0, Relaxed);
-        if writeln!(to, "{text}").and_then(|()| to.flush()).is_err() {
+        if writeln!(to, "{lang}\t{text}\t{plain}").and_then(|()| to.flush()).is_err() {
             break;
         }
     }

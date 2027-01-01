@@ -177,6 +177,8 @@ if [ -n "$buddy" ]; then
         export RUSTUP_HOME="$PWD/out/rust" CARGO_HOME="$PWD/out/cargo" RUSTUP_INIT_SKIP_PATH_CHECK=yes
         ./out/rustup-init -q -y --no-modify-path --profile minimal --default-toolchain 1.92.0 >out/rustup.log 2>&1 || { cat out/rustup.log; exit 1; }
         cd buddy/quick
+        "$CARGO_HOME/bin/cargo" test --release --locked --offline >test.log 2>&1 || { tail -40 test.log; exit 1; }
+        grep "test result" test.log
         "$CARGO_HOME/bin/cargo" build --release --locked --offline 2>&1 | tail -5
     )
     install -Dm755 buddy/quick/target/release/lwk-quick "$ears/lwk-quick"

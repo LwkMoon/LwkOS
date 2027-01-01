@@ -156,14 +156,16 @@ impl Early {
         if self.0.is_none() {
             let (tape, hint, words) = (louder(tape), hint.to_string(), words.to_string());
             self.0 = Some(thread::spawn(move || {
-                let first = quick::hear(&tape, &words);
-                if let Some(text) = &first {
-                    let sure = called(text, &words).is_some_and(|rest| rest.is_empty() || whole(&rest));
-                    if sure || !sharp() || !maybe(text, &words) {
-                        return first;
-                    }
+                let Some(first) = quick::hear(&tape, &words) else { return whisper(&tape, &hint) };
+                if first.urdu {
+                    return Some(named(&first, &words));
                 }
-                whisper(&tape, &hint).or(first)
+                let text = first.text;
+                let sure = called(&text, &words).is_some_and(|rest| rest.is_empty() || whole(&rest));
+                if sure || !sharp() || !maybe(&text, &words) {
+                    return Some(text);
+                }
+                whisper(&tape, &hint).or(Some(text))
             }));
         }
     }
@@ -571,14 +573,24 @@ impl Drop for Sheet {
     }
 }
 
+/// Urdu with his name in front, the way you wrote the name. The Urdu ears spell it as they like, so
+/// when only the English ones know it, it takes the place of as many words.
+fn named(heard: &quick::Heard, words: &str) -> String {
+    if called(&heard.text, words).is_some() || called(&heard.english, words).is_none() {
+        return heard.text.clone();
+    }
+    let rest: Vec<&str> = heard.text.split_whitespace().skip(words.split_whitespace().count()).collect();
+    format!("{words}, {}", rest.join(" "))
+}
+
 /// None when he could not listen at all. An empty answer means there were no words.
 fn understand(sound: &[u8], hint: &str) -> Option<String> {
-    let first = quick::hear(sound, "");
-    // A short wish that makes sense needs no second look.
-    if first.as_deref().is_some_and(whole) || (first.is_some() && !sharp()) {
-        return first;
+    let Some(first) = quick::hear(sound, "") else { return whisper(sound, hint) };
+    // A short wish that makes sense needs no second look, and the sharp ears only know English.
+    if first.urdu || whole(&first.text) || !sharp() {
+        return Some(first.text);
     }
-    whisper(sound, hint).or(first)
+    whisper(sound, hint).or(Some(first.text))
 }
 
 fn whisper(sound: &[u8], hint: &str) -> Option<String> {
@@ -621,13 +633,14 @@ fn whisper(sound: &[u8], hint: &str) -> Option<String> {
 
 /// `lwkbuddy hears FILE`: says what he makes of a recording, to find out why he does not understand.
 pub fn hears(file: &str) {
+    quick::widen(quick::wide());
     let Ok(all) = fs::read(file) else { return println!("no such file") };
     let sound = all.get(44..).unwrap_or_default();
     println!("{:.1} s, a voice: {}", sound.len() as f32 / 32_000.0, has_voice(sound));
     let sound = louder(sound);
     for (name, ears) in [("quick", true), ("sharp", false), ("quick again", true)] {
         let start = Instant::now();
-        let words = if ears { quick::hear(&sound, "") } else { whisper(&sound, HINT) };
+        let words = if ears { quick::hear(&sound, "").map(|h| h.text) } else { whisper(&sound, HINT) };
         println!("{name}: {words:?} in {} ms", start.elapsed().as_millis());
     }
     println!("words: {:?}", understand(&sound, HINT));
@@ -890,6 +903,15 @@ pub fn get() -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn his_name_counts_in_urdu_too() {
+        let heard = |text: &str, english: &str| quick::Heard { text: text.into(), urdu: true, english: english.into() };
+        let rest = |text, english| called(&named(&heard(text, english), "hey buddy"), "hey buddy");
+        assert_eq!(rest("hey buddy, awaz kam karo.", "Hey buddy, our cam.").as_deref(), Some("awaz kam karo."));
+        assert_eq!(rest("he wadi awaz kam karo.", "Hey buddy, our cam.").as_deref(), Some("awaz kam karo."));
+        assert_eq!(rest("aaj mausam kaisa hai", "Edge mouse some."), None);
+    }
 
     #[test]
     fn a_name_he_half_heard_is_worth_a_second_look() {

@@ -210,6 +210,8 @@ export const LINES = {
   deaf: ['i have no ears yet. right click me, settings, talk out loud. or type.'],
   earsGet: ['ok. getting ears. 60 mb. talk amongst yourselves.'],
   earsDone: ['new ears. say something. i dare you.', 'whoa. i can hear your fan. and your thoughts. mostly the fan.'],
+  urduGet: ['ok. learning urdu. 32 mb. ek minute.'],
+  urduDone: ['ho gaya. ab urdu mein baat karo.', 'done. i speak roman urdu now. bolo.'],
   earsFail: ['the new ears didn\'t arrive. try again later?'],
   earsFull: ['no room for new ears. your disk is packed.'],
 

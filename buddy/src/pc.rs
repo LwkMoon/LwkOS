@@ -3,7 +3,7 @@
 //! just shown.
 
 use crate::apps::{self, App};
-use crate::{brain, checkup, disk, ears, hands, mail, mouth, parse, who, work};
+use crate::{brain, checkup, disk, ears, hands, mail, mouth, parse, quick, who, work};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
@@ -104,7 +104,16 @@ pub fn call(name: &str, args: &Value) -> Answer {
             Value::Null
         }
         "ears_level" => json!(ears::level()),
-        "ears_state" => json!({ "ready": ears::ready(), "sharp": ears::sharp() }),
+        "ears_state" => json!({ "ready": ears::ready(), "sharp": ears::sharp(), "urdu": quick::wide() }),
+        "ears_urdu" => {
+            quick::widen(args["on"] == true);
+            Value::Null
+        }
+        "ears_urdu_get" => return quick::get(),
+        "ears_urdu_forget" => {
+            quick::forget();
+            Value::Null
+        }
         "ears_get" => return ears::get(),
         "wake" => ears::wake(args),
         // New versions of him come with the rest of the system.

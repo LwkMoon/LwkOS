@@ -19,7 +19,7 @@ export const DONE = Symbol('done');
 /** The others are functions, because they are all made at the same time. */
 export function createSkills({ buddy, speech, talk, settings, effects, menu, soul, hands, sidekick, save }) {
   let taste = new Taste(null), names = null, namesAt = 0, tuneAt = 0, saidAt = 0, volume = null, asked = 0;
-  let files = [], found = '', scan = null, looking = false, filming = false, scene = 'dance', film_ = null, ears = false, sharp = '', wakeWhy = '';
+  let files = [], found = '', scan = null, looking = false, filming = false, scene = 'dance', film_ = null, ears = false, sharp = '', urdu = '', wakeWhy = '';
   const say = (text) => { speech.say(text, talk.open); speech.slow = true; };
   const face = (name, seconds = 5) => buddy.feel(FACES[name], seconds);
   const keep = () => invoke('store_save', { name: 'songs', value: taste.save() }).catch(console.error);
@@ -31,11 +31,12 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
       const how = await invoke('ears_state');
       ears = !!how?.ready;
       if (how?.sharp) sharp = 'on';
+      if (how?.urdu) { urdu = 'here'; await invoke('ears_urdu', { on: !!settings.urdu }); }
       mic.hidden = !ears;
       await listenFor();
     },
 
-    menu() { return { songs: settings.songs !== false, sharp, ears, access: settings[talk.purse] ?? 'none', free_brain: talk.free, wake: !!settings.wake, wakeWords: settings.wakeWords, wakeBattery: !!settings.wakeBattery, wakeWhy }; },
+    menu() { return { songs: settings.songs !== false, sharp, ears, urdu, urduOn: !!settings.urdu, access: settings[talk.purse] ?? 'none', free_brain: talk.free, wake: !!settings.wake, wakeWords: settings.wakeWords, wakeBattery: !!settings.wakeBattery, wakeWhy }; },
 
     /** Talking to him without the key: he works out for himself when you are done if `alone`. */
     ear(alone = false) { invoke('ears_open', { alone }); },
@@ -45,6 +46,8 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
       if (kind === 'disk') investigate().then((t) => typeof t === 'string' && say(t));
       else if (kind === 'songs') { settings.songs = settings.songs === false; if (settings.songs === false) taste.now = null; }
       else if (kind === 'sharp') sharpen();
+      else if (kind === 'urdu') widen();
+      else if (kind === 'urduoff') { settings.urdu = false; urdu = ''; invoke('ears_urdu_forget'); }
       else if (kind === 'listen') skills.ear(true);
       else if (kind === 'wake') { settings.wake = !settings.wake; listenFor().then(() => menu().refresh()); }
       else if (kind === 'wakebattery') { settings.wakeBattery = !settings.wakeBattery; listenFor(); }
@@ -185,6 +188,9 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
           note('Pick any words you like:'),
           box,
           why ? el('p', { className: 'warn', textContent: why }) : note(`Say "${settings.wakeWords}", and then what you want. In one go works too: "${settings.wakeWords}, skip this song".`),
+          group(row('', 'Urdu and Hindi too', act('urdu', true), { on: s.urduOn && urdu === 'here', side: urdu && urdu !== 'here' ? urdu : '' })),
+          note(urdu === 'here' ? 'He works out by himself which one you speak, and writes it in Roman letters: "awaz thori kam karo".' : 'Turn it on and he understands both, mixed with English as you like, and writes them in Roman letters. For that he gets one download of 32 MB.'),
+          urdu === 'here' && !s.urduOn ? group(row('bye', 'Delete his Urdu ears', act('urduoff', true))) : null,
           group(row('spark', sharp && sharp !== 'on' ? 'On their way...' : 'Sharper ears', sharp ? () => {} : act('sharp', true), { side: sharp === 'on' ? 'in use' : sharp || '60 MB' })),
           note(sharp === 'on' ? 'Short wishes go to his quick ears, and everything longer to the sharp ones.' : 'He hears you fast already. With these he understands longer sentences and more accents better, and takes a second or two more for them.'),
           group(row('', 'On battery too', act('wakebattery', true), { on: settings.wakeBattery })),
@@ -376,6 +382,26 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
     save();
     menu().refresh();
   }
+  /** Urdu and Hindi: fetches the ears for them the first time, and after that it is a switch. */
+  async function widen() {
+    if (urdu && urdu !== 'here') return;
+    if (urdu === 'here') { settings.urdu = !settings.urdu; invoke('ears_urdu', { on: settings.urdu }); return; }
+    const { free_gb: free } = await invoke('health') ?? {};
+    if (free < 0.4) return say(line('earsFull'));
+    urdu = '0%';
+    say(line('urduGet'));
+    try {
+      await invoke('ears_urdu_get');
+      urdu = 'here';
+      settings.urdu = true;
+      await invoke('ears_urdu', { on: true });
+      face('proud');
+      say(line('urduDone'));
+    } catch (e) { console.error(e); urdu = ''; say(line('earsFail')); }
+    save();
+    menu().refresh();
+  }
+  listen('ears_urdu', ({ payload }) => { if (urdu && urdu !== 'here' && urdu !== `${payload}%`) { urdu = `${payload}%`; menu().refresh(); } });
   listen('ears', ({ payload }) => { if (sharp && sharp !== 'on' && sharp !== `${payload}%`) { sharp = `${payload}%`; menu().refresh(); } });
 
   const bars = document.querySelectorAll('#bars i');

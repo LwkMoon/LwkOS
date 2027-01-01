@@ -73,8 +73,8 @@ if INNER:
         lessons = ("Hey buddy, what are you doing right now?", "Open Spotify, and turn the volume down to thirty.", "Yes, send it. No, wait, please don't send it yet.",
                    "Remind me tomorrow morning to call my best friend.", "The moon is up, and I am still awake again.")
         for name, words in (("wake", "Hey buddy. Turn on seconds."), ("talk", "Open terminal."), ("other", "The weather is nice today, and I like my bike."),
-                            *([(f"lesson{i}", words) for i, words in enumerate(lessons)] + [("yes", "Yes, do it."), ("no", "No, don't do it.")] if mode == "voice" else [])):
-            subprocess.check_call(["espeak-ng", "-v", "en-us", "-s", "145", "-w", f"{share}/{name}.wav", words])
+                            *([(f"lesson{i}", words) for i, words in enumerate(lessons)] + [("yes", "Yes, do it."), ("no", "No, don't do it."), ("urdu", "آواز تھوڑی کم کرو، اور کروم کھولو")] if mode == "voice" else [])):
+            subprocess.check_call(["espeak-ng", "-v", "ur" if name == "urdu" else "en-us", "-s", "145", "-w", f"{share}/{name}.wav", words])
             # It starts to play a moment before it reaches the microphone, and the first word must not be lost.
             with wave.open(f"{share}/{name}.wav") as said:
                 how, sound = said.getparams(), said.readframes(said.getnframes())
@@ -2205,6 +2205,14 @@ def voice():
     print("      " + quick.replace("\n", "\n      "))
     fast = re.search(r"quick again: Some\(\"(.*)\"\) in (\d+) ms", quick)
     check(bool(fast) and "seconds" in fast[1].lower() and int(fast[2]) < 700, "his quick ears understand it in a blink")
+
+    # Urdu, in the letters people text with. English still is English.
+    inside(as_user("lwkbuddy urdu"))
+    check(until_true(lambda: size("ears/urdu.tzf") not in ("", "0"), 90), "his Urdu ears arrive")
+    for name, good in (("urdu", r"kam kar"), ("wake", r"seconds")):
+        said = re.search(r'quick again: Some\("(.*)"\) in (\d+) ms', inside(as_user(f"lwkbuddy hears /run/share/{name}.wav") + " 2>&1", 60))
+        print(f"      {name}: {said and said[0]}")
+        check(bool(said) and said[1].isascii() and bool(re.search(good, said[1].lower())), f"he understands {name} while both are on")
 
     # Five sentences.
     speak = microphone()
