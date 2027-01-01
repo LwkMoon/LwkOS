@@ -1,0 +1,16 @@
+#!/bin/sh
+# The start menu also offers to repair a system that does not come up.
+set -e
+. /usr/share/grub/grub-mkconfig_lib
+disk=$(findmnt -no UUID / || true)
+kernel=$(ls /boot/vmlinuz-* 2> /dev/null | sort -V | tail -1)
+start=/boot/initrd.img-${kernel##*/vmlinuz-}
+[ -n "$disk" ] && [ -n "$kernel" ] && [ -e "$start" ] || exit 0
+[ "$(findmnt -no FSTYPE /)" = btrfs ] && flags='rootflags=subvol=@' || flags=
+echo "menuentry 'Repair LwkOS' --id 'lwk-repair' {"
+prepare_grub_to_access_device "$(grub-probe --target=device /boot)" | sed 's/^/	/'
+cat << END
+	linux	$(make_system_path_relative_to_its_root "$kernel") root=UUID=$disk ro $flags quiet systemd.unit=lwk-repair.target
+	initrd	$(make_system_path_relative_to_its_root "$start")
+}
+END

@@ -1,0 +1,16 @@
+[Unit]
+Description=The menu that repairs LwkOS
+After=basic.target systemd-user-sessions.service plymouth-quit.service
+Conflicts=getty@tty1.service greetd.service
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/lwk-repair
+StandardInput=tty-force
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+Restart=always
+RestartSec=1

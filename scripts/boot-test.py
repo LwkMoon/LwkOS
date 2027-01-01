@@ -90,7 +90,7 @@ ExecStart=/bin/sh -c 'mkdir -p /run/share; modprobe -a 9p 9pnet_virtio; mount -t
     cmd += ["-virtfs", f"local,path={share},mount_tag=share,security_model=none",
             "-smbios", "type=11,value=io.systemd.credential.binary:systemd.extra-unit.lwktest.service=" + base64.b64encode(unit.encode()).decode(),
             # An installed system has no other way to hear that it is tested.
-            "-smbios", "type=11,value=io.systemd.credential.binary:systemd.unit-dropin.multi-user.target~lwktest=" + base64.b64encode(b"[Unit]\nWants=lwktest.service\n").decode()]
+            *[part for target in ("multi-user", "lwk-repair") for part in ("-smbios", f"type=11,value=io.systemd.credential.binary:systemd.unit-dropin.{target}.target~lwktest=" + base64.b64encode(b"[Unit]\nWants=lwktest.service\n").decode())]]
 print("kvm" if kvm else "no kvm, this will be slow", flush=True)
 
 def start(how):
@@ -794,6 +794,38 @@ def install():
         check("lwk.older" not in inside("cat /proc/cmdline") and inside("cat /etc/lwk-test") == "before", "the older one is the system now")
         check("subvol=/@" in inside("findmnt -no OPTIONS /").replace("subvol=@", "subvol=/@"), "and it is in its usual place")
         tell("btrfs subvolume list / | cut -c1-120; ls /boot; cat /boot/grub/grubenv | head -4; systemctl --failed --no-legend; journalctl -b -p err --no-pager | tail -12 | cut -c1-170")
+
+    # The menu that repairs a system that does not come up.
+    print("      " + inside("grep -A3 \"id 'lwk-repair'\" /boot/grub/grub.cfg | cut -c1-200; grub-reboot lwk-repair; sync").replace("\n", "\n      "))
+    serve()
+    inside("rm -f /run/share/out-do-*; (sleep 1; systemctl reboot) > /dev/null 2>&1 &", 5)
+    time.sleep(12)
+    begun, typed = time.time(), 20
+    while time.time() - begun < (150 if kvm else 700):
+        if "lwk-repair" in inside("cat /proc/cmdline", 3):
+            break
+        if moon and time.time() - begun > typed:
+            shot("65-repair-locked")
+            write(secret)
+            keys("ret")
+            typed += 30
+    time.sleep(6)
+    shot("65-repair")
+    check(inside("pgrep -c whiptail || true") == "1", "the repair menu comes up")
+    said = lambda: inside("cat /var/log/lwk-repair.log")
+    keys("down", "ret")
+    check(until_true(lambda: "no errors found" in said().lower(), 120), "it looks for damage on the disk")
+    time.sleep(2)
+    shot("66-repair-disk")
+    keys("ret")
+    time.sleep(1)
+    keys("home", "ret")
+    time.sleep(3)
+    shot("66-repair-busy")
+    check(until_true(lambda: "+ update-grub" in said() and inside("pgrep -c grub-mkconfig || true") == "0", 240), "and finishes an update that was cut off")
+    time.sleep(3)
+    shot("66-repair-done")
+    print("      " + said()[-900:].replace("\n", "\n      "))
 
 def password_window():
     """An app wants to be root, and LwkAsk asks."""

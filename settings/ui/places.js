@@ -123,6 +123,7 @@ export const PLACES = [
     ['As it was before', [own('older', 'Older copies', 'undo an update go back snapshot restore roll back')]],
     ['', [
       act('Updates of your apps', 'Open', 'lwkstore', 'What came from LwkStore is updated there.'),
+      { kind: 'fact', label: 'If LwkOS ever does not start', more: 'Hold Escape while the PC turns on, and pick Repair LwkOS.' },
       { kind: 'fact', label: 'LwkOS itself', more: 'These updates come from Debian. New versions of LwkOS are not offered here yet.' },
     ]],
   ] },

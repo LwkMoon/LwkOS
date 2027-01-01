@@ -1,0 +1,6 @@
+[Unit]
+Description=Repair LwkOS
+Requires=basic.target lwk-repair.service
+After=basic.target
+Wants=NetworkManager.service
+AllowIsolate=yes
