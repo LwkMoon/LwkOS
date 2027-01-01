@@ -2,7 +2,7 @@
 # Builds LwkShell, LwkGlass and the Lwk apps, and packs them as .deb files into out/.
 # Runs inside Debian 13.
 #
-# packages.sh [--deps] [shell] [glass] [buddy] [monitor] [store] [settings] [files]
+# packages.sh [--deps] [shell] [glass] [buddy] [monitor] [store] [settings] [files] [ask]
 #
 # --deps installs what is needed first. Without a name it builds all.
 set -eu
@@ -11,7 +11,7 @@ export DEBIAN_FRONTEND=noninteractive
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' shell/Cargo.toml | head -1)
 mkdir -p out
 
-deps= shell= glass= buddy= monitor= store= settings= files=
+deps= shell= glass= buddy= monitor= store= settings= files= ask=
 for word in "$@"; do
     case $word in
         --deps) deps=1 ;;
@@ -22,10 +22,11 @@ for word in "$@"; do
         store) store=1 ;;
         settings) settings=1 ;;
         files) files=1 ;;
+        ask) ask=1 ;;
         *) echo "unknown: $word" >&2; exit 2 ;;
     esac
 done
-[ -n "$shell$glass$buddy$monitor$store$settings$files" ] || shell=1 glass=1 buddy=1 monitor=1 store=1 settings=1 files=1
+[ -n "$shell$glass$buddy$monitor$store$settings$files$ask" ] || shell=1 glass=1 buddy=1 monitor=1 store=1 settings=1 files=1 ask=1
 
 if [ -n "$deps" ]; then
     # The font is in contrib.
@@ -41,6 +42,8 @@ if [ -n "$deps" ]; then
         build-essential cargo cmake git libgtk-layer-shell-dev libwebkit2gtk-4.1-dev ninja-build nodejs pkg-config rust-clippy rustc >/dev/null
     [ -z "$monitor$store$settings" ] || apt-get install -y -qq --no-install-recommends \
         build-essential cargo libwebkit2gtk-4.1-dev nodejs pkg-config rust-clippy rustc >/dev/null
+    [ -z "$ask" ] || apt-get install -y -qq --no-install-recommends \
+        build-essential cargo libgtk-3-dev libgtk-layer-shell-dev pkg-config rust-clippy rustc >/dev/null
     # LwkExplorer needs a newer Rust, which Debian has for browsers. It takes the place of the other one.
     [ -z "$files" ] || apt-get install -y -qq --no-install-recommends \
         build-essential cargo-web libwayland-dev libxkbcommon-dev pkg-config rust-web-clippy rustc-web \
@@ -206,5 +209,15 @@ if [ -n "$files" ]; then
     install -Dm644 files/data/lwkexplorer.desktop out/pack/lwkexplorer/usr/share/applications/lwkexplorer.desktop
     install -Dm644 files/assets/logo.svg out/pack/lwkexplorer/usr/share/icons/hicolor/scalable/apps/lwkexplorer.svg
     pack lwkexplorer x11 "libc6, libwayland-client0, libwayland-egl1, libxkbcommon0, libegl1, libgl1, ffmpegthumbnailer, fonts-ibm-plex, fonts-material-design-icons-iconfont, libarchive-tools, libglib2.0-bin, libnotify-bin, librsvg2-bin, poppler-utils, shared-mime-info, udisks2, xdg-utils" "The file explorer of LwkOS" files/LICENSE
+fi
+if [ -n "$ask" ]; then
+    (
+        cd ask
+        cargo clippy --release --locked --all-targets -- -D warnings
+        cargo test --release --locked
+        cargo build --release --locked
+    )
+    install -Dm755 ask/target/release/lwkask out/pack/lwkask/usr/bin/lwkask
+    pack lwkask x11 "libc6, libgtk-3-0t64, libgtk-layer-shell0, fonts-ibm-plex, pkexec, polkitd" "Asks for the password when an app wants to change the system" LICENSE
 fi
 find out/pack -type f -exec ls -l {} +

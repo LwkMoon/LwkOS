@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [shell, glass, buddy, monitor, store, settings, files]
+        part: [shell, glass, buddy, monitor, store, settings, files, ask]
     steps:
       - uses: actions/checkout@v7
       - run: sh scripts/packages.sh --deps ${{ matrix.part }}

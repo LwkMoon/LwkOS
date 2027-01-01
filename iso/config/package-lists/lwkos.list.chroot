@@ -25,6 +25,7 @@ lwkmonitor
 lwkstore
 lwksettings
 lwkexplorer
+lwkask
 kwin-wayland
 # Night light and recording the screen are in here.
 kwin-common

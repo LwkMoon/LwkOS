@@ -689,13 +689,13 @@ def install():
     check(inside("runuser -u moon -- sudo -n true 2>&1 | grep -c password") == "1", "being admin needs the password")
 
     # An update, and back again. One small package says that it is older than it is.
-    start_unit = lambda word, wait=60: inside(as_user(f"systemctl --no-ask-password start 'lwk-update@{word}.service'") + " 2>&1", wait)
+    start_unit = lambda word, wait=60: inside(as_user(f"systemd-run --user --quiet --pipe --wait systemctl --no-ask-password start 'lwk-update@{word}.service'") + " 2>&1", wait)
     problem = lambda: inside("cat /var/lib/lwk-update/problem 2> /dev/null")
     inside("sed -i '/^Package: hostname$/,/^$/s/^Version: .*/Version: 3.0/' /var/lib/dpkg/status; echo before > /etc/lwk-test; cp /etc/lwk-test /home/moon/kept")
     print("      " + start_unit("check", 120))
     check("hostname" in inside("cat /var/lib/lwk-update/news"), f"an update is found: {problem()}")
-    check("denied" in inside(as_user("systemctl --no-ask-password start lwk-update@snapshot.service") + " 2>&1").lower()
-          or "authentication" in inside(as_user("systemctl --no-ask-password start lwk-update@snapshot.service") + " 2>&1").lower(), "only what is allowed can be started")
+    refused = start_unit("snapshot")
+    check("denied" in refused.lower() or "authentication" in refused.lower(), f"only what is allowed can be started: {refused}")
     inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwksettings updates") + " > /dev/null 2>&1 &")
     time.sleep(8)
     shot("60-updates")
@@ -742,6 +742,30 @@ def install():
         check("lwk.older" not in inside("cat /proc/cmdline") and inside("cat /etc/lwk-test") == "before", "the older one is the system now")
         check("subvol=/@" in inside("findmnt -no OPTIONS /").replace("subvol=@", "subvol=/@"), "and it is in its usual place")
         tell("btrfs subvolume list / | cut -c1-120; ls /boot; cat /boot/grub/grubenv | head -4; systemctl --failed --no-legend; journalctl -b -p err --no-pager | tail -12 | cut -c1-170")
+
+def password_window():
+    """An app wants to be root, and LwkAsk asks."""
+    want = lambda: inside("rm -f /run/share/asked; " + as_user("systemd-run --user --quiet sh -c 'pkexec id -u > /run/share/asked 2>&1; echo over >> /run/share/asked'"))
+    check(inside("pgrep -c -x lwkask") == "1", "somebody waits for questions")
+    want()
+    there = until_true(lambda: inside("pgrep -c -f 'lwkask window'") not in ("0", ""), 15)
+    time.sleep(3)
+    shot("ask-1")
+    check(there, "a window asks for the password")
+    write("wrong")
+    keys("ret")
+    time.sleep(6)
+    shot("ask-2-wrong")
+    check("over" not in file_says("asked"), "a wrong password does not open anything")
+    write("live")
+    keys("ret")
+    check(until_true(lambda: "over" in file_says("asked"), 15) and file_says("asked").startswith("0"), f"the right one does: {file_says('asked')!r}")
+    want()
+    time.sleep(4)
+    keys("esc")
+    check(until_true(lambda: "over" in file_says("asked"), 15) and not file_says("asked").startswith("0"), f"Escape says no: {file_says('asked')[:120]!r}")
+    time.sleep(1)
+    shot("ask-3-gone")
 
 def monitor():
     """LwkMonitor: opens, shows the truth, and ends what it is told to end."""
@@ -1091,6 +1115,7 @@ elif up and mode == "screens":
     screens()
 elif up and mode == "monitor":
     settings()
+    password_window()
     monitor()
 elif up and mode == "store":
     store()
