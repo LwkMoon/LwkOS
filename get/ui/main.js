@@ -1,5 +1,5 @@
 import { invoke } from './host.js';
-import { choices, lines, long, order, size, state } from './say.js';
+import { brief, choices, lines, long, order, size, state, tabs } from './say.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -123,7 +123,7 @@ function show(v) {
   go.onclick = () => add(args());
   const later = el('button', { className: 'quiet', textContent: 'Later', title: 'Only put it on the list', onclick: () => add({ ...args(), later: true }) });
   const face = v.picture ? el('img', { className: 'pic', src: `icon/${v.picture}`, alt: '' }) : el('div', { className: `pic${media ? '' : ' small'}` }, sign(media ? 'video' : v.what ?? (v.kind === 'torrent' ? 'torrent' : v.list ? 'page' : 'other')));
-  const facts = [v.by, v.site, long(v.long), v.size ? size(v.size) : '', v.live ? 'Live' : '', v.list ? `${v.list.length} things` : ''].filter(Boolean).join(' · ');
+  const facts = [v.by, v.site, long(v.long), v.size ? size(v.size) : '', v.live ? 'Live' : '', v.list ? `${v.list.length} things` : ''].filter(Boolean).join(', ');
   box.replaceChildren(face, el('div', {}, el('h1', { textContent: v.title || v.url }), el('p', { textContent: facts }), filter, many, shapes, el('div', { className: 'ends' }, where, el('span'), el('button', { className: 'quiet', textContent: 'Close', onclick: close }), later, go)));
   go.focus();
 }
@@ -138,7 +138,7 @@ async function add(args) {
 const rows = new Map();
 function row(j) {
   const act = (name, title, run) => el('button', { title, ariaLabel: title, onclick: run }, sign(name));
-  const key = [j.state, j.picture, j.what, !!j.fields].join();
+  const key = [j.state, j.picture, j.what, !!j.fields, !!j.size].join();
   let r = rows.get(j.id);
   if (!r || r.key !== key) {
     const e = el('div', { className: `row ${j.state}` });
@@ -150,67 +150,104 @@ function row(j) {
       failed: [act('again', 'Try again', () => ask('resume', job).then(tick)), act('cross', 'Remove', () => ask('remove', job).then(tick))],
       done: [act('open', 'Open', () => ask('open', { file: r.job.file })), act('folder', 'Show in folder', () => ask('folder', { file: r.job.file })), act('bin', 'Put the file in the trash', () => ask('remove', { ...job, file: true }).then(tick)), act('cross', 'Only from this list', () => ask('remove', job).then(tick))],
     }[j.state];
-    const name = el('b'), word = el('p');
-    e.append(j.picture ? el('img', { className: 'face', src: `icon/${j.picture}`, alt: '' }) : el('div', { className: 'face' }, sign(j.what)), el('div', {}, name, word), el('nav', {}, ...acts));
+    const name = el('b'), word = el('p'), fast = el('em'), part = el('strong');
+    const mid = el('div', {}, el('div', { className: 'line' }, name, fast, part), word);
+    e.append(j.picture ? el('img', { className: 'face', src: `icon/${j.picture}`, alt: '' }) : el('div', { className: 'face' }, sign(j.what)), mid, el('nav', {}, ...acts));
     let map = null, bar = null;
     if (j.state === 'runs' || (j.state === 'paused' && j.size)) {
-      if (j.fields) e.append(map = el('div', { className: 'map' }, ...Array.from({ length: 64 }, () => el('i'))));
-      else e.append(bar = el('div', { className: 'bar' }, el('i')));
+      if (j.fields) mid.append(map = el('div', { className: 'map' }, ...Array.from({ length: 64 }, () => el('i'))));
+      else mid.append(bar = el('div', { className: 'bar' }, el('i')));
     }
     if (j.state === 'done') e.ondblclick = () => ask('open', { file: r.job.file });
-    r = { e, key, name, word, map, bar };
+    r = { e, key, name, word, fast, part, map, bar };
     rows.set(j.id, r);
   }
   r.job = j;
   if (r.name.textContent !== j.name) { r.name.textContent = j.name; r.name.title = j.url; }
+  const moves = j.state === 'runs' || j.state === 'paused', full = j.size ? Math.min(100, (j.got / j.size) * 100) : 0;
   r.word.textContent = state(j);
-  if (r.map) [...r.map.children].forEach((f, i) => { const n = Number(j.fields[i] ?? 0); f.style.background = n ? `color-mix(in srgb, #e9a23d ${19 + n * 9}%, #241f18)` : ''; });
-  if (r.bar) { r.bar.classList.toggle('open', j.state === 'runs' && !j.size); r.bar.firstChild.style.width = j.size ? `${Math.min(100, (j.got / j.size) * 100)}%` : ''; }
+  r.fast.textContent = j.state === 'runs' && j.speed > 0 ? `${size(j.speed)}/s` : '';
+  r.part.textContent = moves && j.size ? `${Math.floor(full)}%` : '';
+  if (r.map) [...r.map.children].forEach((f, i) => { const n = Number(j.fields[i] ?? 0); f.style.background = n ? `color-mix(in srgb, #e9a23d ${19 + n * 9}%, #26201a)` : ''; });
+  if (r.bar) { r.bar.classList.toggle('open', j.state === 'runs' && !j.size); r.bar.firstChild.style.width = j.size ? `${full}%` : ''; }
   return r.e;
 }
 
-function draw() {
-  const jobs = order(all.jobs), box = $('list');
-  for (const id of rows.keys()) if (!jobs.some((j) => j.id === id)) rows.delete(id);
-  if (!jobs.length) {
-    if (!box.querySelector('.empty')) box.replaceChildren(el('div', { className: 'empty' }, sign('moon'), el('h2', { textContent: 'Nothing here yet' }), el('p', { textContent: 'Paste any link above. Files come over many connections at once, videos and songs in the quality you pick, and from a page you get everything that is on it.' })));
-  } else {
-    const list = jobs.map(row);
-    if (list.length !== box.children.length || list.some((e, i) => box.children[i] !== e)) box.replaceChildren(...list);
-  }
-  foot();
+/// Puts them there, and touches nothing that is there already.
+function fill(box, list) {
+  if (list.length !== box.children.length || list.some((e, i) => box.children[i] !== e)) box.replaceChildren(...list);
 }
 
-// ---- What stands below ----------------------------------------------------------------
-function foot() {
-  const f = $('foot'), runs = all.jobs.filter((j) => j.state === 'runs'), speed = runs.reduce((a, j) => a + j.speed, 0);
+let mine = 'now';
+const lately = new Map();
+function draw() {
+  const jobs = order(all.jobs), here = tabs(jobs, mine);
+  for (const id of rows.keys()) if (!jobs.some((j) => j.id === id)) rows.delete(id);
+  for (const id of lately.keys()) if (!jobs.some((j) => j.id === id)) lately.delete(id);
+  for (const id of ['now', 'tabs']) $(id).hidden = !jobs.length;
+  if (!jobs.length) {
+    $('last').replaceChildren();
+    if (!$('list').querySelector('.empty')) $('list').replaceChildren(el('div', { className: 'empty' }, sign('moon'), el('h2', { textContent: 'What do you want?' }), el('p', { textContent: 'Paste any link above, or drop it here. Files come over many connections at once, videos and songs in the quality you pick, and from a page you get everything that is on it.' })));
+    return;
+  }
+  const told = here.all.map((t) => `${t.id}${t.jobs.length}${t.id === here.open}`).join();
+  if (draw.told !== told) {
+    draw.told = told;
+    const at = document.activeElement?.dataset?.tab;
+    $('tabs').firstElementChild.replaceChildren(...here.all.map((t) => { const b = el('button', { role: 'tab', ariaSelected: String(t.id === here.open), onclick: () => { mine = t.id; draw(); } }, t.name, el('small', { textContent: t.jobs.length })); b.dataset.tab = t.id; return b; }));
+    if (at) $('tabs').querySelector(`[data-tab=${at}]`)?.focus();
+  }
+  fill($('list'), here.all.find((t) => t.id === here.open).jobs.map(row));
+  // What came last is there too, without looking for it.
+  const done = here.open === 'now' || here.open === 'waits' ? jobs.filter((j) => j.state === 'done').slice(0, 3) : [];
+  fill($('last'), done.map((j) => {
+    if (!lately.has(j.id)) lately.set(j.id, el('div', { className: 'late' }, el('button', { title: 'Open', onclick: () => ask('open', { file: j.file }) }, el('span', { className: 'face' }, sign(j.what)), el('span', {}, el('b', { textContent: j.name }), el('small', { textContent: [size(j.size), j.folder && `in ${j.folder.split('/').pop()}`].filter(Boolean).join(', ') }))), el('button', { title: 'Show in folder', ariaLabel: 'Show in folder', onclick: () => ask('folder', { file: j.file }) }, sign('folder'))));
+    return lately.get(j.id);
+  }));
+  $('clear').hidden = here.open !== 'done';
+  $('where').textContent = here.open === 'done' || !rules ? '' : `Saved in ${rules.folder.split('/').pop()}${rules.rooms ? ', sorted by kind' : ''}`;
+  top();
+}
+
+// ---- How fast it is ---------------------------------------------------------------------
+function top() {
+  const jobs = all.jobs, runs = jobs.filter((j) => j.state === 'runs'), speed = runs.reduce((a, j) => a + j.speed, 0);
   past.push(speed);
   if (past.length > 95) past.shift();
-  if (!f.firstChild) {
+  if (!$('then')) {
     const then = el('select', { id: 'then', title: 'When all is there', onchange: (e) => (e.target.value ? ask('set', { key: 'then', value: e.target.value }) : ask('stay')).then(tick) }, ...[['', 'Then do nothing'], ['sleep', 'Then sleep'], ['off', 'Then turn off'], ['run', 'Then run my command']].map(([v, t]) => el('option', { value: v, textContent: t })));
-    f.append(el('canvas', { id: 'graph', width: 380, height: 64 }), el('b', { id: 'speed' }), el('span', { id: 'sum' }), then, el('button', { id: 'halt', className: 'quiet' }), el('button', { id: 'clear', className: 'quiet', textContent: 'Clear finished', onclick: () => ask('clear').then(tick) }));
+    $('ends').append(el('button', { id: 'halt', className: 'soft' }), then);
   }
-  $('speed').textContent = `${size(speed)}/s`;
-  const waits = all.jobs.filter((j) => j.state === 'waits').length;
+  const waits = jobs.some((j) => j.state === 'waits'), any = runs.length > 0 || waits, stopped = jobs.some((j) => j.state === 'paused');
+  const [n, unit] = size(speed).split(' ');
+  $('now').classList.toggle('rests', !runs.length);
+  $('speed').textContent = runs.length ? n : stopped || waits ? 'Resting' : 'All done';
+  $('unit').textContent = runs.length ? `${unit}/s` : '';
   const leaves = all.leaves !== null && all.leaves !== undefined;
   $('sum').className = leaves ? 'warn' : '';
-  $('sum').textContent = leaves ? `In ${all.leaves} s the PC ${all.then === 'off' ? 'turns off' : 'sleeps'}. Pick "do nothing" to stop that.` : [runs.length && `${runs.length} running`, waits && `${waits} waiting`, all.limit && `at most ${size(all.limit * 1024)}/s`].filter(Boolean).join(' · ');
+  $('sum').textContent = leaves ? `In ${all.leaves} s the PC ${all.then === 'off' ? 'turns off' : 'sleeps'}. Pick "do nothing" to stop that.` : brief(jobs) + (all.limit && runs.length ? `. Not faster than ${size(all.limit * 1024)}/s` : '');
   if (document.activeElement !== $('then')) $('then').value = all.then ?? '';
-  const any = runs.length + waits > 0;
-  const stopped = all.jobs.some((j) => j.state === 'paused');
   $('halt').hidden = !any && !stopped;
-  $('halt').textContent = any ? 'Pause all' : 'Go on with all';
+  const word = any ? 'Pause all' : 'Go on with all';
+  if ($('halt').textContent !== word) $('halt').replaceChildren(sign(any ? 'pause' : 'play'), word);
   $('halt').onclick = () => ask(any ? 'pause' : 'resume').then(tick);
-  $('clear').hidden = !all.jobs.some((j) => j.state === 'done');
-  const c = $('graph'), g = c.getContext('2d'), top = Math.max(...past, 1);
-  g.clearRect(0, 0, c.width, c.height);
-  const at = (v, i) => [i * 4, 60 - (v / top) * 54];
+  graph();
+}
+
+function graph() {
+  const c = $('graph'), box = c.getBoundingClientRect(), dots = Math.min(2, devicePixelRatio || 1);
+  if (!box.width) return;
+  const w = Math.round(box.width * dots), h = Math.round(box.height * dots);
+  if (c.width !== w || c.height !== h) Object.assign(c, { width: w, height: h });
+  const g = c.getContext('2d'), most = Math.max(...past, 1) * 1.15, base = h + 2 * dots;
+  g.clearRect(0, 0, w, h);
+  if (!past.some(Boolean)) return;
   g.beginPath();
-  past.forEach((v, i) => g.lineTo(...at(v, i)));
-  g.strokeStyle = '#e9a23d'; g.lineWidth = 2.4; g.lineJoin = 'round'; g.stroke();
-  g.lineTo((past.length - 1) * 4, 64); g.lineTo(0, 64); g.closePath();
-  const fade = g.createLinearGradient(0, 0, 0, 64);
-  fade.addColorStop(0, 'rgba(233,162,61,.35)'); fade.addColorStop(1, 'rgba(233,162,61,0)');
+  past.forEach((v, i) => g.lineTo((i / (past.length - 1)) * w, base - (v / most) * h * 0.8));
+  g.strokeStyle = '#f4c877'; g.lineWidth = 2 * dots; g.lineJoin = 'round'; g.stroke();
+  g.lineTo(w, base); g.lineTo(0, base); g.closePath();
+  const fade = g.createLinearGradient(0, 0, 0, h);
+  fade.addColorStop(0, 'rgba(233,162,61,.42)'); fade.addColorStop(1, 'rgba(233,162,61,0)');
   g.fillStyle = fade; g.fill();
 }
 
@@ -224,7 +261,7 @@ function knock() {
   box.id = '';
   box.style.cssText = 'display:flex;gap:16px;padding:14px;border-radius:20px;background:#16130f;border:1px solid #2c261c';
   box.lastChild.style.cssText = 'flex:1;display:flex;flex-direction:column;gap:6px';
-  $('list').before(box);
+  $('page').before(box);
 }
 
 // ---- To a device near you ----------------------------------------------------------------
@@ -347,6 +384,8 @@ $('url').onpaste = (e) => {
   // Nobody pastes a link to then think about it.
   if (!$('url').value && /^\s*(https?|ftps?|magnet):/i.test(text)) { e.preventDefault(); $('url').value = text.trim().replace(/\s+/g, ' '); look(text); }
 };
+$('clear').onclick = () => ask('clear').then(tick);
+addEventListener('resize', graph);
 $('near').onclick = () => (near ? closeNear() : sending());
 $('gear').onclick = () => toggle($('sheet').hidden);
 document.addEventListener('keydown', (e) => {

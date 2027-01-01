@@ -7,15 +7,19 @@
 <header>
   <form id="paste">
     <svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/></svg>
-    <input id="url" type="text" placeholder="Paste a link: a file, a video, a song, a magnet, a page" aria-label="Link" spellcheck="false" autocomplete="off">
+    <input id="url" type="text" placeholder="Paste a link, or drop one here" aria-label="Link" spellcheck="false" autocomplete="off">
     <button id="go" class="gold">Get</button>
   </form>
   <button id="near" aria-label="Send to a device near you" title="Send to a device near you"><svg viewBox="0 0 24 24"><path d="M20.5 3.5L10 14M20.5 3.5l-6.3 17-4.2-6.5-6.500-4.200z"/></svg></button>
   <button id="gear" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
 </header>
 <section id="found" hidden></section>
-<main id="list" tabindex="-1"></main>
-<footer id="foot"></footer>
+<main id="page" tabindex="-1">
+  <section id="now" hidden><canvas id="graph"></canvas><div><h1><b id="speed"></b><small id="unit"></small></h1><p id="sum"></p></div><nav id="ends"></nav></section>
+  <div id="tabs" hidden><nav role="tablist"></nav><span></span><small id="where"></small><button id="clear" class="quiet" hidden>Clear finished</button></div>
+  <div id="list"></div>
+  <div id="last"></div>
+</main>
 <aside id="sheet" hidden></aside>
 <div id="word" role="status"></div>
 <script type="module" src="main.js"></script>

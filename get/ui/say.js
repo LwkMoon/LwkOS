@@ -27,20 +27,38 @@ export function lines(n) {
   return { 4320: '8K', 2160: '4K', 1440: '1440p', 1080: '1080p', 720: '720p' }[n] ?? `${n}p`;
 }
 
-/// What stands below the name.
+/// What stands below the name. The speed has its own place.
 export function state(j) {
   const some = [];
   if (j.state === 'runs') {
-    if (j.word) return [j.word, j.got ? size(j.got) : ''].filter(Boolean).join(' · ');
+    if (j.word) return [j.word, j.got ? size(j.got) : ''].filter(Boolean).join(', ');
     some.push(j.size ? `${size(j.got)} of ${size(j.size)}` : size(j.got));
-    if (j.speed > 0) some.push(`${size(j.speed)}/s`);
     if (j.speed > 0 && j.size > j.got) some.push(`${time((j.size - j.got) / j.speed)} left`);
-    if (j.wires > 0) some.push(j.kind === 'torrent' ? `${j.wires} people` : j.wires > 1 ? `${j.wires} connections` : '');
+    if (j.wires > 0) some.push(j.kind === 'torrent' ? `from ${j.wires} people` : j.wires > 1 ? `${j.wires} connections` : '');
   } else if (j.state === 'waits') some.push(j.why || 'Waits for its turn');
   else if (j.state === 'paused') some.push('Paused', j.size ? `${size(j.got)} of ${size(j.size)}` : j.got ? size(j.got) : '');
   else if (j.state === 'failed') some.push(j.why || 'It did not work');
   else some.push(size(j.size), j.host);
-  return some.filter(Boolean).join(' · ');
+  return some.filter(Boolean).join(', ');
+}
+
+export const TABS = [['now', 'Now', ['runs']], ['waits', 'Waiting', ['waits', 'paused']], ['done', 'Done', ['done']], ['failed', 'Failed', ['failed']]];
+
+/// The pages of the list, and which one is open. Yours, as long as there is something on it.
+export function tabs(jobs, mine) {
+  const all = TABS.map(([id, name, states]) => ({ id, name, jobs: jobs.filter((j) => states.includes(j.state)) }));
+  const open = all.find((t) => t.id === mine && t.jobs.length) ?? all.find((t) => t.jobs.length) ?? all[0];
+  return { all: all.filter((t) => t.jobs.length || t === open), open: open.id };
+}
+
+/// The sentence below the speed: how many, and when it is all there.
+export function brief(jobs) {
+  const runs = jobs.filter((j) => j.state === 'runs'), waits = jobs.filter((j) => j.state === 'waits').length;
+  const more = waits ? `, ${waits} more after that` : '';
+  if (!runs.length) return waits ? `${waits} waiting for their turn` : jobs.some((j) => j.state === 'paused') ? 'Paused' : 'Everything is there';
+  const speed = runs.reduce((a, j) => a + j.speed, 0), left = runs.reduce((a, j) => a + Math.max(0, j.size - j.got), 0);
+  const word = runs.length === 1 ? 'One download' : `${runs.length} downloads`;
+  return speed > 0 && left > 0 && runs.every((j) => j.size > 0) ? `${word}, all there in ${time(left / speed)}${more}` : word + more;
 }
 
 /// Running ones on top, then what waits in its order, then the rest, newest first.
