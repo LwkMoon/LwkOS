@@ -1,5 +1,6 @@
 // The window of LwkVault. Passwords only come here when somebody looks at them.
 import { invoke } from './host.js';
+import { moon } from './moon.js';
 import { make } from './make.js';
 import { code, read } from './codes.js';
 
@@ -83,7 +84,7 @@ function door(problem = '') {
         show();
       } catch (err) { gate.classList.remove('works'); told.textContent = String(err); word.select(); }
     } },
-    el('div', { class: 'moon' }), el('h1', {}, 'LwkVault'),
+    el('div', { class: 'moon' }, moon()), el('h1', {}, 'LwkVault'),
     el('p', {}, fresh ? 'One password for all the others. It is not written down anywhere: if it is lost, nobody can open the file, not even us.'
       : files.find((f) => f.path === file)?.name ?? ''),
     word, fresh && twice, told,

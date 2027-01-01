@@ -15,6 +15,8 @@ static TURNED: Mutex<Option<HashMap<u32, u32>>> = Mutex::new(None);
 pub const GOLD: u32 = 0xE9A23D;
 pub const AMBER: u32 = 0xF4C877;
 pub const CREAM: u32 = 0xFFE3B0;
+/// Gold where no light falls on it.
+pub const DEEP: u32 = 0xD68E30;
 pub const PAGE: u32 = 0x0B0A09;
 pub const TILE: u32 = 0x1B1916;
 pub const LINE: u32 = 0x2C2720;

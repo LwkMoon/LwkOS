@@ -1,4 +1,5 @@
 import { invoke } from './host.js';
+import { moon } from './moon.js';
 import { INKS, PLACES, ago, day, find, hour, long, rainbow, room, told, turnOf } from './places.js';
 
 const $ = (id) => document.getElementById(id);
@@ -372,7 +373,7 @@ function draw() {
     page.replaceChildren(el('header', {}, el('h1', {}, found.size ? 'Found' : 'Nothing found')), ...[...found].flatMap(([p, list]) => [el('h2', {}, p.name), box(list)]));
   } else {
     const p = PLACES.find((x) => x.id === place);
-    const top = p.id === 'about' ? el('div', { cls: 'moon' }, el('i'), el('div', {}, el('h1', {}, known.about?.system ?? 'LwkOS'), el('p', {}, 'Made by LwkMoon. Free and open source.'))) : el('header', {}, el('h1', {}, p.name), p.about ? el('p', {}, p.about) : '');
+    const top = p.id === 'about' ? el('div', { cls: 'moon' }, el('i', {}, moon()), el('div', {}, el('h1', {}, known.about?.system ?? 'LwkOS'), el('p', {}, 'Made by LwkMoon. Free and open source.'))) : el('header', {}, el('h1', {}, p.name), p.about ? el('p', {}, p.about) : '');
     page.replaceChildren(top, ...p.groups.flatMap(([name, list]) => [name ? el('h2', {}, name) : '', box(list)]).filter(Boolean));
   }
   page.scrollTop = down;

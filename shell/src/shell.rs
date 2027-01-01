@@ -1732,7 +1732,7 @@ impl Shell {
             match item {
                 Item::Moon => {
                     c.tile(r);
-                    c.moon(r.cx(), r.cy(), side * 0.25, rgb(AMBER, 1.0));
+                    c.mark(r.cx(), r.cy(), side * 0.27);
                     if under {
                         label = Some(("Launcher".to_string(), r));
                     }

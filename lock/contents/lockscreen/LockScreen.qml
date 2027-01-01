@@ -15,6 +15,7 @@ Item {
     readonly property color gold: setting("gold", "#E9A23D")
     readonly property color amber: setting("amber", "#F4C877")
     readonly property color cream: setting("cream", "#FFE3B0")
+    readonly property color deep: setting("deep", "#D68E30")
     readonly property color dim: "#9C9CA3"
     readonly property string face: "IBM Plex Sans"
     readonly property real unit: Math.max(0.7, Math.min(width / 1920, height / 1080))
@@ -94,16 +95,45 @@ Item {
             Canvas {
                 anchors.fill: parent
                 onPaint: {
-                    const c = getContext("2d"), r = width * 0.23, x = width / 2, y = height / 2;
+                    // The same sign as in shell/src/mark.rs, for a moon with a radius of 1. From the front to the back.
+                    const c = getContext("2d"), r = width * 0.26;
+                    const disc = (x, y, r, how, color) => {
+                        c.globalCompositeOperation = how;
+                        c.fillStyle = color;
+                        c.beginPath();
+                        c.arc(x, y, r, 0, Math.PI * 2);
+                        c.fill();
+                    };
+                    const only = (x, y, r) => {
+                        c.globalCompositeOperation = "destination-out";
+                        c.fillRule = Qt.OddEvenFill;
+                        c.beginPath();
+                        c.rect(-3, -3, 6, 6);
+                        c.moveTo(x + r, y);
+                        c.arc(x, y, r, 0, Math.PI * 2);
+                        c.fill();
+                        c.fillRule = Qt.WindingFill;
+                    };
                     c.reset();
+                    c.translate(width / 2, height / 2);
+                    c.scale(r, r);
+                    disc(0.36, -0.2, 0.93, "source-over", root.gold);
+                    only(0.261, -0.978, 1.348);
+                    disc(0.36, -0.2, 0.93, "destination-over", root.deep);
+                    disc(0.261, -0.978, 1.348, "destination-over", root.cream);
+                    disc(0, 0, 1, "destination-over", root.amber);
+                    only(0, 0, 1);
+                    disc(0.46, -0.3, 0.86, "destination-out", "black");
+                    c.globalCompositeOperation = "source-over";
                     c.fillStyle = root.gold;
                     c.beginPath();
-                    c.arc(x, y, r, 0, Math.PI * 2);
+                    c.moveTo(0.538, -0.697);
+                    c.quadraticCurveTo(0.555, -0.398, 0.754, -0.252);
+                    c.quadraticCurveTo(0.508, -0.177, 0.358, 0.153);
+                    c.quadraticCurveTo(0.354, -0.210, 0.160, -0.378);
+                    c.quadraticCurveTo(0.401, -0.431, 0.538, -0.697);
                     c.fill();
-                    c.globalCompositeOperation = "destination-out";
-                    c.beginPath();
-                    c.arc(x + r * 0.52, y - r * 0.28, r * 0.92, 0, Math.PI * 2);
-                    c.fill();
+                    disc(0.337, -0.435, 0.272, "source-atop", root.cream);
                 }
             }
         }

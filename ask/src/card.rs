@@ -3,9 +3,69 @@
 use crate::tint;
 use gtk::gdk::keys::constants::Escape;
 use gtk::prelude::*;
-use gtk::{Align, Orientation, glib};
+use gtk::{Align, Orientation, cairo, glib};
 use gtk_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use std::process::exit;
+
+/// The same sign as in `shell/src/mark.rs`, for a moon with a radius of 1.
+fn sign(c: &cairo::Context, x: f64, y: f64, r: f64) -> Result<(), cairo::Error> {
+    let accent = tint::chosen();
+    let ink = |color: tint::Ink| {
+        let [r, g, b] = accent.map_or(color, |a| tint::turn(color, a)).map(|v| f64::from(v) / 255.0);
+        c.set_source_rgb(r, g, b);
+    };
+    let (amber, cream, gold, deep) = ([0xF4, 0xC8, 0x77], [0xFF, 0xE3, 0xB0], [0xE9, 0xA2, 0x3D], [0xD6, 0x8E, 0x30]);
+    let disc = |(x, y, r): (f64, f64, f64)| {
+        c.new_sub_path();
+        c.arc(x, y, r, 0.0, std::f64::consts::TAU);
+    };
+    let (shade, light) = ((0.36, -0.20, 0.93), (0.261, -0.978, 1.348));
+    c.save()?;
+    c.translate(x, y);
+    c.scale(r, r);
+    c.save()?;
+    disc((0.0, 0.0, 1.0));
+    c.clip();
+    c.set_fill_rule(cairo::FillRule::EvenOdd);
+    c.rectangle(-3.0, -3.0, 6.0, 6.0);
+    disc((0.46, -0.30, 0.86));
+    c.clip();
+    ink(amber);
+    c.paint()?;
+    for (place, color) in [(light, cream), (shade, deep)] {
+        disc(place);
+        ink(color);
+        c.fill()?;
+    }
+    disc(shade);
+    c.clip();
+    disc(light);
+    ink(gold);
+    c.fill()?;
+    c.restore()?;
+    // Its star, lit from where the moon is.
+    c.move_to(0.538, -0.697);
+    let mut from = (0.538, -0.697);
+    for (by, to) in [
+        ((0.555, -0.398), (0.754, -0.252)),
+        ((0.508, -0.177), (0.358, 0.153)),
+        ((0.354, -0.210), (0.160, -0.378)),
+        ((0.401, -0.431), (0.538, -0.697)),
+    ] {
+        // Cairo only knows curves with two handles.
+        let near = |end: (f64, f64)| (end.0 + (by.0 - end.0) * 2.0 / 3.0, end.1 + (by.1 - end.1) * 2.0 / 3.0);
+        let (a, b) = (near(from), near(to));
+        c.curve_to(a.0, a.1, b.0, b.1, to.0, to.1);
+        from = to;
+    }
+    ink(gold);
+    c.fill_preserve()?;
+    c.clip();
+    disc((0.337, -0.435, 0.272));
+    ink(cream);
+    c.fill()?;
+    c.restore()
+}
 
 const LOOK: &str = "
 window { background: rgba(5, 4, 3, .62); }
@@ -65,7 +125,15 @@ pub fn card(what: &str, who: &str, no: &str, yes: &str) -> Card {
     card.set_halign(Align::Center);
     card.set_valign(Align::Center);
     card.set_size_request(420, -1);
+    let drawn = gtk::DrawingArea::new();
+    drawn.set_size_request(52, 52);
+    drawn.connect_draw(|area, c| {
+        let (w, h) = (f64::from(area.allocated_width()), f64::from(area.allocated_height()));
+        let _ = sign(c, w / 2.0, h / 2.0, w * 0.32);
+        glib::Propagation::Proceed
+    });
     let moon = gtk::Box::new(Orientation::Vertical, 0);
+    moon.add(&drawn);
     moon.style_context().add_class("moon");
     moon.set_halign(Align::Center);
     let (what, who, hint) = (label(what, "what"), label(who, "who"), label(" ", "hint"));

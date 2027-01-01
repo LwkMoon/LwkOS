@@ -179,7 +179,7 @@ impl Launcher {
                     (shelf.apps[*app].name.clone(), "App")
                 }
                 Hit::Act(act) => {
-                    c.moon(icon.cx(), icon.cy(), 8.0, rgb(AMBER, 1.0));
+                    c.mark(icon.cx(), icon.cy(), 9.0);
                     (act.name().to_string(), "LwkOS")
                 }
                 Hit::Project(i) => {
@@ -205,7 +205,7 @@ impl Launcher {
 
         let line = Rect::new(PAD, HEIGHT - FOOT, WIDTH - 2.0 * PAD, 1.0);
         c.fill(put(line), 0.0, rgb(AMBER, 0.28));
-        c.moon(slab.x + PAD + 12.0, slab.y + HEIGHT - FOOT / 2.0, 7.5, rgb(AMBER, 1.0));
+        c.mark(slab.x + PAD + 12.0, slab.y + HEIGHT - FOOT / 2.0, 7.5);
         c.text(font, "LwkOS", slab.x + PAD + 28.0, slab.y + HEIGHT - FOOT / 2.0, 14.0, rgb(GOLD, 1.0));
         for (act, r) in buttons() {
             let r = put(r);

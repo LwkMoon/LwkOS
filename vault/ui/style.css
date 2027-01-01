@@ -1,5 +1,6 @@
 .gate { max-width: 380px; margin: 0 auto; min-height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 12px; text-align: center; }
-.gate .moon { width: 104px; height: 104px; margin: 0 auto 8px; border-radius: 50%; background: radial-gradient(circle at 62% 40%, #0b0a09 29px, transparent 30px), radial-gradient(circle at 48% 50%, var(--amber) 33px, transparent 34px), #0b0a09; box-shadow: 0 0 0 2px var(--amber), 0 0 30px 4px rgba(233, 162, 61, .45); transition: box-shadow .3s; }
+.gate .moon { width: 104px; height: 104px; margin: 0 auto 8px; border-radius: 50%; display: grid; place-items: center; background: #0b0a09; box-shadow: 0 0 0 2px var(--amber), 0 0 30px 4px rgba(233, 162, 61, .45); transition: box-shadow .3s; }
+.gate .sign { width: 66px; height: 66px; stroke: none; }
 .gate.works .moon { animation: glow 1.1s ease-in-out infinite alternate; }
 @keyframes glow { to { box-shadow: 0 0 0 2px var(--cream), 0 0 46px 12px rgba(233, 162, 61, .6); } }
 .gate p { color: var(--dim); }

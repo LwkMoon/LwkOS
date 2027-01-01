@@ -17,12 +17,13 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use std::{env, fs, thread};
 
-static PAGE: [(&str, &[u8]); 7] = [
+static PAGE: [(&str, &[u8]); 8] = [
     ("base.css", include_bytes!("../../store/ui/style.css")),
     ("host.js", include_bytes!("../../store/ui/host.js")),
     ("codes.js", include_bytes!("../ui/codes.js")),
     ("index.html", include_bytes!("../ui/index.html")),
     ("main.js", include_bytes!("../ui/main.js")),
+    ("moon.js", include_bytes!("../../shell/data/moon.js")),
     ("make.js", include_bytes!("../ui/make.js")),
     ("style.css", include_bytes!("../ui/style.css")),
 ];

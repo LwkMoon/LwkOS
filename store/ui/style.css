@@ -1,4 +1,4 @@
-:root { --bg: #0b0a09; --tile: #1b1916; --lift: #24211c; --line: #2c2720; --gold: #e9a23d; --amber: #f4c877; --cream: #ffe3b0; --ink: #f3ede2; --dim: #9c9ca3; --bad: #ff8d8d; color-scheme: dark; }
+:root { --bg: #0b0a09; --tile: #1b1916; --lift: #24211c; --line: #2c2720; --gold: #e9a23d; --amber: #f4c877; --cream: #ffe3b0; --deep: #d68e30; --ink: #f3ede2; --dim: #9c9ca3; --bad: #ff8d8d; color-scheme: dark; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }

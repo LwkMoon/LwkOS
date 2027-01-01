@@ -15,6 +15,7 @@ mod find;
 mod icons;
 mod launcher;
 mod look;
+mod mark;
 mod menu;
 mod motion;
 mod music;

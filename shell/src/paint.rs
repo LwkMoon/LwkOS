@@ -1,5 +1,6 @@
 //! Drawing. Everything is given in logical pixels.
 
+use crate::mark;
 use crate::theme::*;
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont, point};
 use std::{env, fs, path::Path};
@@ -194,7 +195,15 @@ impl Canvas {
         }
     }
 
-    /// The crescent of LwkMoon.
+    /// The sign of LwkMoon, with its star. `r` is the radius of the moon.
+    pub fn mark(&mut self, x: f32, y: f32, r: f32) {
+        let Some(own) = mark::draw(r * self.scale, [AMBER, CREAM, GOLD, DEEP].map(|c| rgb(c, 1.0))) else { return };
+        let half = own.width() as f32 / 2.0;
+        let (px, py) = ((x * self.scale - half).round() as i32, (y * self.scale - half).round() as i32);
+        self.map.draw_pixmap(px, py, own.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+    }
+
+    /// A plain crescent, for the weather at night.
     pub fn moon(&mut self, x: f32, y: f32, r: f32, light: Color) {
         let side = ((r * 2.0 + 2.0) * self.scale).ceil() as u32;
         let Some(mut own) = Pixmap::new(side, side) else { return };
@@ -331,6 +340,7 @@ mod tests {
         c.fill(Rect::new(-20.0, -20.0, 200.0, 200.0), 12.0, rgb(GOLD, 1.0));
         c.halo(Rect::new(10.0, 10.0, 20.0, 10.0), 40.0);
         c.moon(0.0, 0.0, 15.0, rgb(AMBER, 1.0));
+        c.mark(59.0, 1.0, 15.0);
         c.text(&Type::load(), "Moon", -10.0, 38.0, 30.0, rgb(CREAM, 1.0));
         assert_eq!(c.map.data().len(), 120 * 80 * 4);
     }

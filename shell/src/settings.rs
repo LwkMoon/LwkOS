@@ -594,6 +594,7 @@ impl Settings {
             (&LOOK, "gold", ink(theme::GOLD)),
             (&LOOK, "amber", ink(theme::AMBER)),
             (&LOOK, "cream", ink(theme::CREAM)),
+            (&LOOK, "deep", ink(theme::DEEP)),
             (&LOOK, "clock", if self.twelve { "h:mm AP" } else { "HH:mm" }.into()),
         ];
         static LAST: Mutex<String> = Mutex::new(String::new());

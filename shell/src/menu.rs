@@ -374,7 +374,7 @@ pub fn draw(c: &mut Canvas, font: &Type, rows: &[Row], slab: Rect, cursor: Optio
         };
         match row {
             Row::Head(text) => {
-                c.moon(l + 7.0, y, 7.0, rgb(AMBER, 1.0));
+                c.mark(l + 7.0, y, 7.5);
                 c.text(font, &font.head(text, 15.0, r - l - 24.0), l + 24.0, y, 15.0, rgb(GOLD, 1.0));
             }
             Row::Glass(level) => {

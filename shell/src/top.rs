@@ -109,7 +109,7 @@ impl Top {
             }
             let (x, y) = (r.cx(), r.cy() - 0.5);
             match spot {
-                Spot::Moon => c.moon(x, y, 7.5, rgb(AMBER, 1.0)),
+                Spot::Moon => c.mark(x, y, 7.5),
                 Spot::Tray(i) => {
                     let Some(item) = shown.tray.get(*i) else { continue };
                     match &item.icon {
