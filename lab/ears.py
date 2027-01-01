@@ -45,7 +45,7 @@ def sound(f):
 random.seed(5)
 for l, name in (("hi_in", "real people, Hindi"), ("ur_pk", "real people, Urdu"), ("en_us", "real people, English")):
     rows = [r for r in csv.reader(open(f"f/{l}.tsv", encoding="utf-8"), delimiter="\t", quoting=csv.QUOTE_NONE)]; rows = [r for r in rows if os.path.exists(f"f/{l}/test/{r[1]}") and os.path.getsize(f"f/{l}/test/{r[1]}") < 16000 * 4 * 14]; sets[name] = []
-    for i, r in enumerate(random.sample(rows, min(50, len(rows)))): f = f"s/{l}-{i}.wav"; x = sound(f"f/{l}/test/{r[1]}"); put(f, x / max(abs(x).max(), 1) * 16000); sets[name].append((f, r[2]))
+    for i, r in enumerate(random.sample(rows, min(30, len(rows)))): f = f"s/{l}-{i}.wav"; x = sound(f"f/{l}/test/{r[1]}"); put(f, x / max(abs(x).max(), 1) * 16000); sets[name].append((f, r[2]))
 UR = {**dict.fromkeys("ثسصش", "s"), **dict.fromkeys("ذزضظژج", "j"), **dict.fromkeys("تطٹۃ", "t"), "خ": "k", "غ": "g", "ق": "k", "ک": "k", "ك": "k", "گ": "g", "چ": "C", "د": "d", "ڈ": "d", "ر": "r", "ڑ": "r", "ب": "b", "پ": "p", "ف": "f", "ل": "l", "م": "m"}
 def bones(t):  # only the consonants that all three ways of writing have
     t = roman(unicodedata.normalize("NFC", t)).lower(); out = []
