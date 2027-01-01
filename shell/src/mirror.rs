@@ -17,6 +17,7 @@ const PAIRS: &str = "_adb-tls-pairing._tcp";
 const OURS: &str = "192.168.240.";
 
 pub const NOTHING: &str = "Plug the phone in first, with USB debugging on";
+const FILMS: &str = "This phone cannot send its screen: every way it has to film it fails";
 pub const LOOK: &str = "Look at your phone and tap Allow";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -187,7 +188,8 @@ pub fn open(serial: Option<&str>, wish: &Wish, say: impl Fn(&str)) -> Result<(),
                     return Ok(());
                 }
             }
-            Err(e)
+            eprintln!("lwkshell: no way to film the screen of the phone: {e}");
+            Err(FILMS.into())
         }
         end => end,
     }
