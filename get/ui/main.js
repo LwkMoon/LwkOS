@@ -111,6 +111,12 @@ function show(v) {
   count();
   const where = el('button', { className: 'quiet', textContent: 'Another folder', onclick: async () => { to = await ask('pick') ?? to; if (to) where.textContent = to.split('/').pop() || to; } });
   const args = () => {
+    if (v.kind === 'torrent') {
+      const on = marks.filter((m) => m.box.checked).map((m) => m.one);
+      // It is one download, whatever is picked of it.
+      const some = many && on.length < v.list.length;
+      return { urls: [{ url: v.url, name: v.title, size: some ? on.reduce((a, o) => a + o.size, 0) : v.size, guess: true }], kind: 'torrent', shape: { ...rules?.shape, part: some ? on.map((o) => o.n).join(',') : '' }, folder: to ?? undefined };
+    }
     const urls = many ? marks.filter((m) => m.box.checked).map((m) => ({ url: m.one.url, name: m.one.name ?? '', size: m.one.size, sha: m.one.sha, guess: v.kind !== 'model' })) : [{ url: v.url, name: v.title, size: v.size, guess: true, picture: v.picture }];
     return { urls, kind: media ? 'media' : v.kind === 'torrent' ? 'torrent' : v.kind === 'links' ? undefined : 'file', shape: media ? picked : undefined, folder: to ?? (v.kind === 'model' && rules ? `${rules.folder}/${v.title.split('/').pop()}` : undefined) };
   };

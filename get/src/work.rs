@@ -588,7 +588,13 @@ fn see(url: &str) -> Result<Value, String> {
                 .find_map(|p| p.strip_prefix("dn="))
                 .map(|n| names::plain(&n.replace('+', " ")))
                 .unwrap_or_else(|| if url.starts_with("magnet:") { "Magnet link".into() } else { names::of_url(&url) });
-            return Ok(with_url(json!({ "kind": "torrent", "title": name, "site": "" })));
+            let Some((title, files)) = torrent::inside(&url) else {
+                return Ok(with_url(json!({ "kind": "torrent", "title": name, "site": "" })));
+            };
+            let size: u64 = files.iter().map(|f| f.1).sum();
+            let list: Vec<Value> = files.iter().enumerate().map(|(n, f)| json!({ "name": f.0, "size": f.1, "n": n + 1 })).collect();
+            let list = if list.len() > 1 { json!(list) } else { Value::Null };
+            return Ok(with_url(json!({ "kind": "torrent", "title": title, "site": "", "size": size, "list": list })));
         }
         Some(Kind::File) => {
             let (about, at) = fetch::peek(&url, &[])?;

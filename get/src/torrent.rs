@@ -14,6 +14,119 @@ pub fn nest(job: &Job) -> PathBuf {
     job.folder.join(format!(".lwkget-{}", job.id))
 }
 
+/// What is in it: its name, and each file with its size.
+pub type Inside = (String, Vec<(String, u64)>);
+
+/// Looks into a torrent. A magnet has to ask others for that first, which may take a moment.
+pub fn inside(url: &str) -> Option<Inside> {
+    if !url.to_lowercase().starts_with("magnet:") {
+        return read(&fetch::bytes(url, &[], 16 << 20).ok()?.0);
+    }
+    let room = std::env::temp_dir().join(format!("lwkget-look-{}-{}", std::process::id(), ROUND.fetch_add(1, Relaxed)));
+    std::fs::create_dir_all(&room).ok()?;
+    let mut c = Command::new("aria2c");
+    c.args([
+        "--no-conf=true",
+        "--bt-metadata-only=true",
+        "--bt-save-metadata=true",
+        "--enable-dht=true",
+        "--stop=18",
+        "--quiet=true",
+        "--dir",
+    ]);
+    let _ = c.arg(&room).arg("--").arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    let file = std::fs::read_dir(&room).ok()?.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == "torrent"));
+    let said = file.and_then(|f| std::fs::read(f).ok()).and_then(|b| read(&b));
+    let _ = std::fs::remove_dir_all(&room);
+    said
+}
+
+static ROUND: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The way torrents are written down: i7e, 4:moon, l...e and d...e.
+enum Word<'a> {
+    Number(u64),
+    Text(&'a [u8]),
+    List(Vec<Word<'a>>),
+    Book(Vec<(&'a [u8], Word<'a>)>),
+}
+
+impl<'a> Word<'a> {
+    fn read(from: &mut &'a [u8], deep: u8) -> Option<Self> {
+        let first = *from.first()?;
+        if deep > 20 {
+            return None;
+        }
+        if first.is_ascii_digit() {
+            let at = from.iter().take(12).position(|b| *b == b':')?;
+            let long: usize = std::str::from_utf8(&from[..at]).ok()?.parse().ok()?;
+            let text = from.get(at + 1..(at + 1).checked_add(long)?)?;
+            *from = &from[at + 1 + long..];
+            return Some(Self::Text(text));
+        }
+        *from = &from[1..];
+        match first {
+            b'i' => {
+                let at = from.iter().take(24).position(|b| *b == b'e')?;
+                let n = std::str::from_utf8(&from[..at]).ok()?.parse::<i64>().ok()?;
+                *from = &from[at + 1..];
+                Some(Self::Number(n.max(0) as u64))
+            }
+            b'l' | b'd' => {
+                let (mut list, mut book) = (Vec::new(), Vec::new());
+                while *from.first()? != b'e' {
+                    let word = Self::read(from, deep + 1)?;
+                    if first == b'l' {
+                        list.push(word);
+                    } else {
+                        let Self::Text(key) = word else { return None };
+                        book.push((key, Self::read(from, deep + 1)?));
+                    }
+                }
+                *from = &from[1..];
+                Some(if first == b'l' { Self::List(list) } else { Self::Book(book) })
+            }
+            _ => None,
+        }
+    }
+
+    fn at(&self, key: &str) -> Option<&Self> {
+        let Self::Book(b) = self else { return None };
+        b.iter().find(|(k, _)| *k == key.as_bytes()).map(|(_, v)| v)
+    }
+
+    fn text(&self) -> Option<String> {
+        let Self::Text(t) = self else { return None };
+        Some(String::from_utf8_lossy(t).into_owned())
+    }
+
+    fn number(&self) -> Option<u64> {
+        let Self::Number(n) = self else { return None };
+        Some(*n)
+    }
+}
+
+fn read(mut bytes: &[u8]) -> Option<Inside> {
+    let all = Word::read(&mut bytes, 0)?;
+    let info = all.at("info")?;
+    let name = info.at("name.utf-8").or_else(|| info.at("name"))?.text()?;
+    let Some(Word::List(files)) = info.at("files") else {
+        let size = info.at("length")?.number()?;
+        return Some((name.clone(), vec![(name, size)]));
+    };
+    let one = |f: &Word| {
+        let Word::List(path) = f.at("path.utf-8").or_else(|| f.at("path"))? else { return None };
+        Some((path.iter().filter_map(Word::text).collect::<Vec<_>>().join("/"), f.at("length")?.number()?))
+    };
+    // Their numbers count, so a broken one makes all of it useless.
+    Some((name, files.iter().map(one).collect::<Option<Vec<_>>>()?))
+}
+
+/// "1,3,4": the files that were picked.
+fn picked(text: &str) -> Option<&str> {
+    Some(text).filter(|t| !t.is_empty() && t.split(',').all(|n| n.parse::<u32>().is_ok_and(|n| n > 0)))
+}
+
 pub fn get(job: &Job, rules: &Rules, live: &Live) -> Result<End, String> {
     put(&live.word, "Looking for people who have it");
     let mut c = Command::new("aria2c");
@@ -36,6 +149,9 @@ pub fn get(job: &Job, rules: &Rules, live: &Live) -> Result<End, String> {
     ]);
     c.arg(format!("--max-overall-download-limit={}K", rules.limit)).arg("--max-overall-upload-limit=100K");
     c.arg("--dir").arg(nest(job));
+    if let Some(only) = picked(&job.shape.part) {
+        c.arg(format!("--select-file={only}")).arg("--bt-remove-unselected-file=true");
+    }
     c.arg("--").arg(&job.url);
     c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     let mut child = group(c)?;
@@ -123,6 +239,17 @@ fn bytes(text: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn looks_into_a_torrent() {
+        let many = b"d8:announce3:x:y4:infod5:filesld6:lengthi5e4:pathl4:docs5:a.txteed6:lengthi70e4:pathl5:b.mkveee4:name4:Moon12:piece lengthi16384eee";
+        assert_eq!(read(many), Some(("Moon".into(), vec![("docs/a.txt".into(), 5), ("b.mkv".into(), 70)])));
+        assert_eq!(read(b"d4:infod6:lengthi9e4:name5:a.isoee"), Some(("a.iso".into(), vec![("a.iso".into(), 9)])));
+        for bad in [&b""[..], b"d4:infoe", b"99999999999:x", b"d4:infod4:name9:x", b"<html>", &[b'l'; 500]] {
+            assert!(read(bad).is_none());
+        }
+        assert!(picked("1,3") == Some("1,3") && picked("").is_none() && picked("1;rm").is_none() && picked("1:00-2:30").is_none());
+    }
 
     #[test]
     fn reads_what_aria_says() {
