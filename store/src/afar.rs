@@ -2,7 +2,6 @@
 //! and it is only opened when its checksum is the one that was tried.
 
 use crate::catalog::App;
-use crate::work;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -276,7 +275,7 @@ mod tests {
         for a in &ALL {
             assert!(a.url.starts_with("https://") && a.site.starts_with("https://"), "{}", a.name);
             assert!(a.sum.len() == 64 && a.sum.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()), "{}", a.name);
-            assert!(work::is_id(&format!("{BEFORE}{}", a.name)), "{}", a.name);
+            assert!(crate::work::is_id(&format!("{BEFORE}{}", a.name)), "{}", a.name);
         }
     }
 }
