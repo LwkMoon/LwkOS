@@ -269,6 +269,7 @@ pub fn run(drive: bool) -> Fallible<()> {
     let pool = SlotPool::new(1920 * 1080 * 4, &shm)?;
     let settings = Settings::load();
     settings.apply();
+    let again = again::Again::new(settings.again);
     let mut shell = Shell {
         registry: RegistryState::new(&globals),
         outputs: OutputState::new(&globals, &qh),
@@ -327,7 +328,7 @@ pub fn run(drive: bool) -> Fallible<()> {
         ears: clips::Ears::new(&globals, &qh),
         reels: film::Reels::new(&globals, &qh),
         rest: rest::Rest::new(&globals, &qh),
-        again: again::Again::new(settings.again),
+        again,
         hands: files::Hands::new(&globals, &qh),
         tray: Vec::new(),
         menu: tray::Menu::default(),
