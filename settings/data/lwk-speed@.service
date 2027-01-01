@@ -1,0 +1,6 @@
+[Unit]
+Description=How freely the processor runs: %i
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/lwk-speed %i

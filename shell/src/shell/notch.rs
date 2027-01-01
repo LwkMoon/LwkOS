@@ -437,6 +437,7 @@ impl Shell {
             }
         }
         self.status = new;
+        self.settings.apply_power();
         self.dirty_cards();
         self.dirty_top();
         if let Some(p) = &mut self.popup {

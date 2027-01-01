@@ -44,6 +44,7 @@ export const NAMES = {
   cards_right: ['cards on the right', 'widgets on the right'],
   lock: ['password after a break', 'automatic locking'],
   sounds: ['sounds', 'system sounds', 'sound effects'],
+  full: ['full power on the charger', 'full power when plugged in', 'full performance when plugged in'],
   history: ['history of battery and internet', 'battery history', 'internet history'],
   find_projects: ['projects in the launcher', 'projects'],
   snap: ['snapping', 'snap windows', 'window snapping'],

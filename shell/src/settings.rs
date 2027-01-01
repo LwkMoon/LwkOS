@@ -6,6 +6,7 @@ use crate::look;
 use crate::motion::CALM;
 use crate::reel;
 use crate::screens::{self, Way};
+use crate::status;
 use crate::theme;
 use crate::tint;
 use crate::today::{self, Place};
@@ -85,17 +86,6 @@ impl Power {
     pub fn next(self) -> Self {
         Self::ALL[(self as usize + 1) % 3].0
     }
-    fn apply(self) {
-        static LAST: Mutex<Option<Power>> = Mutex::new(None);
-        let Ok(mut last) = LAST.lock() else { return };
-        // Untouched, it is left as it is.
-        if *last == Some(self) || (last.is_none() && self == Power::Normal) {
-            return;
-        }
-        *last = Some(self);
-        self.set();
-    }
-    /// Right away, whatever it was before.
     fn set(self) {
         const AT: [&str; 6] = [
             "set-property",
@@ -106,6 +96,24 @@ impl Power {
             "s",
         ];
         quiet(Command::new("busctl").args(AT).arg(Self::ALL[self as usize].2));
+    }
+}
+
+/// Everything the PC has, or only what the picked mode gives it. Waits until that is done.
+fn run_at(mode: Option<Power>) {
+    let speed = |word: &str| {
+        quiet(Command::new("systemctl").args(["--no-ask-password", "start", &format!("lwk-speed@{word}.service")]));
+    };
+    match mode {
+        // The processor is let go last and taken back first, or the other one is refused.
+        None => {
+            Power::Fast.set();
+            speed("full");
+        }
+        Some(mode) => {
+            speed("own");
+            mode.set();
+        }
     }
 }
 
@@ -217,6 +225,8 @@ pub struct Settings {
     pub find_projects: bool,
     /// The battery and the internet of the last month, for LwkMonitor.
     pub history: bool,
+    /// On the charger nothing is saved, whatever the mode says.
+    pub full: bool,
     /// Every folder in one of these is a project.
     pub projects: Vec<String>,
     /// What a recording hears.
@@ -295,6 +305,7 @@ impl Default for Settings {
             downloads: true,
             find_projects: true,
             history: true,
+            full: true,
             projects: ["~/Projects", "~/Code", "~/Developer", "~/Documents/GitHub"].map(String::from).to_vec(),
             record_sound: true,
             record_mic: false,
@@ -329,7 +340,7 @@ pub const NOTCH_PAGE: usize = 3;
 pub const MORE_PAGE: usize = 4;
 
 /// Every switch: its name in the file, what the panel calls it, and its page.
-pub const SWITCHES: [(&str, &str, usize); 47] = [
+pub const SWITCHES: [(&str, &str, usize); 48] = [
     ("cursor_light", "Light under the cursor", 0),
     ("halo", "Gold halo", 0),
     ("stars", "Stars around the eclipse", 0),
@@ -373,6 +384,7 @@ pub const SWITCHES: [(&str, &str, usize); 47] = [
     ("sounds", "Sounds", MORE_PAGE),
     ("find_projects", "Projects in the launcher", MORE_PAGE),
     ("history", "History of battery and internet", MORE_PAGE),
+    ("full", "Full power on the charger", MORE_PAGE),
     ("snap", "Snap windows at the edges", MORE_PAGE),
     ("stage", "Stage Manager", MORE_PAGE),
     ("pip", "Small videos in the corner", MORE_PAGE),
@@ -445,6 +457,7 @@ impl Settings {
             "downloads" => &mut self.downloads,
             "find_projects" => &mut self.find_projects,
             "history" => &mut self.history,
+            "full" => &mut self.full,
             "record_sound" => &mut self.record_sound,
             "record_mic" => &mut self.record_mic,
             "stars" => &mut self.stars,
@@ -547,7 +560,7 @@ impl Settings {
         }
         self.apply_calm();
         self.apply_night();
-        self.power.apply();
+        self.apply_power();
         self.apply_lock();
         set("Effect-lwkglass", "Level", &(self.glass as i32).to_string());
         set("Effect-lwkglass", "CursorLight", if self.cursor_light { "true" } else { "false" });
@@ -561,6 +574,41 @@ impl Settings {
                 ["--session", "--type=method_call", "--dest=org.kde.KWin", "/Effects", "org.kde.kwin.Effects.reconfigureEffect", effect];
             quiet(Command::new("dbus-send").args(call));
         }
+    }
+}
+
+impl Settings {
+    /// The mode that counts now. None is everything the PC has. A PC without a battery has only the mode.
+    fn mode(&self, battery: Option<(u8, bool)>) -> Option<Power> {
+        if self.full && battery.is_some_and(|(_, plugged)| plugged) { None } else { Some(self.power) }
+    }
+
+    /// The same, in a word for the menu.
+    pub fn mode_name(&self, battery: Option<(u8, bool)>) -> &'static str {
+        match (self.mode(battery), self.power) {
+            (Some(mode), _) => mode.name(),
+            (None, Power::Quiet) => "full, then quiet",
+            (None, Power::Normal) => "full, then normal",
+            (None, Power::Fast) => "full, then fast",
+        }
+    }
+
+    /// Also when the cable comes or goes. In the background, as it asks two others.
+    pub fn apply_power(&self) {
+        static WANTED: Mutex<Option<Option<Power>>> = Mutex::new(None);
+        static WORK: Mutex<()> = Mutex::new(());
+        let mode = self.mode(status::battery(Path::new("/sys/class/power_supply")));
+        if WANTED.lock().is_ok_and(|mut last| last.replace(mode) == Some(mode)) {
+            return;
+        }
+        std::thread::spawn(|| {
+            // One after the other, and only what is wanted by then.
+            let _one = WORK.lock();
+            let mode = WANTED.lock().ok().and_then(|w| *w);
+            if let Some(mode) = mode {
+                run_at(mode);
+            }
+        });
     }
 }
 
@@ -785,7 +833,7 @@ pub fn command(args: &[String]) -> i32 {
         ["power", word] => match Power::parse(word) {
             Some(p) => {
                 s.power = p;
-                p.set();
+                run_at(s.mode(status::battery(Path::new("/sys/class/power_supply"))));
             }
             None => {
                 eprintln!("Power can be quiet, normal or fast.");
@@ -891,6 +939,15 @@ pub fn command(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_charger_means_full_power() {
+        let mut s = Settings { power: Power::Quiet, ..Settings::default() };
+        assert!(s.full);
+        assert_eq!((s.mode(Some((50, true))), s.mode(Some((50, false))), s.mode(None)), (None, Some(Power::Quiet), Some(Power::Quiet)));
+        s.full = false;
+        assert_eq!(s.mode(Some((50, true))), Some(Power::Quiet));
+    }
 
     #[test]
     fn every_switch_exists_and_turns() {

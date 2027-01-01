@@ -209,8 +209,8 @@ pub fn center(s: &Status, air: &Air, set: &Settings, streams: &Streams, camera: 
         rows.push(Row::Text("Camera", name.into()));
     }
     rows.extend(way.map(Row::Screens));
-    let power = s.battery.map(|(percent, charging)| format!("Battery {percent}%{}", if charging { ", plugged in" } else { "" }));
-    rows.extend([Row::Power(power.unwrap_or("Power".into()), set.power.name()), Row::Night(set.night.name())]);
+    let power = s.battery.map(|(percent, charging)| format!("{} {percent}%", if charging { "Plugged in," } else { "Battery" }));
+    rows.extend([Row::Power(power.unwrap_or("Power".into()), set.mode_name(s.battery)), Row::Night(set.night.name())]);
     rows.push(Row::Switch("quiet", "Do not disturb", set.quiet));
     rows.extend([Row::Line, Row::Do(Order::Act(Act::Switches), "All switches".into())]);
     rows
