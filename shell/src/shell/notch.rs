@@ -38,7 +38,7 @@ impl Shell {
         if !self.settings.clipboard {
             self.notch.clips.clear();
         }
-        if !self.notch.tab.exists(self.settings.clipboard, self.settings.files, self.settings.today) {
+        if !self.notch.tab.exists(self.settings.clipboard, self.settings.files, self.settings.today, self.settings.phone) {
             self.notch.show(Tab::Home);
         }
         if self.island.is_none() {
@@ -101,9 +101,9 @@ impl Shell {
     }
 
     /// Over a game and under a question it lies over everything.
-    fn level(&self) {
+    pub(super) fn level(&self) {
         if let Some(sheet) = &self.island {
-            let over = self.notch.ask.is_some() || self.frames.is_some();
+            let over = self.notch.ask.is_some() || self.notch.typing.is_some() || self.frames.is_some();
             sheet.layer.set_layer(if over { Layer::Overlay } else { Layer::Top });
             sheet.layer.commit();
         }
@@ -139,6 +139,9 @@ impl Shell {
 
     pub(super) fn show_notch(&mut self) -> Fallible<()> {
         self.count();
+        if self.notch.typing.is_some() && !matches!(self.notch.pop, Some(Pop::Notice(_))) {
+            self.stop_typing();
+        }
         let Some(mut sheet) = self.island.take() else { return Ok(()) };
         let result = self.draw_notch(&mut sheet);
         self.island = Some(sheet);
@@ -182,6 +185,7 @@ impl Shell {
             github: &self.settings.github,
             builds: self.builds.as_deref(),
             city: self.settings.place.is_some(),
+            phones: self.settings.phone.then_some(&self.phone.all[..]),
         };
         let c = self.notch.draw(&shown, sheet.scale).ok_or("no room for the notch")?;
         // What was there has to go as well.
@@ -294,7 +298,8 @@ impl Shell {
             p => self.settings.pops && (p.own() || !self.settings.quiet),
         };
         // The answer to a key does not push away a message.
-        let taken = self.notch.ask.is_some() && !matches!(&pop, Pop::Notice(n) if n.id == EMPTY)
+        let taken = self.notch.typing.is_some()
+            || self.notch.ask.is_some() && !matches!(&pop, Pop::Notice(n) if n.id == EMPTY)
             || matches!(&self.notch.pop, Some(Pop::Notice(n)) if n.urgent) && !matches!(pop, Pop::Notice(_));
         if !allowed || taken {
             return;
@@ -327,7 +332,7 @@ impl Shell {
                 if self.notch.open || self.peek {
                     self.dates.shuts = self.at(LEAVE);
                 }
-                if clickable && self.notch.pop.as_ref().is_some_and(|p| p.stays().is_some()) {
+                if clickable && self.notch.typing.is_none() && self.notch.pop.as_ref().is_some_and(|p| p.stays().is_some()) {
                     self.dates.ends = self.at(Duration::from_secs(2));
                 }
             }
@@ -343,6 +348,14 @@ impl Shell {
         (self.notch.open, self.notch.pop) = (true, None);
         self.dates = Dates::default();
         self.dirty_notch();
+    }
+
+    /// A pop-up stays while somebody is at it, and leaves soon after.
+    pub(super) fn hold_pop(&mut self) {
+        self.dates = Dates::default();
+    }
+    pub(super) fn let_pop_go(&mut self) {
+        self.dates.ends = self.at(Duration::from_secs(4));
     }
 
     /// Closes it a little later.
@@ -379,6 +392,9 @@ impl Shell {
             let ids: Vec<u32> = self.notch.notices.iter().map(|n| n.id).collect();
             ids.into_iter().for_each(|id| self.answer(id, None));
         }
+        if press == Press::Tab(Tab::Phone) {
+            self.hear_phone_word("");
+        }
         if self.notch.press(&press) {
             if matches!(press, Press::Unshelve(_) | Press::UnshelveAll) {
                 crate::files::save(&self.notch.files);
@@ -404,6 +420,10 @@ impl Shell {
                     music::seek(track, to);
                 }
             }
+            Press::Write(id) => self.start_typing(id),
+            Press::Send(_) => self.send_answer(),
+            Press::Phone(deed) => self.with_phone(deed),
+            Press::Notice(id) if self.notch.can_answer(id) => self.start_typing(id),
             Press::Notice(id) => {
                 let notice = self.notch.notices.iter().find(|n| n.id == id).cloned();
                 let notice = notice.or(if let Some(Pop::Notice(n)) = &self.notch.pop { Some(n.clone()) } else { None });
@@ -445,7 +465,7 @@ impl Shell {
         }
     }
 
-    fn answer(&mut self, id: u32, action: Option<&str>) {
+    pub(super) fn answer(&mut self, id: u32, action: Option<&str>) {
         if let Some(voice) = &self.voice {
             if let Some(action) = action {
                 voice.clicked(id, action);
@@ -536,6 +556,7 @@ impl Shell {
                     stays: None,
                     brief: true,
                     time: settings::time(self.settings.twelve, false),
+                    ..Notice::default()
                 }));
             } else if plugs && matches!(&self.notch.pop, Some(Pop::Notice(n)) if n.id == EMPTY) {
                 self.notch.drop(EMPTY);

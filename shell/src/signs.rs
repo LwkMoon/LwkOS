@@ -57,6 +57,36 @@ pub fn clipboard(c: &mut Canvas, x: f32, y: f32, ink: Color) {
     c.line(&[(x - 2.2, y + 3.0), (x + 1.0, y + 3.0)], 1.3, ink);
 }
 
+/// The phone as the icon of an app.
+pub fn handset(c: &mut Canvas, r: Rect, ink: Color) {
+    let u = r.w / 42.0;
+    c.outline(Rect::new(r.cx() - 7.5 * u, r.cy() - 12.5 * u, 15.0 * u, 25.0 * u), 4.0 * u, 2.2 * u, ink);
+    c.line(&[(r.cx() - 2.4 * u, r.cy() + 8.0 * u), (r.cx() + 2.4 * u, r.cy() + 8.0 * u)], 2.0 * u, ink);
+}
+
+/// Somebody wrote.
+pub fn message(c: &mut Canvas, x: f32, y: f32, u: f32, ink: Color) {
+    c.outline(Rect::new(x - 8.0 * u, y - 7.5 * u, 16.0 * u, 12.0 * u), 2.6 * u, 1.5 * u, ink);
+    c.line(&[(x - 4.0 * u, y + 4.5 * u), (x - 4.0 * u, y + 8.0 * u), (x, y + 4.5 * u)], 1.5 * u, ink);
+}
+
+pub fn phone(c: &mut Canvas, x: f32, y: f32, ink: Color) {
+    c.outline(Rect::new(x - 4.2, y - 7.2, 8.4, 14.4), 2.2, 1.5, ink);
+    c.line(&[(x - 1.2, y + 4.4), (x + 1.2, y + 4.4)], 1.4, ink);
+}
+
+/// Something that goes out of here.
+pub fn send(c: &mut Canvas, x: f32, y: f32, ink: Color) {
+    c.line(&[(x, y + 2.6), (x, y - 7.0)], 1.5, ink);
+    c.line(&[(x - 3.6, y - 3.6), (x, y - 7.2), (x + 3.6, y - 3.6)], 1.5, ink);
+    c.line(&[(x - 7.0, y + 1.6), (x - 7.0, y + 6.4), (x + 7.0, y + 6.4), (x + 7.0, y + 1.6)], 1.5, ink);
+}
+
+pub fn screen(c: &mut Canvas, x: f32, y: f32, ink: Color) {
+    c.outline(Rect::new(x - 8.0, y - 7.0, 16.0, 11.0), 2.2, 1.5, ink);
+    c.line(&[(x - 3.4, y + 7.0), (x + 3.4, y + 7.0)], 1.5, ink);
+}
+
 /// Something that is laid down, for the shelf.
 pub fn shelf(c: &mut Canvas, x: f32, y: f32, ink: Color) {
     c.line(&[(x - 6.0, y + 1.4), (x - 6.0, y + 5.6), (x + 6.0, y + 5.6), (x + 6.0, y + 1.4)], 1.5, ink);

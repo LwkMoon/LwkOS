@@ -1,13 +1,17 @@
 //! Notifications: LwkShell itself is the place where apps send them.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
+use tiny_skia::{Pixmap, PremultipliedColorU8};
 use zbus::blocking::{Connection, connection::Builder};
 use zbus::zvariant::{OwnedValue, Value};
 
 const NAME: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
+/// What an app calls the field for an answer.
+const REPLY: &str = "inline-reply";
 /// How long one stays if the app does not say.
 const STAYS: Duration = Duration::from_secs(7);
 
@@ -27,12 +31,22 @@ pub struct Notice {
     /// Not worth keeping in the list.
     pub brief: bool,
     pub time: String,
+    /// It can be answered with words. What stands in the field before somebody types.
+    pub reply: Option<String>,
+    /// The phone it came to.
+    pub from: String,
+    /// Who sent it, or the icon of an app on the phone.
+    pub picture: Option<Arc<Pixmap>>,
 }
 
 impl Notice {
     /// The buttons. The one called "default" is the notice itself.
     pub fn buttons(&self) -> impl Iterator<Item = &(String, String)> {
-        self.actions.iter().filter(|a| a.0 != "default" && !a.1.is_empty()).take(3)
+        self.actions.iter().filter(|a| a.0 != "default" && a.0 != REPLY && !a.1.is_empty()).take(3)
+    }
+    /// What stands small beside the title.
+    pub fn origin(&self) -> String {
+        if self.from.is_empty() { String::new() } else { format!("{}, on your phone", self.app) }
     }
 }
 
@@ -50,7 +64,7 @@ struct Server<F> {
 #[zbus::interface(name = "org.freedesktop.Notifications")]
 impl<F: Fn(Said) + Send + Sync + 'static> Server<F> {
     fn get_capabilities(&self) -> Vec<String> {
-        ["body", "actions", "persistence"].map(String::from).into()
+        ["body", "actions", "persistence", REPLY, "x-kde-display-appname"].map(String::from).into()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -83,11 +97,16 @@ impl<F: Fn(Said) + Send + Sync + 'static> Server<F> {
 
 fn read(app: String, title: &str, body: &str, actions: &[String], hints: &HashMap<String, OwnedValue>, stays: i32) -> Notice {
     let hint = |name: &str| hints.get(name).map(|v| &**v);
+    let words = |name: &str| if let Some(Value::Str(s)) = hint(name) { s.as_str() } else { "" };
     let urgent = matches!(hint("urgency"), Some(Value::U8(2)));
+    let from = plain(words("x-kde-origin-name"), 40);
+    // The app on the phone, not the one that hands it over.
+    let other = words("x-kde-display-appname");
+    let away = !from.is_empty();
     Notice {
         id: 0,
-        app: plain(crate::apps::called(&app), 60),
-        desktop: if let Some(Value::Str(s)) = hint("desktop-entry") { s.as_str().into() } else { String::new() },
+        app: plain(if other.is_empty() { crate::apps::called(&app) } else { other }, 60),
+        desktop: if away { String::new() } else { words("desktop-entry").into() },
         title: plain(title, 200),
         body: plain(body, 1000),
         actions: actions.chunks_exact(2).map(|a| (a[0].clone(), plain(&a[1], 40))).collect(),
@@ -100,7 +119,41 @@ fn read(app: String, title: &str, body: &str, actions: &[String], hints: &HashMa
         },
         brief: matches!(hint("transient"), Some(Value::Bool(true))),
         time: chrono::Local::now().format("%H:%M").to_string(),
+        reply: actions.chunks_exact(2).any(|a| a[0] == REPLY).then(|| {
+            let wish = plain(words("x-kde-reply-placeholder-text"), 60);
+            if wish.is_empty() { "Write an answer".into() } else { wish }
+        }),
+        from,
+        picture: ["image-data", "image_data"].iter().find_map(|k| picture(hint(k)?)).map(Arc::new),
     }
+}
+
+/// A picture as apps send it: width, height, bytes in a line, whether it has alpha, and the bytes.
+fn picture(v: &Value) -> Option<Pixmap> {
+    let Value::Structure(s) = v else { return None };
+    let [Value::I32(w), Value::I32(h), Value::I32(line), Value::Bool(_), Value::I32(8), Value::I32(parts), Value::Array(bytes)] =
+        s.fields()
+    else {
+        return None;
+    };
+    let (w, h, line, parts) =
+        (usize::try_from(*w).ok()?, usize::try_from(*h).ok()?, usize::try_from(*line).ok()?, usize::try_from(*parts).ok()?);
+    // Endless ones are not worth the time, and some tell wrong sizes.
+    if !(3..=4).contains(&parts) || !(1..=1024).contains(&w) || !(1..=1024).contains(&h) || line < w * parts {
+        return None;
+    }
+    let bytes: Vec<u8> = bytes.iter().map(|b| if let Value::U8(b) = b { *b } else { 0 }).collect();
+    if bytes.len() < line * (h - 1) + w * parts {
+        return None;
+    }
+    let mut out = Pixmap::new(w as u32, h as u32)?;
+    for (i, pixel) in out.pixels_mut().iter_mut().enumerate() {
+        let at = (i / w) * line + (i % w) * parts;
+        let a = if parts == 4 { bytes[at + 3] } else { 255 };
+        let part = |n: usize| (u16::from(bytes[at + n]) * u16::from(a) / 255) as u8;
+        *pixel = PremultipliedColorU8::from_rgba(part(0), part(1), part(2), a)?;
+    }
+    Some(out)
 }
 
 /// One line without the marks some apps put in, and not endless.
@@ -144,6 +197,11 @@ impl Voice {
         self.say("ActionInvoked", &(id, action));
     }
 
+    /// What was written in the field under it.
+    pub fn replied(&self, id: u32, text: &str) {
+        self.say("NotificationReplied", &(id, text));
+    }
+
     /// `by_hand`: somebody clicked it away, it did not just run out.
     pub fn closed(&self, id: u32, by_hand: bool) {
         self.say("NotificationClosed", &(id, if by_hand { 2u32 } else { 1 }));
@@ -173,5 +231,34 @@ mod tests {
         assert_eq!(read(String::new(), "", "", &[], &hints, 50).stays, Some(Duration::from_secs(2)));
         hints.insert("urgency".into(), OwnedValue::from(2u8));
         assert_eq!(read(String::new(), "", "", &[], &hints, 5000).stays, None);
+    }
+
+    #[test]
+    fn a_message_on_the_phone_can_be_answered() {
+        let word = |s: &str| OwnedValue::try_from(Value::from(s.to_string())).unwrap();
+        let hints = HashMap::from([
+            ("x-kde-display-appname".to_string(), word("WhatsApp")),
+            ("x-kde-origin-name".to_string(), word("Moon's phone")),
+            ("desktop-entry".to_string(), word("org.kde.kdeconnect.daemon")),
+            ("x-kde-reply-placeholder-text".to_string(), word("Reply to Ammi...")),
+        ]);
+        let words = ["inline-reply", "Reply", "1", "Mark as read"].map(String::from);
+        let n = read("KDE Connect".into(), "Ammi", "khana ready hai", &words, &hints, -1);
+        assert_eq!((n.app.as_str(), n.desktop.as_str(), n.reply.as_deref()), ("WhatsApp", "", Some("Reply to Ammi...")));
+        assert_eq!(n.origin(), "WhatsApp, on your phone");
+        // The field takes the place of its button.
+        assert_eq!(n.buttons().map(|b| b.1.as_str()).collect::<Vec<_>>(), ["Mark as read"]);
+        assert_eq!(read("Chat".into(), "", "", &[], &HashMap::new(), -1).reply, None);
+    }
+
+    #[test]
+    fn takes_pictures_and_no_nonsense() {
+        let of = |w: i32, h: i32, line: i32, parts: i32, bytes: Vec<u8>| Value::from((w, h, line, parts == 4, 8i32, parts, bytes));
+        let p = picture(&of(1, 2, 4, 3, vec![1, 2, 3, 0, 4, 5, 6])).unwrap();
+        assert_eq!((p.width(), p.height(), p.pixel(0, 1).unwrap().blue()), (1, 2, 6));
+        assert_eq!(picture(&of(1, 1, 4, 4, vec![200, 0, 0, 0])).unwrap().pixel(0, 0).unwrap().red(), 0);
+        for bad in [of(2, 2, 8, 4, vec![0; 9]), of(-1, 1, 4, 4, vec![0; 4]), of(1, 1, 1, 4, vec![0; 4]), Value::from("x")] {
+            assert!(picture(&bad).is_none());
+        }
     }
 }

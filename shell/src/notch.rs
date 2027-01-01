@@ -11,6 +11,7 @@ use crate::motion::Spring;
 use crate::music::Track;
 use crate::notices::Notice;
 use crate::paint::{Canvas, Rect, Type};
+use crate::phone::{self, Phone};
 use crate::signs;
 use crate::status::Network;
 use crate::theme::*;
@@ -48,6 +49,7 @@ const CELL: (f32, f32) = (84.0, 76.0);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Tab {
+    Phone,
     #[default]
     Home,
     Notices,
@@ -59,10 +61,11 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 7] = [Tab::Home, Tab::Notices, Tab::Calendar, Tab::Timer, Tab::Clips, Tab::Files, Tab::Today];
+    pub const ALL: [Tab; 8] = [Tab::Phone, Tab::Home, Tab::Notices, Tab::Calendar, Tab::Timer, Tab::Clips, Tab::Files, Tab::Today];
 
     fn label(self) -> &'static str {
         match self {
+            Tab::Phone => "Phone",
             Tab::Home => "Home",
             Tab::Notices => "Notifications",
             Tab::Calendar => "Calendar",
@@ -74,11 +77,12 @@ impl Tab {
     }
 
     /// Some can be switched off.
-    pub fn exists(self, clipboard: bool, files: bool, today: bool) -> bool {
+    pub fn exists(self, clipboard: bool, files: bool, today: bool, phone: bool) -> bool {
         match self {
             Tab::Clips => clipboard,
             Tab::Files => files,
             Tab::Today => today,
+            Tab::Phone => phone,
             _ => true,
         }
     }
@@ -91,6 +95,7 @@ impl Tab {
             Tab::Today => 284.0,
             Tab::Files => BODY + LINES as f32 * CELL.1 + 46.0,
             Tab::Timer => 180.0,
+            Tab::Phone => 192.0,
         }
     }
 }
@@ -180,18 +185,23 @@ pub enum Pop {
     Build(Build),
     Notice(Notice),
     Ask(Ask),
+    /// What to do on the phone, or why something did not work.
+    Phone(String),
+    /// A file that came from it.
+    Came(PathBuf),
 }
 
 impl Pop {
     fn size(&self) -> (f32, f32) {
         match self {
-            Pop::Notice(n) if n.buttons().next().is_some() => (420.0, 112.0),
+            Pop::Notice(n) if n.reply.is_some() || n.buttons().next().is_some() => (420.0, 112.0),
             Pop::Notice(_) => (420.0, 74.0),
             Pop::Ask(a) => a.size(),
             Pop::Timer(_) => (340.0, 44.0),
             Pop::Shot(Some(_), _) => (340.0, 80.0),
             Pop::Film(Some(_)) => (340.0, 80.0),
-            Pop::Build(_) | Pop::Text(_) => (380.0, 44.0),
+            Pop::Build(_) | Pop::Text(_) | Pop::Came(_) => (380.0, 44.0),
+            Pop::Phone(_) => (WIDE, 44.0),
             _ => (300.0, 44.0),
         }
     }
@@ -201,7 +211,8 @@ impl Pop {
         match self {
             Pop::Notice(n) => n.stays,
             Pop::Ask(_) => None,
-            Pop::Timer(_) => Some(Duration::from_secs(10)),
+            Pop::Timer(_) | Pop::Came(_) => Some(Duration::from_secs(10)),
+            Pop::Phone(_) => Some(Duration::from_secs(6)),
             Pop::Shot(..) | Pop::Build(_) | Pop::Film(_) => Some(Duration::from_secs(4)),
             Pop::Sound(..) | Pop::Light(_) => Some(Duration::from_millis(1600)),
             _ => Some(Duration::from_millis(2600)),
@@ -222,13 +233,27 @@ impl Pop {
                 | Pop::Text(_)
                 | Pop::Film(_)
                 | Pop::Screens(_)
+                | Pop::Phone(_)
         )
     }
 
     /// Hovering keeps it open instead of opening the notch.
     pub fn clickable(&self) -> bool {
-        matches!(self, Pop::Notice(_) | Pop::Ask(_) | Pop::Timer(_) | Pop::Build(_) | Pop::Film(Some(_)))
+        matches!(self, Pop::Notice(_) | Pop::Ask(_) | Pop::Timer(_) | Pop::Build(_) | Pop::Film(Some(_)) | Pop::Came(_))
     }
+}
+
+/// What can be done with the phone.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Deed {
+    Ring,
+    Paste,
+    Files,
+    Screen,
+    /// The page that says how.
+    Setup,
+    Link(String),
+    Unlink(String),
 }
 
 /// What a click in the notch does.
@@ -246,6 +271,10 @@ pub enum Press {
     Notice(u32),
     /// One of its buttons.
     Answer(u32, String),
+    /// Opens the field for an answer, and sends what is in it.
+    Write(u32),
+    Send(u32),
+    Phone(Deed),
     /// Puts it away.
     Drop(u32),
     Clear,
@@ -331,6 +360,8 @@ pub struct Shown<'a> {
     pub builds: Option<&'a [Build]>,
     /// A city was picked.
     pub city: bool,
+    /// None while the phone is switched off.
+    pub phones: Option<&'a [Phone]>,
 }
 
 pub struct Notch {
@@ -345,6 +376,8 @@ pub struct Notch {
     pub pop: Option<Pop>,
     /// What the buddy waits for. It comes back when something else was in the notch.
     pub ask: Option<Ask>,
+    /// The answer to the message in the pop-up, while somebody types.
+    pub typing: Option<String>,
     /// What he is doing, in which app, and when he last said so.
     pub mind: Option<(Mind, String, Instant)>,
     /// How smooth the game in front runs, and how much room that takes.
@@ -377,6 +410,7 @@ impl Default for Notch {
             away: false,
             pop: None,
             ask: None,
+            typing: None,
             mind: None,
             meter: None,
             notices: Vec::new(),
@@ -544,6 +578,12 @@ impl Notch {
         }
     }
 
+    /// Whether a message has a field for an answer.
+    pub fn can_answer(&self, id: u32) -> bool {
+        let out = if let Some(Pop::Notice(n)) = &self.pop { Some(n) } else { None };
+        self.notices.iter().chain(out).any(|n| n.id == id && n.reply.is_some())
+    }
+
     pub fn drop(&mut self, id: u32) {
         self.notices.retain(|n| n.id != id);
         self.unread = self.unread.min(self.notices.len());
@@ -665,6 +705,7 @@ impl Notch {
             let r = Rect::new(mid - WIDE / 2.0, top, WIDE, self.tab.height());
             self.header(&mut own, shown, r);
             match self.tab {
+                Tab::Phone => self.phone(&mut own, shown, r),
                 Tab::Home => self.home(&mut own, shown, r),
                 Tab::Notices => self.list(&mut own, shown, r),
                 Tab::Calendar => self.calendar(&mut own, shown, r),
@@ -843,27 +884,32 @@ impl Notch {
     fn header(&mut self, c: &mut Canvas, shown: &Shown, r: Rect) {
         let y = r.y + 19.0;
         let mut x = r.x + PAD - 8.0;
-        for tab in Tab::ALL.into_iter().filter(|t| t.exists(shown.clipboard, shown.files, shown.today)) {
+        let all: Vec<Tab> =
+            Tab::ALL.into_iter().filter(|t| t.exists(shown.clipboard, shown.files, shown.today, shown.phones.is_some())).collect();
+        // All of them only fit a little closer together.
+        let wide = if all.len() > 7 { 27.0 } else { 30.0 };
+        for tab in all {
             let on = self.tab == tab;
             let label = if on { shown.font.width(tab.label(), 12.5) + 9.0 } else { 0.0 };
-            let pill = Rect::new(x, y - 12.0, 30.0 + label, 24.0);
+            let (pill, mid) = (Rect::new(x, y - 12.0, wide + label, 24.0), x + wide / 2.0);
             let ink = self.button(c, pill, Press::Tab(tab), 0.55);
             let ink = if on { rgb(GOLD, 1.0) } else { ink };
             if on {
                 c.fill(pill, 12.0, rgb(GOLD, 0.16));
-                c.text(shown.font, tab.label(), x + 28.0, y, 12.5, ink);
+                c.text(shown.font, tab.label(), x + wide - 2.0, y, 12.5, ink);
             }
             match tab {
-                Tab::Home => signs::house(c, x + 15.0, y, ink),
-                Tab::Notices => signs::bell(c, x + 15.0, y, false, ink),
-                Tab::Calendar => signs::calendar(c, x + 15.0, y, ink),
-                Tab::Timer => signs::clock(c, x + 15.0, y, ink),
-                Tab::Clips => signs::clipboard(c, x + 15.0, y, ink),
-                Tab::Files => signs::shelf(c, x + 15.0, y, ink),
-                Tab::Today => signs::cloud(c, x + 15.0, y, 1.0, ink),
+                Tab::Phone => signs::phone(c, mid, y, ink),
+                Tab::Home => signs::house(c, mid, y, ink),
+                Tab::Notices => signs::bell(c, mid, y, false, ink),
+                Tab::Calendar => signs::calendar(c, mid, y, ink),
+                Tab::Timer => signs::clock(c, mid, y, ink),
+                Tab::Clips => signs::clipboard(c, mid, y, ink),
+                Tab::Files => signs::shelf(c, mid, y, ink),
+                Tab::Today => signs::cloud(c, mid, y, 1.0, ink),
             }
             if tab == Tab::Notices && self.unread > 0 {
-                c.dot(x + 21.0, y - 6.0, 2.8, rgb(GOLD, 1.0));
+                c.dot(mid + 6.0, y - 6.0, 2.8, rgb(GOLD, 1.0));
             }
             x += pill.w + 0.5;
         }
@@ -1278,6 +1324,15 @@ impl Notch {
                 c.dot(x, y, 9.0, rgb(u32::from_be_bytes([0, *red, *green, *blue]), 1.0));
                 c.ring(x, y, 9.5, 1.2, rgb(CREAM, 0.7));
             }
+            Pop::Phone(text) => {
+                words(text, "", white);
+                signs::phone(c, x, y, rgb(GOLD, 1.0));
+            }
+            Pop::Came(file) => {
+                words(&file.file_name().unwrap_or_default().to_string_lossy(), "From your phone", white);
+                signs::phone(c, x, y, rgb(GOLD, 1.0));
+                self.spots.push((r, Press::Show(file.clone())));
+            }
             Pop::Notice(n) => self.notice(c, shown, n, r),
             Pop::Ask(a) => self.asked(c, shown, a, r),
         }
@@ -1286,12 +1341,22 @@ impl Notch {
     fn notice(&mut self, c: &mut Canvas, shown: &Shown, n: &Notice, r: Rect) {
         self.spots.push((r, Press::Notice(n.id)));
         sender(c, shown, n, Rect::new(r.x + 16.0, r.y + 16.0, 42.0, 42.0));
-        let (x, end) = (r.x + 70.0, r.x + r.w - 16.0);
-        let ink = self.button(c, Rect::new(end - 18.0, r.y + 10.0, 24.0, 24.0), Press::Drop(n.id), 0.6);
-        signs::cross(c, end - 6.0, r.y + 22.0, ink);
+        let (x, mut end) = (r.x + 70.0, r.x + r.w - 16.0);
+        let origin = n.origin();
+        // Where it came from makes room for the cross under the cursor.
+        if origin.is_empty() || self.cursor.is_some() {
+            let ink = self.button(c, Rect::new(end - 18.0, r.y + 10.0, 24.0, 24.0), Press::Drop(n.id), 0.6);
+            signs::cross(c, end - 6.0, r.y + 22.0, ink);
+        } else {
+            let origin = shown.font.head(&origin, 11.5, 180.0);
+            let used = shown.font.width(&origin, 11.5);
+            c.text(shown.font, &origin, end - used, r.y + 21.0, 11.5, rgb(DIM, 1.0));
+            end -= used - 14.0;
+        }
         let title = if n.title.is_empty() { &n.app } else { &n.title };
         let ink = rgb(if n.urgent { RED } else { CREAM }, 1.0);
         let wide = end - x - 24.0;
+        let end = r.x + r.w - 16.0;
         if n.body.is_empty() {
             c.text(shown.font, &shown.font.head(title, 14.5, wide), x, r.y + 37.0, 14.5, ink);
         } else {
@@ -1301,6 +1366,9 @@ impl Notch {
             c.text(shown.font, &one, x, r.y + up + 19.0, 12.5, rgb(CREAM, 0.7));
             c.text(shown.font, &two, x, r.y + up + 35.0, 12.5, rgb(CREAM, 0.7));
         }
+        if let Some(wish) = &n.reply {
+            return self.field(c, shown, n.id, wish, Rect::new(x, r.y + 73.0, end - x, 29.0));
+        }
         let mut x = x;
         for (id, name) in n.buttons() {
             let name = shown.font.head(name, 12.5, 90.0);
@@ -1309,6 +1377,125 @@ impl Notch {
             let ink = self.button(c, pill, Press::Answer(n.id, id.clone()), 1.0);
             c.text_mid(shown.font, &name, pill.cx(), pill.cy(), 12.5, ink);
             x += pill.w + 8.0;
+        }
+    }
+}
+
+impl Notch {
+    /// Where an answer is written, with the button that sends it.
+    fn field(&mut self, c: &mut Canvas, shown: &Shown, id: u32, wish: &str, r: Rect) {
+        let send = Rect::new(r.x + r.w - 58.0, r.y, 58.0, r.h);
+        let field = Rect { w: r.w - 66.0, ..r };
+        let y = field.cy();
+        let typed = self.typing.as_deref();
+        c.fill(field, r.h / 2.0, rgb(TILE, 1.0));
+        c.outline(field.grow(-0.5), r.h / 2.0, 1.0, rgb(AMBER, if typed.is_some() { 0.75 } else { 0.38 }));
+        self.spots.push((field, Press::Write(id)));
+        let (x, room) = (field.x + 14.0, field.w - 30.0);
+        match typed {
+            Some(text) => {
+                // The end of it is where somebody types.
+                let seen = shown.font.tail(text, 13.0, room);
+                c.text(shown.font, seen, x, y, 13.0, rgb(CREAM, 1.0));
+                let at = x + shown.font.width(seen, 13.0) + 1.5;
+                c.fill(Rect::new(at, y - 7.5, 1.4, 15.0), 0.7, rgb(GOLD, 1.0));
+            }
+            None => c.text(shown.font, &shown.font.head(wish, 13.0, room), x, y, 13.0, rgb(DIM, 1.0)),
+        }
+        let full = typed.is_some_and(|t| !t.trim().is_empty());
+        let hot = full && self.cursor.is_some_and(|(x, y)| send.has(x, y));
+        c.fill(send, r.h / 2.0, rgb(if hot { AMBER } else { GOLD }, if full { 1.0 } else { 0.35 }));
+        c.text_mid(shown.font, "Send", send.cx(), y, 13.0, rgb(ON_ACCENT, 1.0));
+        self.spots.push((send, if full { Press::Send(id) } else { Press::Write(id) }));
+    }
+
+    /// The phone: how it is, and what can be done with it from here.
+    fn phone(&mut self, c: &mut Canvas, shown: &Shown, r: Rect) {
+        let phones = shown.phones.unwrap_or_default();
+        let top = r.y + BODY + 4.0;
+        let (l, right) = (r.x + PAD, r.x + r.w - PAD);
+        let Some(p) = phone::main(phones).or_else(|| phones.iter().find(|p| p.linked)) else {
+            return self.link(c, shown, phones, r);
+        };
+        let body = Rect::new(l, top, 32.0, 58.0);
+        if let Some((percent, _)) = p.battery {
+            let tall = (body.h - 6.0) * f32::from(percent) / 100.0;
+            let ink = rgb(if percent <= 15 { RED } else { GOLD }, 1.0);
+            c.fill(Rect::new(body.x + 3.0, body.y + body.h - 3.0 - tall, body.w - 6.0, tall), 4.0, ink);
+        }
+        c.outline(body.grow(-0.7), 7.0, 1.4, rgb(AMBER, if p.here { 0.9 } else { 0.4 }));
+        let x = l + 46.0;
+        c.text(shown.font, &shown.font.head(&p.name, 16.0, 190.0), x, top + 10.0, 16.0, rgb(CREAM, 1.0));
+        let charge = match p.battery {
+            Some((percent, true)) => format!("{percent}%, charging"),
+            Some((percent, false)) => format!("{percent}%"),
+            None if p.here => "Linked".into(),
+            None => "Not here right now".into(),
+        };
+        c.text(shown.font, &charge, x, top + 31.0, 12.5, rgb(CREAM, 0.7));
+        let place = if p.here { "Same Wi-Fi, connected" } else { "It has to be awake and in the same Wi-Fi" };
+        c.text(shown.font, place, x, top + 48.0, 12.5, rgb(CREAM, 0.7));
+        if p.here {
+            let pill = Rect::new(right - 136.0, top + 2.0, 136.0, 28.0);
+            c.fill(pill, 14.0, rgb(GOLD, 0.16));
+            let ink = self.button(c, pill, Press::Phone(Deed::Paste), 1.0);
+            signs::clipboard(c, pill.x + 20.0, pill.cy(), ink);
+            c.text(shown.font, "Paste to phone", pill.x + 33.0, pill.cy(), 12.5, ink);
+        }
+        // Its screen can also come over a cable, without the Wi-Fi.
+        let tiles = [("Ring it", Deed::Ring, p.here), ("Send files", Deed::Files, p.here), ("Its screen", Deed::Screen, true)];
+        let wide = (right - l - 8.0 * (tiles.len() - 1) as f32) / tiles.len() as f32;
+        for (i, (name, deed, on)) in tiles.into_iter().enumerate() {
+            let tile = Rect::new(l + i as f32 * (wide + 8.0), top + 72.0, wide, 62.0);
+            let hot = on && self.cursor.is_some_and(|(x, y)| tile.has(x, y));
+            c.fill(tile, 13.0, rgb(if hot { LINE } else { TILE }, 1.0));
+            c.outline(tile.grow(-0.5), 13.0, 1.0, rgb(AMBER, if hot { 0.6 } else { 0.22 }));
+            let ink = rgb(GOLD, if on { 1.0 } else { 0.35 });
+            match deed {
+                Deed::Ring => signs::bell(c, tile.cx(), tile.y + 22.0, false, ink),
+                Deed::Files => signs::send(c, tile.cx(), tile.y + 22.0, ink),
+                _ => signs::screen(c, tile.cx(), tile.y + 22.0, ink),
+            }
+            c.text_mid(shown.font, name, tile.cx(), tile.y + 46.0, 12.5, rgb(CREAM, if on { 1.0 } else { 0.4 }));
+            if on {
+                self.spots.push((tile, Press::Phone(deed)));
+            }
+        }
+    }
+
+    /// No phone is linked yet: those that are near, or what to do.
+    fn link(&mut self, c: &mut Canvas, shown: &Shown, phones: &[Phone], r: Rect) {
+        let top = r.y + BODY + 4.0;
+        if phones.is_empty() {
+            signs::phone(c, r.cx(), top + 16.0, rgb(AMBER, 0.8));
+            c.text_mid(shown.font, "Open KDE Connect on your phone", r.cx(), top + 44.0, 14.5, rgb(CREAM, 1.0));
+            c.text_mid(shown.font, "The app is free, and both have to be in the same Wi-Fi", r.cx(), top + 64.0, 12.5, rgb(CREAM, 0.62));
+            self.wide_button(c, shown, r.cx() - 92.0, top + 102.0, "Show me how", Press::Phone(Deed::Setup));
+            return self.wide_button(c, shown, r.cx() + 66.0, top + 102.0, "Its screen, with a cable", Press::Phone(Deed::Screen));
+        }
+        for (i, p) in phones.iter().take(3).enumerate() {
+            let row = Rect::new(r.x + 10.0, top + i as f32 * ROW, r.w - 20.0, ROW - 2.0);
+            c.fill(row, 11.0, rgb(TILE, 0.7));
+            signs::phone(c, row.x + 22.0, row.cy(), rgb(GOLD, 1.0));
+            let news = match (p.asks, p.waits) {
+                (true, _) => format!("Wants to be linked. Both show {}", p.key),
+                (_, true) => format!("Tap Accept on it. Both show {}", p.key),
+                _ => "In your Wi-Fi".into(),
+            };
+            let mut end = row.x + row.w - 8.0;
+            let yes = (!p.waits).then(|| (if p.asks { "Yes" } else { "Link" }, Deed::Link(p.id.clone()), true));
+            let no = (p.asks || p.waits).then(|| (if p.asks { "No" } else { "Stop" }, Deed::Unlink(p.id.clone()), false));
+            for (name, deed, strong) in yes.into_iter().chain(no) {
+                let wide = shown.font.width(name, 12.5) + 26.0;
+                let pill = Rect::new(end - wide, row.cy() - 13.0, wide, 26.0);
+                c.fill(pill, 13.0, if strong { rgb(GOLD, 1.0) } else { rgb(LINE, 1.0) });
+                let ink = self.button(c, pill, Press::Phone(deed), 0.9);
+                c.text_mid(shown.font, name, pill.cx(), pill.cy(), 12.5, if strong { rgb(ON_ACCENT, 1.0) } else { ink });
+                end -= wide + 6.0;
+            }
+            let x = row.x + 40.0;
+            c.text(shown.font, &shown.font.head(&p.name, 13.5, end - x - 6.0), x, row.y + 15.0, 13.5, rgb(CREAM, 1.0));
+            c.text(shown.font, &shown.font.head(&news, 12.0, end - x - 6.0), x, row.y + 32.0, 12.0, rgb(CREAM, 0.62));
         }
     }
 }
@@ -1345,11 +1532,28 @@ pub fn tile(c: &mut Canvas, font: &Type, held: &Held, r: Rect) {
 /// The icon of the app that sent it.
 fn sender(c: &mut Canvas, shown: &Shown, n: &Notice, r: Rect) {
     let app = shown.shelf.apps.iter().find(|a| (!n.desktop.is_empty() && a.owns(&n.desktop)) || a.name.eq_ignore_ascii_case(&n.app));
+    if let Some(own) = &n.picture {
+        c.cover(own, r, r.w * 0.262);
+        c.outline(r.grow(-0.5), r.w * 0.262, 1.0, rgb(AMBER, 0.38));
+        return on_the_phone(c, n, r);
+    }
     c.tile(r);
     match app {
+        // Something that only the phone has gets no letter, but a sign.
+        None if !n.from.is_empty() => signs::message(c, r.cx(), r.cy(), r.w / 42.0, rgb(GOLD, 1.0)),
         Some(app) => icon_on_tile(c, shown.font, shown.shelf, &app.id, &app.name, r),
         None if n.app.is_empty() => signs::bell(c, r.cx(), r.cy(), false, rgb(GOLD, 1.0)),
         None => icon_on_tile(c, shown.font, shown.shelf, "", &n.app, r),
+    }
+    on_the_phone(c, n, r);
+}
+
+/// A small phone at the corner of the icon.
+fn on_the_phone(c: &mut Canvas, n: &Notice, r: Rect) {
+    if !n.from.is_empty() {
+        let (x, y) = (r.x + r.w - 2.0, r.y + r.h - 3.0);
+        c.fill(Rect::new(x - 6.4, y - 9.4, 12.8, 18.8), 4.0, rgb(PAGE, 1.0));
+        signs::phone(c, x, y, rgb(CREAM, 1.0));
     }
 }
 
@@ -1443,6 +1647,14 @@ mod tests {
         let build =
             |state| Build { id: 1, repo: "A-long-name".repeat(4), title: "Words ".repeat(30), state, url: "https://github.com/a".into() };
         let builds = [State::Runs, State::Good, State::Bad, State::Other].map(build);
+        let phone = |name: &str, linked| Phone { id: "a".into(), name: name.into(), linked, here: true, ..Phone::default() };
+        let phones = [
+            Phone { battery: Some((64, true)), ..phone("A phone with a very long name that goes on", true) },
+            Phone { asks: true, key: "AB12CD34".into(), ..phone("Moon's phone with a long name", false) },
+            Phone { waits: true, key: "AB12CD34".into(), ..phone("Another", false) },
+            phone("Third", false),
+            phone("Fourth", false),
+        ];
         // With music everything is known, without it nothing yet.
         let known = track.is_some();
         f(&Shown {
@@ -1460,6 +1672,7 @@ mod tests {
             github: if known { "LwkMoon" } else { "" },
             builds: Some(if known { &builds } else { &[] }),
             city: known,
+            phones: Some(if known { &phones[..1] } else { &phones[1..] }),
         })
     }
 
@@ -1571,6 +1784,51 @@ mod tests {
                 assert_eq!(a.from, a.lines.len().saturating_sub(ASKED));
             }
         });
+    }
+
+    #[test]
+    fn a_message_is_answered_in_the_notch() {
+        let mine =
+            Notice { reply: Some("Reply to Ammi...".into()), from: "Moon's phone".into(), body: "kab tak aaoge?".into(), ..notice(5) };
+        with(None, |shown| {
+            let mut n = Notch { pop: Some(Pop::Notice(mine.clone())), ..Notch::default() };
+            settled(&mut n, false);
+            n.draw(shown, 1).unwrap();
+            let has = |n: &Notch, press: Press| n.spots.iter().any(|s| s.1 == press);
+            assert!(n.can_answer(5) && !n.can_answer(6));
+            assert!(has(&n, Press::Write(5)) && !has(&n, Press::Send(5)) && !has(&n, Press::Answer(5, "reply".into())));
+            n.typing = Some("10 minute mein, ".repeat(40));
+            n.draw(shown, 1).unwrap();
+            assert!(has(&n, Press::Send(5)));
+            let touch = n.touch();
+            assert!(n.spots.iter().all(|(r, _)| r.x >= touch.x && r.x + r.w <= touch.x + touch.w && r.y + r.h <= touch.h));
+        });
+    }
+
+    #[test]
+    fn the_phone_does_what_its_buttons_say() {
+        let linked = track("a", "x", true);
+        for (track, want) in [
+            (Some(&linked), vec![Deed::Ring, Deed::Files, Deed::Screen, Deed::Paste]),
+            (None, vec![Deed::Link("a".into()), Deed::Unlink("a".into())]),
+        ] {
+            with(track, |shown| {
+                let mut n = Notch { open: true, tab: Tab::Phone, ..Notch::default() };
+                settled(&mut n, false);
+                n.draw(shown, 1).unwrap();
+                for deed in want {
+                    assert!(n.spots.iter().any(|s| s.1 == Press::Phone(deed.clone())), "{deed:?}");
+                }
+                n.draw(&Shown { phones: Some(&[]), ..copy(shown) }, 1).unwrap();
+                assert!(n.spots.iter().any(|s| s.1 == Press::Phone(Deed::Setup)));
+                n.draw(&Shown { phones: None, ..copy(shown) }, 1).unwrap();
+                assert!(!n.spots.iter().any(|s| s.1 == Press::Tab(Tab::Phone)));
+            });
+        }
+    }
+
+    fn copy<'a>(s: &Shown<'a>) -> Shown<'a> {
+        Shown { ..*s }
     }
 
     #[test]

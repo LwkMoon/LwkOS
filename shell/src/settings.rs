@@ -215,6 +215,18 @@ pub struct Settings {
     pub buddy: bool,
     /// Says which controller was plugged in.
     pub pads: bool,
+    /// The phone in the same Wi-Fi. Off, nothing listens for one.
+    pub phone: bool,
+    /// What the two share.
+    pub phone_notes: bool,
+    pub phone_clip: bool,
+    pub phone_files: bool,
+    pub phone_pause: bool,
+    /// The phone is a touchpad and a keyboard for this PC.
+    pub phone_pad: bool,
+    /// Its screen in a window: whether its sound comes along, and whether it goes dark itself.
+    pub phone_sound: bool,
+    pub phone_dark: bool,
     /// How smooth a game runs, in the notch.
     pub fps: bool,
     pub fps_style: frames::Style,
@@ -320,6 +332,14 @@ impl Default for Settings {
             stage: false,
             buddy: true,
             pads: true,
+            phone: false,
+            phone_notes: true,
+            phone_clip: true,
+            phone_files: true,
+            phone_pause: true,
+            phone_pad: false,
+            phone_sound: true,
+            phone_dark: false,
             fps: false,
             fps_style: frames::Style::Line,
             pip: true,
@@ -349,7 +369,7 @@ pub const NOTCH_PAGE: usize = 3;
 pub const MORE_PAGE: usize = 4;
 
 /// Every switch: its name in the file, what the panel calls it, and its page.
-pub const SWITCHES: [(&str, &str, usize); 50] = [
+pub const SWITCHES: [(&str, &str, usize); 51] = [
     ("cursor_light", "Light under the cursor", 0),
     ("halo", "Gold halo", 0),
     ("stars", "Stars around the eclipse", 0),
@@ -386,6 +406,7 @@ pub const SWITCHES: [(&str, &str, usize); 50] = [
     ("auto_hide", "Hide it behind windows", NOTCH_PAGE),
     ("fps", "FPS in games", NOTCH_PAGE),
     ("pads", "Controllers", NOTCH_PAGE),
+    ("phone", "Phone", NOTCH_PAGE),
     ("buddy", "Lwk, the buddy", MORE_PAGE),
     ("day", "Clock and weather on the desktop", MORE_PAGE),
     ("calendar", "Calendar on the desktop", MORE_PAGE),
@@ -486,6 +507,14 @@ impl Settings {
             "pip" => &mut self.pip,
             "fps" => &mut self.fps,
             "pads" => &mut self.pads,
+            "phone" => &mut self.phone,
+            "phone_notes" => &mut self.phone_notes,
+            "phone_clip" => &mut self.phone_clip,
+            "phone_files" => &mut self.phone_files,
+            "phone_pause" => &mut self.phone_pause,
+            "phone_pad" => &mut self.phone_pad,
+            "phone_sound" => &mut self.phone_sound,
+            "phone_dark" => &mut self.phone_dark,
             "pops" => &mut self.pops,
             "notices" => &mut self.notices,
             "quiet" => &mut self.quiet,
@@ -771,6 +800,49 @@ fn windows() -> i32 {
     1
 }
 
+/// The phone. What only the desktop knows goes to the desktop, its screen does not need it.
+fn phone(s: &Settings, what: &[&str]) -> i32 {
+    let list = || std::fs::read_to_string(crate::phone::list()).unwrap_or_else(|_| "[]".into());
+    let done = |went: Result<(), String>| match went {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("{e}");
+            1
+        }
+    };
+    let tell = |text: &str| println!("{text}");
+    match *what {
+        [] => said("phone"),
+        ["list"] => {
+            println!("{}", list());
+            0
+        }
+        // All of it, for LwkSettings.
+        ["state"] => {
+            let (wire, name) = crate::mirror::state();
+            let phones: serde_json::Value = serde_json::from_str(&list()).unwrap_or_default();
+            println!("{}", serde_json::json!({ "phones": phones, "wire": wire, "wire_name": name }));
+            0
+        }
+        // From a terminal or another program, with a phone of your choice.
+        ["screen", serial] => {
+            let wish = crate::mirror::Wish { name: String::new(), sound: s.phone_sound, dark: s.phone_dark };
+            done(crate::mirror::open(Some(serial), &wish, tell))
+        }
+        ["pair", ref code @ ..] => done(crate::mirror::pair(&code.concat())),
+        ["free"] => done(crate::mirror::free(tell)),
+        ["send", file] => match std::fs::canonicalize(file).ok().and_then(|f| f.to_str().map(String::from)) {
+            Some(f) => said(&format!("phone send {f}")),
+            None => done(Err(format!("There is no file {file}."))),
+        },
+        [word @ ("ring" | "paste" | "files" | "screen")] => said(&format!("phone {word}")),
+        [word @ ("link" | "unlink"), id] => said(&format!("phone {word} {id}")),
+        _ => done(Err(
+            "lwk phone ring, paste, files, screen, list, state, send <file>, link <id>, unlink <id>, pair <six numbers> or free".into(),
+        )),
+    }
+}
+
 fn said(word: &str) -> i32 {
     match crate::menu::tell(word) {
         Ok(()) => 0,
@@ -905,6 +977,7 @@ pub fn command(args: &[String]) -> i32 {
             }
         },
         ["windows"] => return windows(),
+        ["phone", ref what @ ..] => return phone(&s, what),
         ["controllers"] => {
             let all = crate::pads::all();
             for pad in &all {
@@ -962,7 +1035,7 @@ pub fn command(args: &[String]) -> i32 {
         ["reset"] => s = Settings::default(),
         _ => {
             eprintln!(
-                "lwk list\nlwk json\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk color <#6fa8ff>|moon\nlwk icons original|theme\nlwk fps number|line|all\nlwk controllers\nlwk look save|use|forget <name>\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk power quiet|normal|fast\nlwk rest <minutes>|never\nlwk weather <city>|off\nlwk github <name>|off\nlwk projects <folder> ...\nlwk screens beside|same|other|own\nlwk size <100 to 200>\nlwk store <what to look for>\nlwk settings <what to look for>\nlwk stage\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
+                "lwk list\nlwk json\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk color <#6fa8ff>|moon\nlwk icons original|theme\nlwk fps number|line|all\nlwk controllers\nlwk look save|use|forget <name>\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk power quiet|normal|fast\nlwk rest <minutes>|never\nlwk weather <city>|off\nlwk github <name>|off\nlwk projects <folder> ...\nlwk screens beside|same|other|own\nlwk size <100 to 200>\nlwk store <what to look for>\nlwk settings <what to look for>\nlwk stage\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk phone ring|paste|files|screen|list|state\nlwk phone send <file>\nlwk phone link|unlink <id>\nlwk phone pair <six numbers>\nlwk phone free\nlwk reset\nlwk {}",
                 WORDS.join("|")
             );
             return 2;

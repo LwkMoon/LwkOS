@@ -8,6 +8,7 @@ mod clips;
 mod files;
 mod film;
 mod notch;
+mod phone;
 mod pick;
 mod rest;
 mod stage;
@@ -159,6 +160,11 @@ enum News {
     Clip(Clip),
     /// Files for the shelf in the notch, and whether they were dropped there.
     Files(Vec<Held>, bool),
+    Phone(crate::phone::Told),
+    /// What to say about its screen, and whether that was all.
+    Mirror(Option<String>, bool),
+    /// Files that were picked for it.
+    ToPhone(Vec<PathBuf>),
     /// A cover from the net, and its address.
     Cover(String, Pixmap),
 }
@@ -276,6 +282,7 @@ pub fn run(drive: bool) -> Fallible<()> {
     settings.apply();
     settings.apply_power();
     let again = again::Again::new(settings.again);
+    let phone = phone::Link::new(&news);
     let mut shell = Shell {
         registry: RegistryState::new(&globals),
         outputs: OutputState::new(&globals, &qh),
@@ -333,6 +340,7 @@ pub fn run(drive: bool) -> Fallible<()> {
         waving: false,
         frames: None,
         pads: Pads::default(),
+        phone,
         track: None,
         cover: (String::new(), None),
         ears: clips::Ears::new(&globals, &qh),
@@ -370,6 +378,7 @@ pub fn run(drive: bool) -> Fallible<()> {
     shell.shelve(false, shelf_files::load);
     shell.fit_top();
     shell.wish();
+    shell.fit_phone();
     let on = shell.settings.sounds;
     thread::spawn(move || match sounds::prepare() {
         // Only when the computer was switched on, not after every sign in.
@@ -604,6 +613,7 @@ struct Shell {
     /// Counts while a game fills the screen.
     frames: Option<Frames>,
     pads: Pads,
+    phone: phone::Link,
     track: Option<Track>,
     /// The address of the last cover from the net, and what was there.
     cover: (String, Option<Arc<Pixmap>>),
@@ -731,6 +741,8 @@ impl Shell {
                     }
                 }
                 "color" => self.shoot(pick::Ask::Color, Duration::ZERO),
+                "phone" => self.hear_phone_word(""),
+                w if w.starts_with("phone ") => self.hear_phone_word(&w[6..]),
                 other => {
                     if let Some(file) = other.strip_prefix("shelf ").filter(|_| self.settings.files) {
                         let file = file.into();
@@ -745,6 +757,9 @@ impl Shell {
                 self.dirty_notch();
             }
             News::Notice(said) => self.hear_notice(said),
+            News::Phone(told) => self.hear_phone(told),
+            News::Mirror(said, over) => self.hear_mirror(said, over),
+            News::ToPhone(files) => self.send_files(files),
             News::Tray(items) => {
                 self.tray = items;
                 let gone = |key: &String| !self.tray.iter().any(|i| i.key() == *key);
@@ -998,6 +1013,7 @@ impl Shell {
             self.dress_track();
             self.fit_top();
             self.wish();
+            self.fit_phone();
             self.redraw_all();
         }
         if self.popup.as_ref().is_some_and(|p| p.leaves.is_some_and(|t| t <= Instant::now())) {
@@ -1028,6 +1044,7 @@ impl Shell {
         self.follow_look();
         self.fit_keys();
         self.fit_rest();
+        self.fit_phone();
         self.dress_track();
         self.read_at = changed();
         self.time.clear();
@@ -1611,6 +1628,10 @@ impl Shell {
             self.press_pick(event);
             return self.show();
         }
+        if self.notch.typing.is_some() && self.popup.is_none() {
+            self.press_answer(event);
+            return self.show();
+        }
         if self.popup.as_ref().is_some_and(|p| matches!(p.kind, Kind::Key(_) | Kind::Wanted(_))) {
             self.press_key_in_field(event);
             return self.show();
@@ -2166,6 +2187,10 @@ impl KeyboardHandler for Shell {
         }
         if self.pick.as_ref().is_some_and(|p| p.sheet.is(surface)) {
             self.pick = None;
+        }
+        if self.island.as_ref().is_some_and(|s| s.is(surface)) {
+            self.stop_typing();
+            self.show();
         }
     }
 

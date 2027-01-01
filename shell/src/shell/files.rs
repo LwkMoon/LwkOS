@@ -75,6 +75,10 @@ impl Shell {
                 offer.finish();
             }
         }
+        // On the page of the phone they go to the phone.
+        if dropped && self.notch.tab == Tab::Phone && self.settings.phone && !new.is_empty() {
+            return self.send_files(new.into_iter().map(|h| h.path).collect());
+        }
         if !new.is_empty() {
             files::keep(&mut self.notch.files, new);
             files::save(&self.notch.files);
@@ -134,7 +138,9 @@ impl DataDeviceHandler for Shell {
         offer.accept_mime_type(offer.serial, Some(LIST.into()));
         offer.set_actions(DndAction::Copy, DndAction::Copy);
         self.hands.over = true;
-        self.notch.show(Tab::Files);
+        if !(self.settings.phone && self.notch.tab == Tab::Phone && crate::phone::main(&self.phone.all).is_some()) {
+            self.notch.show(Tab::Files);
+        }
         self.hold_notch();
         self.show();
     }
