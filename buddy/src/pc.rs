@@ -3,7 +3,7 @@
 //! just shown.
 
 use crate::apps::{self, App};
-use crate::{brain, checkup, disk, ears, hands, parse, work};
+use crate::{brain, checkup, disk, ears, hands, mail, parse, work};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
@@ -101,10 +101,47 @@ pub fn call(name: &str, args: &Value) -> Answer {
             work::answer(args["id"].as_u64().unwrap_or(0), args["allow"].as_bool());
             Value::Null
         }
-        "trip_start" | "trip_stop" | "translate" | "dream" | "study_make" | "memory_tidy" => return brain::call(name, args),
+        "peek" => peek()?,
+        "front" => crate::reach::in_front(),
+        "errand" => return crate::reach::errand(args),
+        "rules" => {
+            crate::reach::rules(args);
+            Value::Null
+        }
+        "rules_end" => {
+            crate::reach::ask_again();
+            Value::Null
+        }
+        "rules_free" => json!(crate::reach::free()),
+        "mail_state" => mail::state(),
+        "mail_take" => return mail::take(args).map(|()| Value::Null),
+        "mail_forget" => {
+            mail::forget();
+            Value::Null
+        }
+        "mail_send" => {
+            // The same rule as for everything else that goes out.
+            if args["yes"] == true {
+                crate::reach::said_yes();
+            } else if !crate::reach::free() {
+                return Ok(json!({ "ask": true }));
+            }
+            return mail::send(text("to"), text("title"), text("text"), text("date")).map(|()| json!({ "done": true }));
+        }
+        "site_go" => json!(text("link").starts_with("https://") && !text("link").contains(char::is_whitespace) && open(text("link"))),
+        "trip_start" | "trip_stop" | "translate" | "think" | "dream" | "study_make" | "memory_tidy" | "memory_add" => {
+            return brain::call(name, args);
+        }
         name if name.starts_with("mind_") || name.starts_with("free_") => return brain::call(name, args),
         name => return Err(format!("{name}: not on LwkOS yet")),
     })
+}
+
+/// The screen as it is now, the way his brain takes pictures. Never while passwords are open on it.
+fn peek() -> Answer {
+    let seen = crate::reach::screen()?;
+    let data = seen.iter().find(|b| b["type"] == "image").ok_or("no picture")?;
+    Ok(json!({ "type": "image", "source": { "type": "base64", "media_type": data["mimeType"], "data": data["data"] } }))
 }
 
 fn home() -> PathBuf {
@@ -124,7 +161,7 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> Result<(), String> {
     fs::rename(&new, path).map_err(|e| e.to_string())
 }
 
-const STORES: [&str; 8] = ["reminders", "pockets", "days", "life", "diary", "songs", "study", "shortcuts"];
+const STORES: [&str; 9] = ["reminders", "pockets", "days", "life", "diary", "songs", "study", "shortcuts", "people"];
 
 fn stored(name: &str) -> Option<&'static str> {
     STORES.into_iter().find(|s| *s == name)
@@ -149,6 +186,41 @@ pub fn said(program: &str, args: &[&str]) -> Option<String> {
 
 pub fn open(what: &str) -> bool {
     run(Command::new("xdg-open").arg(what))
+}
+
+/// A page in a window of its own, so that the one they are looking at stays as it is.
+pub fn open_apart(link: &str) -> bool {
+    let usual = said("xdg-settings", &["get", "default-web-browser"]).unwrap_or_default();
+    let id = usual.trim().trim_end_matches(".desktop").to_string();
+    let knows = ["opera", "chrom", "firefox", "brave", "vivaldi", "edge", "zen", "librewolf"];
+    let found = apps::installed().into_iter().find(|a| a.id == id && knows.iter().any(|k| id.to_lowercase().contains(k)));
+    match found {
+        Some(mut app) => {
+            app.exec.extend(["--new-window".into(), link.into()]);
+            app.start()
+        }
+        None => open(link),
+    }
+}
+
+/// Which desktop they are on and how many there are. With `to` it goes to that one.
+pub fn desktop(to: Option<i32>) -> Option<(i32, i32)> {
+    let bus = Connection::session().ok()?;
+    let kwin = |name: &str, to: Option<i32>| {
+        let (at, what) = ("/KWin", Some("org.kde.KWin"));
+        match to {
+            Some(n) => bus.call_method(Some("org.kde.KWin"), at, what, name, &n).ok()?.body().deserialize::<bool>().ok().map(i32::from),
+            None => bus.call_method(Some("org.kde.KWin"), at, what, name, &()).ok()?.body().deserialize::<i32>().ok(),
+        }
+    };
+    if to.is_some() {
+        kwin("setCurrentDesktop", to)?;
+    }
+    let all: u32 = Proxy::new(&bus, "org.kde.KWin", "/VirtualDesktopManager", "org.kde.KWin.VirtualDesktopManager")
+        .ok()?
+        .get_property("count")
+        .ok()?;
+    Some((kwin("currentDesktop", None)?, all as i32))
 }
 
 // ---- Apps and sites ----------------------------------------------------------

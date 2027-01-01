@@ -3,6 +3,7 @@ import { invoke, listen } from './host.js';
 import { FACES, THINKING, describe, read, trouble } from './chat.js';
 import { line } from './lines.js';
 import { DONE } from './skills.js';
+import { level } from './errands.js';
 
 
 const HINTS = ['say something...', 'what\'s up?', 'tell me things', 'i\'m listening. kind of.'];
@@ -21,7 +22,7 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
   const stamp = () => `${today()} ${new Date().toTimeString().slice(0, 5)}`;
 
   const free = () => settings.mind === 'free';
-  const brain = () => (free() ? { model: 'free', access: settings.freeAccess ?? 'none' } : { model: settings.brain, access: settings.access });
+  const brain = () => (free() ? { model: 'free', access: level(settings.freeAccess, settings.asks) } : { model: settings.brain, access: level(settings.access, settings.asks) });
 
   const talk = {
     open: false,
@@ -178,8 +179,8 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
     },
 
     /** Takes n messages from today's allowance, or says no. */
-    spend(n) {
-      if (free()) return true; // they keep count themselves
+    spend(n, claude = false) {
+      if (free() && !claude) return true; // they keep count themselves
       if (settings.day !== today()) { settings.day = today(); settings.count = 0; }
       if (settings.count + n > settings.dailyLimit) return false;
       settings.count += n;
@@ -358,9 +359,9 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
     speech.stream(reply.text || line('brainFog'));
     speech.finish();
     if (buddy.emote) buddy.emote.until = buddy.clock + 5 + reply.text.length * 0.05;
-    invoke('mind_keep', { you: asked, him: reply.text, at: stamp(), day: today(), facts: handed || touched ? [] : reply.facts }).catch(console.error);
+    invoke('mind_keep', { you: asked, him: reply.text, at: stamp(), day: today(), facts: handed || touched ? [] : reply.facts, gone: handed || touched ? [] : reply.gone }).catch(console.error);
     // What is written inside a file or picture may not send him anywhere or become a memory.
-    if (!handed) tagged(touched ? { ...reply, trip: null } : reply);
+    if (!handed) tagged(touched ? { ...reply, trip: null, write: null, screen: false } : reply, asked);
     told();
     if (reply.action) setTimeout(() => act(reply.action), 500 + reply.text.length * 18);
   });

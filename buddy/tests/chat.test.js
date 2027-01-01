@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 
 test('tags become a face, an action and memories, and never show', () => {
   const r = read('[mood smug] fine. going.[do home]\n[remember they are called sam]');
-  assert.deepEqual(r, { text: 'fine. going.', mood: 'smug', action: 'home', facts: ['they are called sam'], reminders: [], trip: null, focus: 0, pc: null, show: null, quiz: null });
+  assert.deepEqual(r, { text: 'fine. going.', mood: 'smug', action: 'home', facts: ['they are called sam'], gone: [], reminders: [], trip: null, focus: 0, pc: null, show: null, quiz: null, write: null, screen: false });
   const h = read('[mood proud] on it.[remind 20m | tea][trip best mic under 50][focus 25]');
   assert.deepEqual([h.text, h.reminders, h.trip, h.focus], ['on it.', ['20m | tea'], 'best mic under 50', 25]);
 });
@@ -59,4 +59,9 @@ test('a file he found for you is shown by its full path, and the tag stays hidde
   assert.equal(r.show, 'C:\\Users\\me\\Downloads\\the reason we give.pdf');
   assert.equal(r.text, 'found it. downloads, of course.');
   assert.equal(read('look.[show C:\\Us').text, 'look.');
+});
+
+test('he notes down and forgets by himself', () => {
+  const r = read('[mood smug] so it is law now. noted.\n[forget they study physics]\n[remember they study law in lahore]');
+  assert.deepEqual([r.text, r.facts, r.gone], ['so it is law now. noted.', ['they study law in lahore'], ['they study physics']]);
 });

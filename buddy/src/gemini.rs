@@ -28,7 +28,7 @@ fn note(level: Access) -> String {
     let pc = match level {
         Access::None => {
             "You have no access to their PC, so never promise it. If they want you to do something in an app or look at their files, say they can allow it: \
-             right click you, Habits and settings, PC. Flipping switches and opening apps with [pc ...] always works.\n"
+             right click you, Habits and settings, What he may do. Flipping switches and opening apps with [pc ...] always works.\n"
                 .to_string()
         }
         _ => format!(
@@ -39,8 +39,8 @@ fn note(level: Access) -> String {
         ),
     };
     format!(
-        "\n# Your brain today\nYou are running on a free brain, not on Claude Code. With it you can't go on a [trip ...], so never use that tag and never \
-         promise one. If they ask for one, say it needs their own Claude Code, which they can pick in Habits and settings.\n{pc}\
+        "\n# Your brain today\nYou are running on a free brain, not on Claude Code. A [trip ...] is done by their own Claude Code and uses their Claude plan, so only when \
+         they ask for something from the web. If they have no Claude Code, they are told so.\n{pc}\
          Everything else above works. Answer straight away as Lwk: one mood tag first, then your short reply. Never explain the tags or these notes.\n"
     )
 }

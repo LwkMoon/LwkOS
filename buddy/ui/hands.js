@@ -349,11 +349,12 @@ export function createHands({ buddy, speech, talk, settings, work, effects, save
 
   function go(question) {
     if (trip) return line('tripBusy');
-    if (talk.free) return line('tripFree');
-    if (!talk.spend(TRIP_COST)) return line('tired');
+    // Google's free plan has no web search, so Claude Code goes, whoever he chats with.
+    if (!talk.menu().claude) return line('tripFree');
+    if (!talk.spend(TRIP_COST, true)) return line('tired');
     const mine = trip = { question: question.trim().slice(0, 600), step: '' };
     buddy.trip = true;
-    invoke('trip_start', { question: mine.question, model: settings.brain }).then((id) => { mine.id = id; }, (e) => { if (trip === mine) back(null, String(e)); });
+    invoke('trip_start', { question: mine.question, model: settings.brain, capped: settings.capped !== false }).then((id) => { mine.id = id; }, (e) => { if (trip === mine) back(null, String(e)); });
     // A moment to say goodbye first.
     setTimeout(() => {
       if (trip !== mine || talk.waiting) return;

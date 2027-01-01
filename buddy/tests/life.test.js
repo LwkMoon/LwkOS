@@ -86,6 +86,7 @@ test('dreams only when something happened, and not twice a day', () => {
   assert.ok(l.sleepy(now + 16 * HOUR));
   l.random = () => 0;
   assert.equal(l.idea(), 'new line'); assert.equal(l.idea(), 'hi there'); assert.equal(l.idea(), null);
+  assert.deepEqual(readDream('{"diary":"x","learned":["- ali is their cousin","ok",5,"exam on 2027-02-03"]}').learned, ['ali is their cousin', 'exam on 2027-02-03']);
   for (const bad of ['', 'no', '{"diary":5}', '{}', '[1]']) assert.equal(readDream(bad), null);
 });
 

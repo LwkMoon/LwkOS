@@ -13,7 +13,7 @@ from PIL import Image, ImageChops
 iso, mode, out = sys.argv[1:4]
 os.makedirs(out, exist_ok=True)
 # These boot without the start menu and can be asked from inside.
-INNER = mode in ("direct", "screens", "buddy", "hands", "monitor", "store", "files", "android", "looks", "sleep", "repair", "install", "install-bios")
+INNER = mode in ("direct", "screens", "buddy", "hands", "errands", "monitor", "store", "files", "android", "looks", "sleep", "repair", "install", "install-bios")
 out = os.path.abspath(out)
 # The plain graphics card that can sleep only knows widths of whole eights.
 WIDTH, HEIGHT = 1360 if mode == "sleep" else 1366, 768
@@ -234,8 +234,8 @@ def follows(image):
         print(f"      no glass or no moon: {len(rim)} {sure}")
         return False
     print(f"      glass from {rim[0]} to {rim[-1]}, moon at {moon}")
-    # 18 at rest, a little more while the icons swell.
-    return 16 <= moon - rim[0] <= 45 and rim[-1] - moon > 90
+    # 15 at rest, a little more while the icons swell.
+    return 13 <= moon - rim[0] <= 45 and rim[-1] - moon > 90
 
 BAR = (400, HEIGHT - 75, 960, HEIGHT)
 problems = []
@@ -1801,6 +1801,14 @@ def work():
 for line in sys.stdin:
     v = json.loads(line)
     if v.get("type") == "user":
+        inside = v["message"]["content"]
+        inside = [{"type": "text", "text": inside}] if isinstance(inside, str) else inside
+        file = sys.argv[sys.argv.index("--system-prompt-file") + 1] if "--system-prompt-file" in sys.argv else ""
+        json.dump({"file": file, "pictures": sum(c["type"] == "image" for c in inside), "text": " ".join(c.get("text", "") for c in inside),
+            "system": open(file).read() if file else ""}, open("/tmp/asked.json", "w"))
+        if file.endswith("think.md"):
+            say({"type": "result", "is_error": False, "result": open("/tmp/draft.json").read()})
+            continue
         told = work()
         json.dump(told + [["end", ""]], open("/tmp/told.json", "w"))
         say({"type": "result", "is_error": False, "result": "[mood proud] did it."})
@@ -1821,6 +1829,168 @@ def find_yes(image):
             x += run + 1
     return None
 
+MAILBOX = r'''
+import base64, socketserver
+class One(socketserver.StreamRequestHandler):
+    def handle(self):
+        say = lambda t: self.wfile.write(t.encode() + b"\r\n")
+        say("220 test")
+        while line := self.rfile.readline():
+            word = line.decode().strip()
+            top = word[:4].upper()
+            if top == "EHLO":
+                say("250-test"); say("250 AUTH PLAIN")
+            elif top == "AUTH":
+                parts = word.split()
+                if len(parts) < 3:
+                    say("334 "); parts.append(self.rfile.readline().decode().strip())
+                good = base64.b64decode(parts[2]).endswith(b"moon@example.com\0only for the test")
+                say("235 ok" if good else "535 no")
+            elif top == "DATA":
+                say("354 go")
+                text = b""
+                while (more := self.rfile.readline()) not in (b".\r\n", b""):
+                    text += more
+                head, _, body = text.decode().partition("\r\n\r\n")
+                with open("/tmp/mails.txt", "a") as f:
+                    f.write(head + "\n" + base64.b64decode(body).decode() + "\n=====\n")
+                say("250 ok")
+            elif top == "QUIT":
+                say("221 bye"); return
+            else:
+                say("250 ok")
+socketserver.ThreadingTCPServer.allow_reuse_address = True
+socketserver.ThreadingTCPServer(("127.0.0.1", 2525), One).serve_forever()
+'''
+
+def find_gold(image):
+    """The middle of the one gold button on a page of his menu."""
+    px = image.load()
+    like = lambda x, y: all(abs(a - b) < 9 for a, b in zip(px[x, y], (233, 162, 61)))
+    for y in range(40, HEIGHT - 60):
+        run = 0
+        for x in range(WIDTH):
+            run = run + 1 if like(x, y) else 0
+            if run > 150:
+                return x - 40, y + 12
+    return None
+
+def errands():
+    """He looks at the screen when asked, writes mails and messages, and keeps to what he may do."""
+    for name, text in (("claude", PRETEND), ("mailbox.py", MAILBOX)):
+        with open(f"{share}/{name}", "w") as f:
+            f.write(text)
+    inside("install -D -o lwk -g lwk -m755 /run/share/claude /home/lwk/.local/bin/claude; chown lwk: /home/lwk/.local /home/lwk/.local/bin")
+    inside("systemd-run --quiet --unit=mailbox python3 /run/share/mailbox.py; echo '[]' > /tmp/plan.json; chmod 644 /tmp/plan.json")
+    for name in ("day", "music", "battery"):
+        inside(as_user(f"lwk off {name}"))
+    def wake(**more):
+        inside(as_user("lwk off buddy"))
+        until_true(lambda: inside("pgrep -c -x lwkbuddy || true") == "0", 12)
+        with open(f"{share}/settings.json", "w") as f:
+            json.dump({"met": True, "stay": True, "tourAsked": "tourAsk", "mind": "claude", "access": "none", **more}, f)
+        with open(f"{share}/mail", "w") as f:
+            json.dump({"address": "moon@example.com", "name": "Moon", "host": "127.0.0.1:2525", "password": "only for the test"}, f)
+        inside("rm -f /tmp/asked.json; install -d -o lwk -g lwk -m700 /home/lwk/.lwkbuddy /home/lwk/.lwkbuddy/keys; "
+            "install -o lwk -g lwk -m600 /run/share/settings.json /home/lwk/.lwkbuddy/settings.json; install -o lwk -g lwk -m600 /run/share/mail /home/lwk/.lwkbuddy/keys/mail")
+        inside(as_user("lwk on buddy"))
+        until_true(lambda: inside("pgrep -c -x lwkbuddy || true") == "1", 12)
+        time.sleep(6)
+    def tell(words, draft=None):
+        if draft:
+            with open(f"{share}/draft.json", "w") as f:
+                json.dump(draft, f)
+            inside("install -o lwk -m644 /run/share/draft.json /tmp/draft.json")
+        inside(as_user("lwkbuddy talk"))
+        time.sleep(2)
+        write(words)
+        keys("ret")
+    def asked():
+        try:
+            return json.loads(inside("cat /tmp/asked.json 2> /dev/null"))
+        except ValueError:
+            return {}
+    def gold(name, most=25):
+        """Waits for his page, and presses its button."""
+        if not until_true(lambda: find_gold(shot(name)) is not None, most):
+            return False
+        time.sleep(1)
+        click(*find_gold(shot(name)))
+        return True
+    mails = lambda: inside("cat /tmp/mails.txt 2> /dev/null")
+    desk = lambda: inside(as_user("busctl --user call org.kde.KWin /KWin org.kde.KWin currentDesktop"))
+
+    # The screen: first he asks whether he may, then one picture goes along.
+    inside("echo 'error 42: the cake is not done' > /home/lwk/note.txt; chown lwk: /home/lwk/note.txt")
+    inside_soon(as_user("sh -c 'mousepad /home/lwk/note.txt > /dev/null 2>&1 &'"))
+    time.sleep(5)
+    wake()
+    tell("explain this error")
+    time.sleep(3)
+    check(not asked().get("pictures"), "he does not look before you said he may")
+    check(gold("1-may-he-look"), "he asks whether he may look at the screen")
+    check(until_true(lambda: asked().get("pictures") == 1, 25), f"then his brain gets one picture of it: {str(asked())[:200]}")
+    shot("2-looked")
+    wake(peek=False)
+    tell("explain this error")
+    time.sleep(6)
+    shot("3-never-looks")
+    check(not asked().get("pictures"), "never is never")
+
+    # A mail. First on a card, and after your yes for a while without one.
+    wake(access="use", asks="while", minutes=5)
+    tell("email ali that i am sick", {"to": "ali@example.com", "title": "Sick today", "text": "Dear Ali,\n\nI am sick today.\n\nMoon"})
+    until_true(lambda: find_gold(shot("4-mail")) is not None, 25)
+    time.sleep(7)
+    check("Sick" not in mails(), "nothing leaves before you saw it")
+    check("turn" in asked().get("system", "").lower() or asked().get("file", "").endswith("think.md"), "his brain writes the draft")
+    check(gold("4-mail"), "the mail is on a card")
+    time.sleep(1.5)
+    shot("5-leaves-soon")
+    sent = until_true(lambda: "Subject: Sick today" in mails(), 25)
+    check(sent and "To: ali@example.com" in mails() and "I am sick today." in mails(), f"a click sends it: {mails()[:400]}")
+    time.sleep(5)
+    tell("email ali that i am late", {"to": "ali@example.com", "title": "Late", "text": "I am late."})
+    check(until_true(lambda: "Subject: Late" in mails(), 35), "a yes counts for the next minutes")
+    shot("6-without-asking")
+    wake(access="use", asks="each")
+    tell("email ali that i am here", {"to": "ali@example.com", "title": "Here", "text": "I am here."})
+    check(until_true(lambda: find_gold(shot("7-each")) is not None, 25), "every time means every time")
+    time.sleep(8)
+    check("Subject: Here" not in mails(), "and nothing is sent without it")
+
+    # Into the app in front.
+    wake(access="use", asks="each", peek=True)
+    tell("reply to this say it is fine", {"text": "it is fine by me"})
+    check(gold("8-reply"), "an answer to what is on the screen is on a card too")
+    time.sleep(7)
+    qmp("send-key", keys=[{"type": "qcode", "data": "ctrl"}, {"type": "qcode", "data": "s"}])
+    time.sleep(2)
+    shot("9-put-there")
+    check("it is fine by me" in inside("cat /home/lwk/note.txt"), f"his answer lands where you were: {inside('cat /home/lwk/note.txt')[:200]}")
+
+    # A message, while something else is open: he does it on the other desktop.
+    inside("mkdir -p /home/lwk/.local/share/applications; echo hi > /home/lwk/discord-ali.txt; printf '[Desktop Entry]\\nType=Application\\nName=Discord\\nExec=mousepad /home/lwk/discord-ali.txt\\n' "
+        "> /home/lwk/.local/share/applications/discord.desktop; chown -R lwk: /home/lwk/.local/share/applications /home/lwk/discord-ali.txt; pkill mousepad")
+    time.sleep(1)
+    inside_soon(as_user("sh -c 'foot > /dev/null 2>&1 &'"))
+    time.sleep(3)
+    wake(access="use", asks="never")
+    was = desk()
+    tell("send ali a message on discord saying hello", {"to": "Ali", "text": "hello from the other side"})
+    check(until_true(lambda: desk() != was, 30), f"when you are busy he goes to the other desktop: {was}")
+    time.sleep(6)
+    shot("10-other-desktop")
+    check(until_true(lambda: desk() == was, 40), "and brings you back")
+    time.sleep(2)
+    shot("11-back")
+    log = inside("cat /home/lwk/.lwkbuddy/hands.log")
+    print("      " + log.replace("\n", "\n      ")[:2500])
+    line = next((l for l in log.splitlines() if "Discord" in l), "")
+    check("hello from the other side" in log and not re.search(r"failed|stopped|title|sees", line), f"the message went out: {line}")
+    print("      " + inside("journalctl -b --no-pager | grep -iE 'lwkbuddy' | tail -25").replace("\n", "\n      "))
+    check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
+
 def hands():
     """He uses real apps, asks before he does, and lets go when somebody takes the mouse."""
     with open(f"{share}/claude", "w") as f:
@@ -1829,7 +1999,7 @@ def hands():
     def wake(level):
         inside(as_user("lwk off buddy"))
         until_true(lambda: inside("pgrep -c -x lwkbuddy || true") == "0", 12)
-        inside("mkdir -p /home/lwk/.lwkbuddy; echo '{\"met\": true, \"stay\": true, \"tourAsked\": \"tourAsk\", \"mind\": \"claude\", \"access\": \"" + level + "\"}' > /home/lwk/.lwkbuddy/settings.json; chown -R lwk: /home/lwk/.lwkbuddy")
+        inside("mkdir -p /home/lwk/.lwkbuddy; echo '{\"met\": true, \"stay\": true, \"tourAsked\": \"tourAsk\", \"mind\": \"claude\", \"access\": \"" + (level if level in ("none", "look") else "use") + "\", \"asks\": \"" + level + "\"}' > /home/lwk/.lwkbuddy/settings.json; chown -R lwk: /home/lwk/.lwkbuddy")
         inside(as_user("lwk on buddy"))
         until_true(lambda: inside("pgrep -c -x lwkbuddy || true") == "1", 12)
         time.sleep(6)
@@ -1854,7 +2024,7 @@ def hands():
     for name in ("day", "music", "battery"):
         inside(as_user(f"lwk off {name}"))
 
-    wake("full")
+    wake("never")
     go([["windows", {}], ["open", {"what": "mousepad"}], ["type", {"text": "hello from lwk"}], ["look", {}], ["press", {"number": "@menu.*Edit"}],
         ["keys", {"keys": "esc"}], ["desktop", {"words": "on seconds"}], ["screen", {}]])
     time.sleep(7)
@@ -1872,7 +2042,7 @@ def hands():
 
     # A terminal can do anything, so he asks for every line of it, whatever he is allowed.
     # He starts again each time, because the same word also closes a chat that is open.
-    wake("full")
+    wake("never")
     go([["open", {"what": "Terminal"}], ["type", {"text": "touch ~/by-hand", "enter": True}]])
     asked = until_true(lambda: find_yes(shot("3-asks")) is not None, 25)
     check(asked, "he holds up a card before he types a command")
@@ -1887,7 +2057,7 @@ def hands():
     inside("pkill -x foot")
 
     # Somebody takes the mouse.
-    wake("full")
+    wake("never")
     inside("rm -rf /home/lwk/.local/share/Mousepad")
     go([["open", {"what": "mousepad"}]] + [["type", {"text": f"line {i}"}] for i in range(12)])
     until_true(lambda: len(told()) > 3, 30)
@@ -1903,7 +2073,7 @@ def hands():
     check("stopped you" in " ".join(t[1] for t in told()), "he lets go when somebody takes the mouse")
     inside("pkill mousepad")
 
-    wake("ask")
+    wake("each")
     go([["open", {"what": "mousepad"}], ["windows", {}]])
     asked = until_true(lambda: find_yes(shot("7-asks")) is not None, 25)
     check(asked, "when he has to ask, he asks before the first step")
@@ -1930,7 +2100,7 @@ def hands():
     print("      " + inside("journalctl -b --no-pager | grep -iE 'lwkbuddy|fake|a11y|at-spi' | tail -25").replace("\n", "\n      "))
     check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
 
-if up and INNER and mode not in ("buddy", "hands"):
+if up and INNER and mode not in ("buddy", "hands", "errands"):
     # He walks through every picture.
     inside(as_user("lwk off buddy"))
     time.sleep(3)
@@ -1938,6 +2108,8 @@ if up and mode == "buddy":
     buddy()
 elif up and mode == "hands":
     hands()
+elif up and mode == "errands":
+    errands()
 elif up and mode == "screens":
     screens()
 elif up and mode == "monitor":

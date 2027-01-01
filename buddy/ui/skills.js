@@ -33,7 +33,7 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
       await listenFor();
     },
 
-    menu() { return { songs: settings.songs !== false, sharp, access: talk.free ? settings.freeAccess ?? 'none' : settings.access, wake: !!settings.wake, wakeWords: settings.wakeWords, wakeBattery: !!settings.wakeBattery, wakeWhy }; },
+    menu() { return { songs: settings.songs !== false, sharp, access: (talk.free ? settings.freeAccess : settings.access) ?? 'none', free_brain: talk.free, wake: !!settings.wake, wakeWords: settings.wakeWords, wakeBattery: !!settings.wakeBattery, wakeWhy }; },
 
     /** Talking to him without the key: he works out for himself when you are done if `alone`. */
     ear(alone = false) { invoke('ears_open', { alone }); },

@@ -125,7 +125,7 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
     if (on !== null) { b.append(el('i', { className: 'switch' })); b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(!!on)); }
     return b;
   };
-  const choice = (title, kind, now, options) => el('div', { className: 'choice' }, el('b', { textContent: title }),
+  const choice = (title, kind, now, options) => el('div', { className: title.length > 7 ? 'choice tall' : 'choice' }, el('b', { textContent: title }),
     el('div', {}, ...options.map(([id, label]) => el('button', { className: id === now ? 'on' : '', textContent: label, onclick: act(`${kind}:${id}`, true) }))));
   const note = (text) => el('p', { textContent: text });
   const group = (...rows) => el('div', { className: 'group' }, ...rows);
@@ -154,6 +154,7 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
         row('cap', 'Study buddy', turn('study'), { side: s.studying, more: true }),
         row('bell', 'Reminders', turn('reminders'), { side: count(s.reminders), more: true }),
         row('go', 'Shortcuts', turn('shortcuts'), { side: s.shortcuts ? String(s.shortcuts) : '', more: true }),
+        row('spark', 'Write for me', turn('write'), { side: s.draft ? 'a draft waits' : '', more: true }),
         row('book', 'Translate and dictate', turn('words'), { more: true }),
         row('pocket', 'Pockets', turn('pockets'), { side: count(s.pockets), more: true }),
         row('card', 'Postcards', turn('postcards'), { side: count(s.postcards), more: true })),
@@ -194,10 +195,7 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
       choice('Size', 'size', s.size, [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']]),
       group(row('spark', 'His brain', turn('mind'), { side: s.free ? 'Gemini' : 'Claude Code', more: true })),
       s.free ? null : choice('Mode', 'brain', s.brain, [['haiku', 'Quick'], ['sonnet', 'Smart'], ['opus', 'Deep']]),
-      choice('PC', 'access', s.access, [['none', 'Off'], ['look', 'Look'], ['ask', 'Ask'], ['full', 'Full']]),
-      note({ none: 'He only sees what you hand him.', look: 'He can see your screen, find and read your files, and change nothing.', ask: 'He can use your apps and files for you, and asks before he starts and before anything he can\'t undo.', full: 'He can use, read and change anything you could. In apps he only asks before sending, paying or deleting.' }[s.access]),
-      s.free && s.access !== 'none' ? note('What he sees goes to Google. On a free key, people at Google may read it and Google may learn from it. Keep private things closed, or use Claude Code.') : null,
-      s.access === 'ask' || s.access === 'full' ? note('The edge of the screen glows while he uses it. Grab the mouse and he stops. Passwords he never types.') : null,
+      group(row('look', 'What he may do', turn('rules'), { side: { none: 'off', look: 'look', use: 'use my apps' }[s.access], more: true })),
       note(s.sky), group(row('book', 'Open his memory', act('memory')), row('look', 'What he did on your PC', act('handslog')), row('come', 'Meet him again', act('meet'))),
       group(row('', 'Tell me about new versions', act('updates', true), { on: s.updates }), row('card', `Version ${s.version}`, act('version'), { side: 'look now' }))]],
     mind: (s) => ['His brain', [
@@ -231,7 +229,7 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
     tidy?.(); tidy = null;
     const s = state(), build = PAGES[page] ?? extras[page];
     if (!build) return menu.close();
-    const tools = { row, group, note, el, icon, act, turn, menu, onTidy: (f) => { tidy = f; } };
+    const tools = { row, group, note, el, icon, act, turn, choice, menu, onTidy: (f) => { tidy = f; } };
     const [title, parts] = build(s, data, tools);
     menu.page = page; menu.data = data;
     const head = title

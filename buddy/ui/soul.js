@@ -2,7 +2,7 @@
 import { invoke } from './host.js';
 import { FACES } from './chat.js';
 import { play, round, breath, Ears } from './games.js';
-import { Life, Stamina, WARDROBE, opens, readDream, special } from './life.js';
+import { day, Life, Stamina, WARDROBE, opens, readDream, special } from './life.js';
 import { line } from './lines.js';
 import { scrapbook } from './scrapbook.js';
 import { ask, dress, findCity, lookOutside, report } from './weather.js';
@@ -266,6 +266,8 @@ export function createSoul({ buddy, speech, talk, settings, effects, hands, side
       const d = readDream(raw), page = life.dreamed(d, now);
       if (page) { diary = [...diary, page].slice(-400); invoke('store_save', { name: 'diary', value: diary }).catch(console.error); }
       if (d?.memory.length) await invoke('memory_tidy', { facts: d.memory });
+      // What slipped by while you were talking.
+      if (d?.learned.length) await invoke('memory_add', { facts: d.learned, day: day(now) });
       keep();
     } catch (e) { console.error(e); } // A dreamless night. He tries again later.
     dreaming = false;

@@ -24,6 +24,7 @@ import { createTranslate } from './translate.js';
 import { drawPet, known, mood } from './pets.js';
 import { NAMES } from './desk.js';
 import { brief, isDue, wantsBrief } from './brief.js';
+import { createErrands, settle } from './errands.js';
 import { createTell } from './tell.js';
 import { createWeek } from './week.js';
 
@@ -42,6 +43,7 @@ const effects = new Effects();
 const settings = { outfit: 'special', size: 'medium', stay: false, quiet: false, met: false, mind: 'claude', brain: 'sonnet', dailyLimit: 100, day: '', count: 0,
   access: 'none', freeAccess: 'none', wake: false, wakeWords: 'hey buddy', wakeBattery: false, into: 'English', second: 'Urdu', pet: 'none', music: true, songs: true, mumble: false, city: null, diskTold: 0,
   copies: false, updates: true, quizDay: '', morning: '', evening: '',
+  peek: null, asks: 'while', minutes: 5, keepOut: [], careful: [], capped: true, second: true,
   distractions: ['youtube', 'netflix', 'tiktok', 'instagram', 'facebook', 'x', 'twitter', 'reddit', 'twitch', 'prime video', 'disney+', 'steam'] };
 
 let scale = 1, width = 0, height = 0, dpr = 0;
@@ -209,10 +211,13 @@ const talk = createTalk({
   save: () => { lastMenu = ''; syncMenu(); },
   news: () => sidekick.work.summary() + hands.summary() + soul.summary() + skills.summary() + study.summary(),
   secret: (text) => soul.secret(text),
-  local: (text) => shortcuts.local(text) ?? translate.local(text) ?? tour.local(text) ?? checkup.local(text) ?? (wantsBrief(text) ? today() : null) ?? soul.local(text) ?? study.local(text) ?? hands.local(text) ?? skills.local(text),
+  local: (text) => shortcuts.local(text) ?? translate.local(text) ?? tour.local(text) ?? checkup.local(text) ?? (wantsBrief(text) ? today() : null) ?? errands.local(text) ?? soul.local(text) ?? study.local(text) ?? hands.local(text) ?? skills.local(text) ?? errands.look(text),
   told: () => soul.chatted(),
   asking: () => sidekick.asking,
-  tagged: (reply) => { hands.tagged(reply); skills.tagged(reply); study.tagged(reply); },
+  tagged: (reply, asked) => {
+    hands.tagged(reply); skills.tagged(reply); study.tagged(reply);
+    if (reply.write) errands.local(reply.write); else if (reply.screen) errands.peek(asked);
+  },
   offer: (page) => menu.open(page),
 });
 
@@ -261,6 +266,8 @@ const translate = createTranslate({ buddy, speech, talk, settings, menu: () => m
 const checkup = createCheckup({ buddy, speech, talk, settings, menu: () => menu, hands: () => hands });
 const today = () => brief({ ...soul.outside, health: soul.health, reminders: hands.reminders });
 const week = createWeek({ buddy, speech, talk, settings, menu: () => menu, soul: () => soul, hands: () => hands, skills: () => skills });
+const errands = createErrands({ buddy, speech, talk, settings, menu: () => menu, save: () => { lastMenu = ''; syncMenu(); } });
+listen('free', ({ payload }) => errands.free(payload));
 const tell = createTell({ speech, talk, menu: () => menu });
 
 let lastMenu = '';
@@ -268,7 +275,7 @@ const menuState = () => ({
     asleep: buddy.state === 'sleep', home: buddy.state === 'home', stay: buddy.stay,
     drive: buddy.drive, quiet: buddy.quiet, outfit: settings.outfit, pet: settings.pet, size: settings.size,
     talking: talk.open, ...talk.menu(), brain: settings.brain, watching: sidekick.watching,
-    ...hands.menu(), ...soul.menu(), ...skills.menu(), ...study.menu(), ...news.menu(), fresh: tour.fresh, brief: settings.brief !== false, shortcuts: shortcuts.count,
+    ...hands.menu(), ...soul.menu(), ...skills.menu(), ...study.menu(), ...news.menu(), ...errands.menu(), fresh: tour.fresh, brief: settings.brief !== false, shortcuts: shortcuts.count,
 });
 
 function syncMenu() {
@@ -288,7 +295,7 @@ function syncMenu() {
 function choose(payload) {
   wake();
   const at = payload.indexOf(':'), kind = at < 0 ? payload : payload.slice(0, at), value = payload.slice(at + 1);
-  if (hands.chose(kind, value) || soul.chose(kind, value) || skills.chose(kind, value) || study.chose(kind) || news.chose(kind) || meet.chose(kind) || tour.chose(kind, value) || checkup.chose(kind) || shortcuts.chose(kind, value) || translate.chose(kind, value) || week.chose(kind) || tell.chose(kind)) return;
+  if (errands.chose(kind, value) || hands.chose(kind, value) || soul.chose(kind, value) || skills.chose(kind, value) || study.chose(kind) || news.chose(kind) || meet.chose(kind) || tour.chose(kind, value) || checkup.chose(kind) || shortcuts.chose(kind, value) || translate.chose(kind, value) || week.chose(kind) || tell.chose(kind)) return;
   if (kind === 'outfit') {
     wear(value);
     react({ type: 'say', key: value, force: true });
@@ -318,7 +325,7 @@ function choose(payload) {
 }
 listen('menu', ({ payload }) => { menu.close(true); choose(payload); });
 
-const menu = createMenu({ buddy, state: menuState, choose, relayout: fit, about: () => soul.about(), feet: () => feet, extras: { ...skills.pages, ...study.pages, ...news.pages, ...week.pages, ...tell.pages, ...talk.pages, ...tour.pages, ...checkup.pages, ...shortcuts.pages, ...translate.pages, opened: () => { skills.opened(); menu.refresh(); } } });
+const menu = createMenu({ buddy, state: menuState, choose, relayout: fit, about: () => soul.about(), feet: () => feet, extras: { ...errands.pages, ...skills.pages, ...study.pages, ...news.pages, ...week.pages, ...tell.pages, ...talk.pages, ...tour.pages, ...checkup.pages, ...shortcuts.pages, ...translate.pages, opened: () => { skills.opened(); menu.refresh(); } } });
 
 // ---- Input ----------------------------------------------------------------
 
@@ -501,6 +508,7 @@ function morning() {
 
 async function start() {
   Object.assign(settings, await invoke('load_settings'));
+  settle(settings);
   if (!OUTFITS[settings.outfit]) settings.outfit = 'special';
   buddy.stay = !!settings.stay;
   buddy.quiet = !!settings.quiet;
@@ -517,6 +525,7 @@ async function start() {
   hands.start();
   soul.start();
   skills.start();
+  errands.start().catch(console.error);
   study.start();
   news.start();
   shortcuts.start();
