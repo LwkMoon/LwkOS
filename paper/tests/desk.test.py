@@ -240,6 +240,39 @@ class Desk(unittest.TestCase):
         # The old ones stand on their side now, and those are not offered.
         self.assertEqual([("".join(q["text"] for q in p["runs"])).strip() for p in do("pieces", id=self.id, n=0)], ["upright"])
 
+    def test_words_on_a_page_that_lies_on_its_side(self):
+        # Like a scanner makes them: written sideways, and shown upright.
+        doc = mu.open()
+        page = doc.new_page(width=842, height=595)
+        page.insert_text((100, 500), "Sideways 12", fontsize=20, rotate=90)
+        page.set_rotation(90)
+        file = os.path.join(self.at, "side.pdf")
+        doc.save(file)
+        id = do("open", file=file)["id"]
+        p = do("pieces", id=id, n=0)[0]
+        r = do("find", id=id, text="Sideways")["hits"][0][1]
+        self.assertAlmostEqual(p["rect"][0], r[0], delta=1.5)
+        do("write", id=id, n=0, piece=p, runs=[{**p["runs"][0], "text": "Sideways 34"}])
+        q = do("find", id=id, text="Sideways 34")["hits"][0][1]
+        self.assertAlmostEqual(q[0], r[0], delta=1.5)
+        self.assertAlmostEqual(q[1], r[1], delta=4)
+        do("close", id=id)
+
+    @unittest.skipUnless(shutil.which("magick"), "no magick")
+    def test_signature_from_a_photo(self):
+        pix = mu.Pixmap(mu.csRGB, mu.IRect(0, 0, 300, 200))
+        pix.set_rect(pix.irect, (225, 220, 210))
+        pix.set_rect(mu.IRect(50, 90, 250, 100), (30, 30, 60))
+        file = os.path.join(self.at, "ink.png")
+        pix.save(file)
+        import base64
+
+        got = mu.Pixmap(base64.b64decode(do("peek", id=self.id, file=file, signature=True).split(",")[1]))
+        self.assertEqual(got.alpha, 1)
+        self.assertLess(got.width, 230)
+        do("stamp", id=self.id, n=1, rect=[100, 300, 300, 310], file=file)
+        self.assertNotEqual(self.color(200, 305, 1), (255, 255, 255))
+
     def test_crop_and_back(self):
         s = do("crop", id=self.id, which=[0], rect=[50, 50, 350, 200])
         self.assertEqual(s["pages"][0], [300, 150])

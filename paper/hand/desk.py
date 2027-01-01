@@ -174,7 +174,6 @@ def do_find(id, text, start=0, many=25):
 
 def pieces(page):
     """The paragraphs of a page with how each word looks, so that they can be written again."""
-    turned = bool(page.rotation)
     out = []
     for b in page.get_text("dict", flags=m().TEXT_PRESERVE_WHITESPACE | m().TEXT_PRESERVE_LIGATURES)["blocks"]:
         lines = [l for l in b.get("lines", []) if abs(l["dir"][0] - 1) < 0.01 and any(s["text"].strip() for s in l["spans"])]
@@ -199,7 +198,7 @@ def pieces(page):
                     full = l["bbox"][2] + (len(word) + 1) * size * 0.42 > x1
                     runs[-1]["text"] = runs[-1]["text"].rstrip() + (" " if full else "\n")
             out.append({"rect": nums(box * page.rotation_matrix), "lines": [nums(l["bbox"]) for l in group], "at": nums(first["origin"]), "size": round(size, 2),
-                        "step": round(statistics.median(steps) / size, 3) if steps and size else 1.2, "align": aligned(group, x0, x1), "runs": runs, "turned": turned})
+                        "step": round(statistics.median(steps) / size, 3) if steps and size else 1.2, "align": aligned(group, x0, x1), "runs": runs})
     return out
 
 
@@ -231,7 +230,14 @@ def aligned(group, x0, x1):
 
 
 def do_pieces(id, n):
-    return pieces(OPEN[id].page(n))
+    page = OPEN[id].page(n)
+    if page.rotation:
+        # A copy, turned the same way as the page will be when it is changed.
+        copy = m().open()
+        copy.insert_pdf(page.parent, from_page=n, to_page=n)
+        page = copy[0]
+        straight(page)
+    return pieces(page)
 
 
 def family(name):
@@ -357,6 +363,7 @@ def do_write(id, n, piece, runs, dx=0, dy=0, wide=0):
     """Writes a paragraph again. Without words it is gone."""
     p = OPEN[id]
     page = p.page(n)
+    straight(page)
     fonts = Fonts(p.doc, page)
     runs = [r for r in runs if r["text"]]
     empty = not "".join(r["text"] for r in runs).strip()
@@ -526,6 +533,18 @@ def picture(file):
     if made.returncode or not made.stdout:
         no("This picture cannot be read.")
     return made.stdout
+
+
+def do_peek(id, file, signature=False):
+    """How a picture looks before it is on the page. Of a signature on paper only the ink stays."""
+    how = ["-auto-orient", "-resize", "1000x1000>"]
+    if signature:
+        how += ["-colorspace", "Gray", "-contrast-stretch", "3%x45%", "(", "+clone", "-negate", ")", "-alpha", "off", "-compose", "CopyOpacity", "-composite",
+                "-channel", "RGB", "-fill", "#14110d", "-colorize", "100", "+channel", "-trim", "+repage"]
+    made = subprocess.run(["magick", file + "[0]", *how, "png:-"], capture_output=True)
+    if made.returncode or not made.stdout:
+        no("This picture cannot be read.")
+    return "data:image/png;base64," + base64.b64encode(made.stdout).decode()
 
 
 def do_stamp(id, n, rect, file):

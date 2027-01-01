@@ -568,7 +568,7 @@ mod tests {
         let p = text(&of("a.mov", "small", &w).unwrap());
         assert!(p.contains("-ss 0:10 -to 1:30 -i /d/a.mov") && p.contains("-an") && p.contains("720"), "{p}");
         let w = Wish { part: "$(rm)-x".into(), ..Wish::default() };
-        assert!(!text(&of("a.mov", "mp4", &w).unwrap()).contains("rm -"));
+        assert!(!text(&of("a.mov", "mp4", &w).unwrap()).contains("$("));
     }
 
     #[test]

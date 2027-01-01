@@ -2,7 +2,7 @@
 # Builds LwkShell, LwkGlass and the Lwk apps, and packs them as .deb files into out/.
 # Runs inside Debian 13.
 #
-# packages.sh [--deps] [shell] [glass] [buddy] [monitor] [store] [settings] [files] [ask] [vault] [get] [turn]
+# packages.sh [--deps] [shell] [glass] [buddy] [monitor] [store] [settings] [files] [ask] [vault] [get] [turn] [paper]
 #
 # --deps installs what is needed first. Without a name it builds all.
 set -eu
@@ -11,7 +11,7 @@ export DEBIAN_FRONTEND=noninteractive
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' shell/Cargo.toml | head -1)
 mkdir -p out
 
-deps= shell= glass= buddy= monitor= store= settings= files= ask= vault= get= turn=
+deps= shell= glass= buddy= monitor= store= settings= files= ask= vault= get= turn= paper=
 for word in "$@"; do
     case $word in
         --deps) deps=1 ;;
@@ -24,12 +24,13 @@ for word in "$@"; do
         vault) vault=1 ;;
         get) get=1 ;;
         turn) turn=1 ;;
+        paper) paper=1 ;;
         files) files=1 ;;
         ask) ask=1 ;;
         *) echo "unknown: $word" >&2; exit 2 ;;
     esac
 done
-[ -n "$shell$glass$buddy$monitor$store$settings$files$ask$vault$get$turn" ] || shell=1 glass=1 buddy=1 monitor=1 store=1 settings=1 files=1 ask=1 vault=1 get=1 turn=1
+[ -n "$shell$glass$buddy$monitor$store$settings$files$ask$vault$get$turn$paper" ] || shell=1 glass=1 buddy=1 monitor=1 store=1 settings=1 files=1 ask=1 vault=1 get=1 turn=1 paper=1
 
 if [ -n "$deps" ]; then
     # The font is in contrib.
@@ -50,6 +51,9 @@ if [ -n "$deps" ]; then
     # The papers are tested with the real programs.
     [ -z "$turn" ] || apt-get install -y -qq --no-install-recommends \
         build-essential cargo libwebkit2gtk-4.1-dev nodejs pkg-config python3-fonttools python3-pymupdf python3-yaml rust-clippy rustc >/dev/null
+    [ -z "$paper" ] || apt-get install -y -qq --no-install-recommends \
+        build-essential cargo fontconfig fonts-crosextra-carlito fonts-liberation fonts-noto-core imagemagick libwebkit2gtk-4.1-dev nodejs pkg-config python3-pymupdf \
+        rust-clippy rustc tesseract-ocr tesseract-ocr-eng >/dev/null
     # The vault is tested with the real KeePassXC.
     [ -z "$vault" ] || apt-get install -y -qq --no-install-recommends \
         build-essential cargo keepassxc-minimal libwebkit2gtk-4.1-dev nodejs pkg-config rust-clippy rustc >/dev/null
@@ -294,6 +298,22 @@ if [ -n "$turn" ]; then
     install -Dm644 turn/data/lwkturn.svg out/pack/lwkturn/usr/share/icons/hicolor/scalable/apps/lwkturn.svg
     install -Dm644 turn/data/lwk-turn-watch.service out/pack/lwkturn/usr/lib/systemd/user/lwk-turn-watch.service
     pack lwkturn x11 "ffmpeg, fonts-ibm-plex, imagemagick, libarchive-tools, libc6, libgtk-3-0t64, libheif-plugin-aomenc, libheif-plugin-x265, libnotify-bin, librsvg2-bin, libwebkit2gtk-4.1-0, pkexec, potrace, python3-brotli, python3-fonttools, python3-pymupdf, python3-yaml, tesseract-ocr, tesseract-ocr-eng, tesseract-ocr-urd, xdg-utils" "Turns files into other files" LICENSE
+fi
+if [ -n "$paper" ]; then
+    (
+        cd paper
+        node --test tests/*.test.js
+        python3 -I tests/desk.test.py
+        cargo clippy --release --locked --all-targets -- -D warnings
+        cargo test --release --locked
+        cargo build --release --locked
+    )
+    install -Dm755 paper/target/release/lwkpaper out/pack/lwkpaper/usr/bin/lwkpaper
+    install -Dm644 paper/hand/desk.py out/pack/lwkpaper/usr/libexec/lwkpaper/desk.py
+    install -Dm644 paper/data/lwkpaper.desktop out/pack/lwkpaper/usr/share/applications/lwkpaper.desktop
+    install -Dm644 paper/data/lwkpaper.svg out/pack/lwkpaper/usr/share/icons/hicolor/scalable/apps/lwkpaper.svg
+    # The helper for papers comes with LwkTurn.
+    pack lwkpaper x11 "cups-client, fontconfig, fonts-crosextra-caladea, fonts-crosextra-carlito, fonts-dancingscript, fonts-ibm-plex, fonts-liberation, imagemagick, libc6, libgtk-3-0t64, libwebkit2gtk-4.1-0, lwkturn, python3-pymupdf, tesseract-ocr, xdg-utils" "Reads, marks, edits, fills in and signs PDFs" LICENSE
 fi
 if [ -n "$vault" ]; then
     (

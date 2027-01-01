@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src lwk: http://localhost:*; style-src lwk: http://localhost:* 'unsafe-inline'; img-src lwk: http://localhost:* data:">
+<title>LwkPaper</title>
+<link rel="stylesheet" href="style.css">
+<header id="top" hidden>
+  <div id="tabs" role="tablist"></div>
+  <button class="ico" id="open" title="Open another one"></button>
+  <span class="grow"></span>
+  <button class="ico" id="undo" title="Undo"></button><button class="ico" id="redo" title="Do it again"></button>
+  <button class="ico" id="look" title="Find"></button><button class="ico" id="print" title="Print"></button>
+  <button class="gold" id="save">Save</button><button class="ico" id="more" title="More"></button>
+</header>
+<nav id="bar" hidden><div id="modes" role="tablist"></div><div id="tools"></div></nav>
+<main id="main" hidden>
+  <aside id="side"></aside>
+  <div id="view" tabindex="0"><div id="sheets"></div></div>
+  <div id="grid" hidden></div>
+  <div id="find" hidden><input id="word" placeholder="Find" spellcheck="false"><span id="hits"></span><button class="ico" id="prev" title="The one before"></button><button class="ico" id="next" title="The next one"></button><button class="ico" id="shut" title="Close"></button></div>
+  <div id="zoom"><button class="ico" id="less" title="Smaller"></button><button id="fit" title="As wide as the window"></button><button class="ico" id="larger" title="Larger"></button><i></i><span id="where"></span></div>
+</main>
+<section id="start">
+  <svg viewBox="0 0 120 120" id="sheetsign" aria-hidden="true"><path class="p" d="M30 14h42l20 20v66a8 8 0 0 1-8 8H30a8 8 0 0 1-8-8V22a8 8 0 0 1 8-8z"/><path class="f" d="M72 14v20h20"/><path class="m" d="M66 50a17 17 0 1 0 13 23 14 14 0 0 1-13-23z"/></svg>
+  <h1>Which paper?</h1>
+  <p>Drop a PDF here, or pictures to make one. Read it, mark it, change its words, fill it in and sign it.</p>
+  <nav><button class="gold" id="pick">Open a file</button><button class="quiet" id="blank">Empty page</button></nav>
+  <div id="recent"></div>
+</section>
+<div id="menu" hidden role="menu"></div>
+<div id="cards" hidden></div>
+<div id="busy" hidden><b id="doing"></b><i><u id="done"></u></i></div>
+<div id="said" role="status"></div>
+<script type="module" src="main.js"></script>
+</html>

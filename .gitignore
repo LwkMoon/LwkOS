@@ -6,9 +6,11 @@
 /get/target/
 /glass/build/
 /monitor/target/
+/paper/target/
 /out/
 /settings/target/
 /shell/target/
 /store/target/
+/turn/target/
 /vault/target/
 __pycache__/
