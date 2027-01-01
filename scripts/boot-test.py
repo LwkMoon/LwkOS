@@ -13,14 +13,14 @@ from PIL import Image, ImageChops
 iso, mode, out = sys.argv[1:4]
 os.makedirs(out, exist_ok=True)
 # These boot without the start menu and can be asked from inside.
-INNER = mode in ("direct", "screens", "buddy", "voice", "hands", "errands", "phone", "monitor", "store", "files", "make", "light", "android", "looks", "sleep", "repair", "install", "install-bios")
+INNER = mode in ("direct", "screens", "buddy", "voice", "hands", "errands", "phone", "monitor", "store", "windows", "files", "make", "light", "android", "looks", "sleep", "repair", "install", "install-bios")
 out = os.path.abspath(out)
 # The plain graphics card that can sleep only knows widths of whole eights.
 WIDTH, HEIGHT = 1360 if mode == "sleep" else 1366, 768
 qmp_path = f"/tmp/lwk-{mode}.sock"
 serial = f"{out}/serial.log"
 
-cmd = ["qemu-system-x86_64", "-machine", "q35", "-m", {"store": "10240", "voice": "10240", "android": "8192"}.get(mode, "3072"), "-smp", "3", "-display", "none",
+cmd = ["qemu-system-x86_64", "-machine", "q35", "-m", {"store": "10240", "windows": "10240", "voice": "10240", "android": "8192"}.get(mode, "3072"), "-smp", "3", "-display", "none",
        # The first one has no picture any more after a sleep, which real ones do have.
        "-device", f"{'VGA' if mode == 'sleep' else 'virtio-vga'},id=screen,xres={WIDTH},yres={HEIGHT}", "-device", "qemu-xhci", "-device", "usb-tablet",
        "-serial", f"file:{serial}", "-qmp", f"unix:{qmp_path},server,nowait", "-nic", "user"]
@@ -559,6 +559,27 @@ def store():
     print("      " + inside("ps -eo rss,pcpu,args --sort=-rss | head -6 | cut -c1-150").replace("\n", "\n      "))
     check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
 
+    # Everything for writing software, the way the button asks for it.
+    # The disk of this machine is in its memory, so the rest has to go first.
+    inside(as_user("flatpak uninstall --user --all -y --delete-data") + " > /dev/null 2>&1; sync", 120)
+    print("      " + inside("df -h / | tail -1"))
+    begun = time.time()
+    said = inside(as_user("systemd-run --user --quiet --pipe --wait pkexec /usr/libexec/lwk-maker get build-essential") + " > /tmp/tools.log 2>&1; echo $?; grep -v status: /tmp/tools.log | tail -4; df -h / | tail -1", 560)
+    print("      " + said.replace("\n", "\n      "))
+    said = inside(as_user("sh -c 'cargo --version; node --version; npm --version; git --version; gcc --version | head -1; python3 -m venv /tmp/v && echo venv'"), 60)
+    print(f"      after {time.time() - begun:.0f} s: " + said.replace("\n", ", "))
+    check("cargo 1" in said and "gcc" in said and "git version" in said and "venv" in said and "\nv" in said, "the tools for developers work")
+
+def windows():
+    """Programs for Windows: a double click, the four that the store shows, and their place in the launcher."""
+    folder = "/home/lwk/.local/share/flatpak"
+    def there():
+        try:
+            return {w["app"]: w for w in json.loads(inside(as_user("lwk windows")))}
+        except ValueError:
+            return {}
+    for name in ("day", "music", "battery", "buddy"):
+        inside(as_user(f"lwk off {name}"))
     # A real program for Windows, from the people who make it.
     inside("curl -sL -o /home/lwk/Downloads/putty.exe https://the.earth.li/~sgtatham/putty/latest/w64/putty.exe; chown lwk: /home/lwk/Downloads/putty.exe; ls -l /home/lwk/Downloads", 90)
     inside(as_user("systemd-run --user --quiet --pipe --wait xdg-open /home/lwk/Downloads/putty.exe") + " > /run/share/exe.log 2>&1 &")
@@ -585,17 +606,6 @@ def store():
         inside("pkill -i putty || true")
         tried(there)
 
-    # Everything for writing software, the way the button asks for it.
-    # The disk of this machine is in its memory, so the rest has to go first.
-    inside("pkill -i putty; " + as_user("flatpak uninstall --user --all -y --delete-data") + " > /dev/null 2>&1; sync", 120)
-    print("      " + inside("df -h / | tail -1"))
-    begun = time.time()
-    said = inside(as_user("systemd-run --user --quiet --pipe --wait pkexec /usr/libexec/lwk-maker get build-essential") + " > /tmp/tools.log 2>&1; echo $?; grep -v status: /tmp/tools.log | tail -4; df -h / | tail -1", 560)
-    print("      " + said.replace("\n", "\n      "))
-    said = inside(as_user("sh -c 'cargo --version; node --version; npm --version; git --version; gcc --version | head -1; python3 -m venv /tmp/v && echo venv'"), 60)
-    print(f"      after {time.time() - begun:.0f} s: " + said.replace("\n", ", "))
-    check("cargo 1" in said and "gcc" in said and "git version" in said and "venv" in said and "\nv" in said, "the tools for developers work")
-
 def afar(name):
     """What the store says about a program from Windows or Android."""
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -617,7 +627,12 @@ def tried(there):
         # As lwkask does it, only without the questions of the installer.
         stay = re.search(r'STAY: &str = "(.*)";', open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../ask/src/open.rs"), encoding="utf-8").read())[1].replace('\\"', '"')
         box = wine.replace(" org.winehq", " --command=sh org.winehq") + f"-c '{stay}' sh "
-        inside(as_user("env WINEDEBUG=err+all,fixme-all " + box + quiet.format(file)) + " > /run/share/wine.log 2>&1", 150)
+        # Some installers open a folder at their end, and the box stays until that is closed.
+        move(600 + len(name), 500)
+        inside("timeout 100 " + as_user("env WINEDEBUG=err+all,fixme-all " + box + quiet.format(file)) + " > /run/share/wine.log 2>&1", 130)
+        shot(f"23-{name}-installed")
+        inside("pkill -f 'wineserver|explorer.exe' || true")
+        time.sleep(3)
         print("      " + inside(f"tail -n 5 /run/share/wine.log | cut -c1-200; ls '/home/lwk/.var/app/org.winehq.Wine/data/applications/wine/Programs' 2>&1; pgrep -a explorer").replace("\n", "\n      "))
         inside(as_user(f"systemd-run --user --quiet -E WINEDEBUG=-all {wine} '{program}'"))
         check(until_true(lambda: set(there()) - before, 60), f"{name} opens: {list(there())}")
@@ -2830,6 +2845,8 @@ elif up and mode == "monitor":
     backups()
     printers()
     monitor()
+elif up and mode == "windows":
+    windows()
 elif up and mode == "store":
     store()
 elif up and mode == "looks":
