@@ -294,6 +294,8 @@ if mode == "repair":
     if not heard:
         print("      " + inside("ps -eo pid,tty,stat,args | grep -iE 'plym|tty1|keyd|whipt|repair' | cut -c1-150; systemctl list-jobs --no-pager | head -5; cat /sys/class/tty/tty0/active").replace("\n", "\n      "))
     check(heard, "the repair menu hears the keys")
+    # It was only slow, then.
+    up = 0 if heard else up
     keys("ret")
     check(until_true(lambda: "--menu" in menu(), 6), "and comes back")
     print("      " + inside("systemctl --failed --no-legend; cat /var/log/lwk-repair.log").replace("\n", "\n      "))

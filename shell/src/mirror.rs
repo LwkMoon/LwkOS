@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 
 /// So long somebody may look for the question on the phone.
 const ASKS: Duration = Duration::from_secs(40);
+/// So long other ways to film the phone are tried. After that it is better to know.
+const TRIES: Duration = Duration::from_secs(45);
 /// What a phone says about itself in the Wi-Fi: that it can be reached, and that it waits for its six numbers.
 const REACHED: &str = "_adb-tls-connect._tcp";
 const PAIRS: &str = "_adb-tls-pairing._tcp";
@@ -19,6 +21,7 @@ const OURS: &str = "192.168.240.";
 pub const NOTHING: &str = "Plug the phone in first, with USB debugging on";
 const FILMS: &str = "This phone cannot send its screen: every way it has to film it fails";
 pub const LOOK: &str = "Look at your phone and tap Allow";
+pub const OTHER: &str = "No picture yet. Trying another way";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum State {
@@ -181,8 +184,13 @@ pub fn open(serial: Option<&str>, wish: &Wish, say: impl Fn(&str)) -> Result<(),
         }
         // And some say they can make a video of their screen in a way that they can't.
         Err(e) if fs::read_to_string(&log).is_ok_and(|l| l.contains("MediaCodec")) => {
+            say(OTHER);
+            let until = Instant::now() + TRIES;
             let all = told("scrcpy", &[&format!("--serial={}", wire.serial), "--list-encoders"]).unwrap_or_default();
             for way in ways(&all).iter().take(5) {
+                if Instant::now() > until {
+                    break;
+                }
                 let other: Vec<String> = words(&wire, wish).into_iter().chain(way.iter().cloned()).collect();
                 if show(&other, &log).is_ok() {
                     return Ok(());
