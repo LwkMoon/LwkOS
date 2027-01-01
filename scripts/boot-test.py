@@ -2110,6 +2110,8 @@ def phone():
     inside(as_user("systemd-run --user --quiet lwksettings phone"))
     time.sleep(5)
     shot("1-page-off")
+    # It tells more than usual here, in case something goes wrong.
+    inside(as_user("dbus-update-activation-environment --systemd QT_LOGGING_RULES='kdeconnect.*=true'"))
     inside(as_user("lwk on phone"))
     check(until_true(lambda: runs() == "1", 15), "the switch starts KDE Connect")
     time.sleep(4)
@@ -2203,7 +2205,7 @@ def phone():
     say("kdeconnect.telephony", event="ringing", contactName="Mom", phoneNumber="+10000", isCancel=True)
 
     # The phone is the touchpad and the keyboard, if the switch for it is on.
-    told = lambda: inside("journalctl -b --no-pager | grep -iE 'lwkshell touch|RemoteDesktop|mousepad' | tail -12")
+    told = lambda: inside("journalctl -b --no-pager | grep -iE 'lwkshell touch|RemoteDesktop|mousepad|remote input|without .* support' | tail -12")
     inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot sh -c 'cat > /tmp/phone/typed'") + " > /dev/null 2>&1 &")
     time.sleep(3)
     for letter in "no":
@@ -2212,6 +2214,9 @@ def phone():
     check(inside(f"cat {home}/typed") == "", "switched off, the phone types nothing")
     inside(as_user("lwk on phone_pad"))
     time.sleep(3)
+    at = f"/modules/kdeconnect/devices/{first().get('id')}"
+    print("      " + inside(as_user(f"busctl --user call org.kde.kdeconnect {at} org.kde.kdeconnect.device loadedPlugins")
+          + " 2>&1; tr '\\0' '\\n' < /proc/$(pgrep -o kdeconnectd)/environ | grep -E '^(QT_|XDG_SESSION|WAYLAND|DISPLAY|XDG_CURRENT)'").replace("\n", "\n      "))
     # The first touch only opens the door.
     say("kdeconnect.mousepad.request", dx=1, dy=1)
     time.sleep(4)

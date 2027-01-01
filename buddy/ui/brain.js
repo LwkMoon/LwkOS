@@ -759,7 +759,7 @@ export class Buddy {
     const cursorVX = (s.cursor.x - this.cursor.x) / dt;
     this.cursor = s.cursor;
     const close = moved > 1 && Math.hypot(s.cursor.x - this.x, s.cursor.y - this.y + 70 * this.k) < 260 * this.k;
-    if (close || this.press || this.chatting || this.attentive || this.meeting || this.listening || this.asking || this.alert || this.lively || this.hungry || ['drive', 'held', 'air', 'dizzy'].includes(this.state)) this.stirredAt = this.clock;
+    if (close || this.press || this.chatting || this.attentive || this.listening || this.asking || this.alert || this.lively || this.hungry || ['drive', 'held', 'air', 'dizzy'].includes(this.state)) this.stirredAt = this.clock;
     this.breath = mix(this.breath, this.clock - this.stirredAt < HUSH_AFTER ? 1 : 0, 1 - Math.exp(-1.6 * dt));
     if (this.breath < 0.01) this.breath = 0;
 
