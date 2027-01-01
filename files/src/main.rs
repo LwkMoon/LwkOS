@@ -21,6 +21,7 @@ mod fonts;
 #[cfg_attr(not(windows), path = "linux/glyph.rs")]
 mod glyph;
 mod icons;
+mod inside;
 #[cfg_attr(not(windows), path = "linux/instance.rs")]
 mod instance;
 mod log;

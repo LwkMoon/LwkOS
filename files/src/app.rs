@@ -441,7 +441,7 @@ impl App {
                 t.load_started = Instant::now();
                 let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
                 t.cancel = Some(cancel.clone());
-                fsx::spawn_search(root, query, generation, tx, ctx, cancel);
+                fsx::spawn_search(root, query, self.cfg.search_inside, generation, tx, ctx, cancel);
             }
         }
         if is_active {
@@ -3022,6 +3022,7 @@ impl App {
         let mut show_preview = self.cfg.show_preview;
         let mut thumbnails = self.cfg.thumbnails;
         let mut smart_views = self.cfg.smart_views;
+        let mut search_inside = self.cfg.search_inside;
         let mut restore_tabs = self.cfg.restore_tabs;
         modal(&ctx, "lwk_settings", |ui| {
             ui.set_width(440.0);
@@ -3081,6 +3082,7 @@ impl App {
             check_row(ui, &mut show_preview, "Show the preview pane");
             check_row(ui, &mut thumbnails, "Show thumbnails for photos, videos and PDFs");
             check_row(ui, &mut smart_views, "Open photo and video folders in large icons");
+            check_row(ui, &mut search_inside, "Search inside files too, not only their names");
 
             ui.add_space(16.0);
             ui.horizontal(|ui| {
@@ -3118,6 +3120,7 @@ impl App {
             || thumbnails != self.cfg.thumbnails
             || restore_tabs != self.cfg.restore_tabs
             || smart_views != self.cfg.smart_views
+            || search_inside != self.cfg.search_inside
         {
             if show_hidden != self.cfg.show_hidden {
                 self.mark_all_dirty();
@@ -3128,6 +3131,7 @@ impl App {
             self.cfg.thumbnails = thumbnails;
             self.cfg.restore_tabs = restore_tabs;
             self.cfg.smart_views = smart_views;
+            self.cfg.search_inside = search_inside;
             self.cfg.save();
             self.update_tray();
         }

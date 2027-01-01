@@ -129,6 +129,7 @@ pub fn spawn_list(path: PathBuf, generation: u64, tx: Sender<(u64, LoadMsg)>, ct
 pub fn spawn_search(
     root: PathBuf,
     query: String,
+    inside: bool,
     generation: u64,
     tx: Sender<(u64, LoadMsg)>,
     ctx: egui::Context,
@@ -136,6 +137,10 @@ pub fn spawn_search(
 ) {
     std::thread::spawn(move || {
         let matcher = NameMatcher::new(&query);
+        // Names come first, because they are quick. Then the files are opened.
+        let words = query.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+        let inside = inside && !matcher.glob && words.chars().count() > 2;
+        let mut closed = Vec::new();
         let mut queue = std::collections::VecDeque::from([root]);
         let mut batch = Vec::new();
         let mut last_send = Instant::now();
@@ -155,6 +160,8 @@ pub fn spawn_search(
                 }
                 if matcher.matches(&lower) {
                     batch.push(Entry { name, lower, is_dir, size, modified, attrs, dir: Some(shared.clone()) });
+                } else if inside && !is_dir && closed.len() < 60_000 && crate::inside::readable(&lower, size) {
+                    closed.push(Entry { name, lower, is_dir, size, modified, attrs, dir: Some(shared.clone()) });
                 }
             }
             if !batch.is_empty() && last_send.elapsed() > Duration::from_millis(150) {
@@ -167,6 +174,19 @@ pub fn spawn_search(
         }
         if !batch.is_empty() {
             let _ = tx.send((generation, LoadMsg::Batch(batch)));
+            ctx.request_repaint();
+        }
+        for e in closed {
+            if cancel.load(AtomicOrdering::Relaxed) {
+                return;
+            }
+            let there = e.dir.as_ref().is_some_and(|d| crate::inside::has(&d.join(&e.name), &e.lower, &words));
+            if there {
+                if tx.send((generation, LoadMsg::Batch(vec![e]))).is_err() {
+                    return;
+                }
+                ctx.request_repaint();
+            }
         }
         let _ = tx.send((generation, LoadMsg::Done(None)));
         ctx.request_repaint();

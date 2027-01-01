@@ -109,6 +109,8 @@ pub struct Config {
     pub folder_views: Vec<(PathBuf, ViewMode)>,
     /// Open photo and video folders in large icons (unless a view was chosen).
     pub smart_views: bool,
+    /// A search also opens documents and looks for the words in them.
+    pub search_inside: bool,
 }
 
 impl Default for Config {
@@ -130,6 +132,7 @@ impl Default for Config {
             maximized: false,
             folder_views: Vec::new(),
             smart_views: true,
+            search_inside: true,
         }
     }
 }
@@ -194,6 +197,7 @@ impl Config {
                 }
                 "max" => cfg.maximized = v == "1",
                 "smart" => cfg.smart_views = v == "1",
+                "inside" => cfg.search_inside = v == "1",
                 "fview" => {
                     if let Some((key, path)) = v.split_once('|') {
                         if let Some(view) = ViewMode::from_key(key) {
@@ -231,6 +235,7 @@ impl Config {
         }
         out.push_str(&format!("max={}\n", self.maximized as u8));
         out.push_str(&format!("smart={}\n", self.smart_views as u8));
+        out.push_str(&format!("inside={}\n", self.search_inside as u8));
         for (p, v) in &self.folder_views {
             out.push_str(&format!("fview={}|{}\n", v.key(), p.display()));
         }

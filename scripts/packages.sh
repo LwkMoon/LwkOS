@@ -208,7 +208,7 @@ if [ -n "$files" ]; then
     install -Dm755 files/target/release/LwkExplorer out/pack/lwkexplorer/usr/bin/lwkexplorer
     install -Dm644 files/data/lwkexplorer.desktop out/pack/lwkexplorer/usr/share/applications/lwkexplorer.desktop
     install -Dm644 files/assets/logo.svg out/pack/lwkexplorer/usr/share/icons/hicolor/scalable/apps/lwkexplorer.svg
-    pack lwkexplorer x11 "libc6, libwayland-client0, libwayland-egl1, libxkbcommon0, libegl1, libgl1, ffmpegthumbnailer, fonts-ibm-plex, fonts-material-design-icons-iconfont, libarchive-tools, libglib2.0-bin, libnotify-bin, librsvg2-bin, poppler-utils, shared-mime-info, udisks2, xdg-utils" "The file explorer of LwkOS" files/LICENSE
+    pack lwkexplorer x11 "libc6, libwayland-client0, libwayland-egl1, libxkbcommon0, libegl1, libgl1, ffmpegthumbnailer, fonts-ibm-plex, fonts-material-design-icons-iconfont, libarchive-tools, libglib2.0-bin, libnotify-bin, librsvg2-bin, poppler-utils, shared-mime-info, udisks2, unzip, xdg-utils" "The file explorer of LwkOS" files/LICENSE
 fi
 if [ -n "$ask" ]; then
     (

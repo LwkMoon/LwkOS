@@ -841,6 +841,8 @@ def android():
     inside("mkfs.ext4 -q /dev/vda; mkdir -p /var/lib/waydroid; mount /dev/vda /var/lib/waydroid")
     print("      " + inside("curl -fsSL -o /home/lwk/Downloads/F-Droid.apk https://f-droid.org/F-Droid.apk 2>&1 || (apt-get install -y -qq curl > /dev/null 2>&1; curl -fsSL -o /home/lwk/Downloads/F-Droid.apk https://f-droid.org/F-Droid.apk); chown lwk: /home/lwk/Downloads/F-Droid.apk; ls -l /home/lwk/Downloads", 120))
     open_it = lambda file: inside(as_user(f"systemd-run --user --quiet xdg-open {file}") + " 2>&1")
+    # On a stick nobody asks for a password. An installed system does.
+    inside("for f in $(grep -rl 'Result.YES' /etc/polkit-1/rules.d /usr/share/polkit-1/rules.d); do dpkg -S $f > /dev/null 2>&1 || rm $f; done; sleep 2")
     # One that is only for phones says so.
     inside(as_user("""python3 -c "import zipfile; z = zipfile.ZipFile('/home/lwk/Downloads/phone.apk', 'w'); z.writestr('AndroidManifest.xml', 'x'); z.writestr('lib/arm64-v8a/liba.so', 'x')" """))
     open_it("/home/lwk/Downloads/phone.apk")
@@ -1300,7 +1302,7 @@ def find_yes(image):
     """The middle of the button that says yes on his card: the widest amber stripe."""
     px = image.load()
     like = lambda x, y: all(abs(a - b) < 9 for a, b in zip(px[x, y], (244, 200, 119)))
-    for y in range(60, HEIGHT - 10):
+    for y in range(60, HEIGHT - 75):
         x = 0
         while x < WIDTH:
             run = 0
@@ -1319,7 +1321,7 @@ def hands():
     def wake(level):
         inside(as_user("lwk off buddy"))
         until_true(lambda: inside("pgrep -c -x lwkbuddy || true") == "0", 12)
-        inside("mkdir -p /home/lwk/.lwkbuddy; echo '{\"met\": true, \"stay\": true, \"mind\": \"claude\", \"access\": \"" + level + "\"}' > /home/lwk/.lwkbuddy/settings.json; chown -R lwk: /home/lwk/.lwkbuddy")
+        inside("mkdir -p /home/lwk/.lwkbuddy; echo '{\"met\": true, \"stay\": true, \"tourAsked\": \"tourAsk\", \"mind\": \"claude\", \"access\": \"" + level + "\"}' > /home/lwk/.lwkbuddy/settings.json; chown -R lwk: /home/lwk/.lwkbuddy")
         inside(as_user("lwk on buddy"))
         until_true(lambda: inside("pgrep -c -x lwkbuddy || true") == "1", 12)
         time.sleep(6)
@@ -1361,6 +1363,8 @@ def hands():
     inside("pkill mousepad")
 
     # A terminal can do anything, so he asks for every line of it, whatever he is allowed.
+    # He starts again each time, because the same word also closes a chat that is open.
+    wake("full")
     go([["open", {"what": "Terminal"}], ["type", {"text": "touch ~/by-hand", "enter": True}]])
     asked = until_true(lambda: find_yes(shot("3-asks")) is not None, 25)
     check(asked, "he holds up a card before he types a command")
@@ -1375,6 +1379,8 @@ def hands():
     inside("pkill -x foot")
 
     # Somebody takes the mouse.
+    wake("full")
+    inside("rm -rf /home/lwk/.local/share/Mousepad")
     go([["open", {"what": "mousepad"}]] + [["type", {"text": f"line {i}"}] for i in range(12)])
     until_true(lambda: len(told()) > 3, 30)
     time.sleep(2)
