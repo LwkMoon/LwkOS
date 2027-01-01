@@ -13,14 +13,15 @@ from PIL import Image, ImageChops
 iso, mode, out = sys.argv[1:4]
 os.makedirs(out, exist_ok=True)
 # These boot without the start menu and can be asked from inside.
-INNER = mode in ("direct", "screens", "buddy", "hands", "monitor", "store", "files", "android", "looks", "repair", "install", "install-bios")
+INNER = mode in ("direct", "screens", "buddy", "hands", "monitor", "store", "files", "android", "looks", "sleep", "repair", "install", "install-bios")
 out = os.path.abspath(out)
 WIDTH, HEIGHT = 1366, 768
 qmp_path = f"/tmp/lwk-{mode}.sock"
 serial = f"{out}/serial.log"
 
 cmd = ["qemu-system-x86_64", "-machine", "q35", "-m", {"store": "10240", "android": "8192"}.get(mode, "3072"), "-smp", "3", "-display", "none",
-       "-device", f"virtio-vga,id=screen,xres={WIDTH},yres={HEIGHT}", "-device", "qemu-xhci", "-device", "usb-tablet",
+       # The first one has no picture any more after a sleep, which real ones do have.
+       "-device", f"{'VGA' if mode == 'sleep' else 'virtio-vga'},id=screen,xres={WIDTH},yres={HEIGHT}", "-device", "qemu-xhci", "-device", "usb-tablet",
        "-serial", f"file:{serial}", "-qmp", f"unix:{qmp_path},server,nowait", "-nic", "user"]
 kvm = os.access("/dev/kvm", os.W_OK)
 cmd += ["-enable-kvm", "-cpu", "host"] if kvm else ["-cpu", "max"]
@@ -540,6 +541,59 @@ def store():
     said = inside(as_user("sh -c 'cargo --version; node --version; npm --version; git --version; gcc --version | head -1; python3 -m venv /tmp/v && echo venv'"), 60)
     print(f"      after {time.time() - begun:.0f} s: " + said.replace("\n", ", "))
     check("cargo 1" in said and "gcc" in said and "git version" in said and "venv" in said and "\nv" in said, "the tools for developers work")
+
+def sleep(times=20):
+    """Falls asleep and wakes up, again and again. The way in from outside does not survive that, so it reports over the serial line."""
+    print("      " + inside("cat /sys/power/state /sys/power/mem_sleep; lspci 2> /dev/null | grep -iE 'vga|display'").replace("\n", "\n      "))
+    with open(f"{share}/sleeps", "w") as f:
+        f.write(f"""#!/bin/sh
+say() {{ echo "ASLEEP $*" > /dev/ttyS0; }}
+who() {{ echo $(pgrep -o -x kwin_wayland) $(pgrep -o -x lwkshell); }}
+before=$(who) n=0
+# The way in would keep the PC awake, as nobody answers it after the first time.
+systemctl stop lwktest.service
+umount -l /run/share
+while [ $n -lt {times} ]; do
+    n=$((n + 1)) was=$(cat /sys/power/suspend_stats/success) at=$(date +%s)
+    echo 0 > /sys/class/rtc/rtc0/wakealarm; echo +6 > /sys/class/rtc/rtc0/wakealarm
+    systemctl suspend
+    while [ "$(cat /sys/power/suspend_stats/success)" = "$was" ] && [ $(($(date +%s) - at)) -lt 40 ]; do sleep 0.5; done
+    sleep 2
+    say "$n good $(cat /sys/power/suspend_stats/success) bad $(cat /sys/power/suspend_stats/fail) took $(($(date +%s) - at)) s"
+done
+sleep 5
+[ "$before" = "$(who)" ] && say same desktop || say "another desktop: $before, $(who)"
+say internet $(curl -s -m 20 -o /dev/null -w '%{{http_code}}' https://deb.debian.org)
+say written down $(grep -c . /var/lib/lwk-sleep/log)
+say broken: $(systemctl --failed --no-legend | grep -v lwktest | awk '{{print $2}}')
+journalctl -b --no-pager -p warning | grep -iE 'suspend|resume|drm|virtio|kwin' | tail -15 > /dev/ttyS0
+say over
+""")
+    inside("cp /run/share/sleeps /tmp/sleeps; chmod +x /tmp/sleeps; systemd-run --quiet /tmp/sleeps", 5)
+    said = lambda: re.findall(r"ASLEEP (.*?)\r?\n", open(serial, errors="replace").read())
+    began = time.time()
+    while time.time() - began < times * 30 and "over" not in said():
+        # If its own clock does not wake it, somebody presses a key.
+        if qmp("query-status")["status"] == "suspended":
+            since = time.time()
+            until_true(lambda: qmp("query-status")["status"] != "suspended", 20)
+            if time.time() - since >= 20:
+                print("      woken from outside")
+                qmp("system_wakeup")
+        time.sleep(1)
+    for line in said():
+        print("      " + line)
+    rounds = [l for l in said() if re.match(r"\d+ good", l)]
+    good = int(rounds[-1].split()[2]) if rounds else 0
+    check(good >= times, f"it fell asleep and woke up {good} of {times} times")
+    check("same desktop" in said(), "the desktop and its windows are the same as before")
+    check("internet 200" in said(), "the internet is back")
+    check(any(re.fullmatch(r"written down \d+", l) and int(l.split()[-1]) >= times for l in said()), "each sleep is written down")
+    check("broken:" in said(), "everything that should run runs")
+    shot("1-awake")
+    keys("meta_l")
+    time.sleep(3)
+    shot("2-launcher")
 
 def looks():
     """Colors, icons, and a wallpaper that lives."""
@@ -1813,6 +1867,8 @@ elif up and mode == "store":
     store()
 elif up and mode == "looks":
     looks()
+elif up and mode == "sleep":
+    sleep()
 elif up and mode == "files":
     files()
 elif up and mode == "android":
