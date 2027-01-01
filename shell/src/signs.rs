@@ -57,6 +57,36 @@ pub fn clipboard(c: &mut Canvas, x: f32, y: f32, ink: Color) {
     c.line(&[(x - 2.2, y + 3.0), (x + 1.0, y + 3.0)], 1.3, ink);
 }
 
+/// The phone as the icon of an app.
+pub fn handset(c: &mut Canvas, r: Rect, ink: Color) {
+    let u = r.w / 42.0;
+    c.outline(Rect::new(r.cx() - 7.5 * u, r.cy() - 12.5 * u, 15.0 * u, 25.0 * u), 4.0 * u, 2.2 * u, ink);
+    c.line(&[(r.cx() - 2.4 * u, r.cy() + 8.0 * u), (r.cx() + 2.4 * u, r.cy() + 8.0 * u)], 2.0 * u, ink);
+}
+
+/// Somebody wrote.
+pub fn message(c: &mut Canvas, x: f32, y: f32, u: f32, ink: Color) {
+    c.outline(Rect::new(x - 8.0 * u, y - 7.5 * u, 16.0 * u, 12.0 * u), 2.6 * u, 1.5 * u, ink);
+    c.line(&[(x - 4.0 * u, y + 4.5 * u), (x - 4.0 * u, y + 8.0 * u), (x, y + 4.5 * u)], 1.5 * u, ink);
+}
+
+pub fn phone(c: &mut Canvas, x: f32, y: f32, ink: Color) {
+    c.outline(Rect::new(x - 4.2, y - 7.2, 8.4, 14.4), 2.2, 1.5, ink);
+    c.line(&[(x - 1.2, y + 4.4), (x + 1.2, y + 4.4)], 1.4, ink);
+}
+
+/// Something that goes out of here.
+pub fn send(c: &mut Canvas, x: f32, y: f32, ink: Color) {
+    c.line(&[(x, y + 2.6), (x, y - 7.0)], 1.5, ink);
+    c.line(&[(x - 3.6, y - 3.6), (x, y - 7.2), (x + 3.6, y - 3.6)], 1.5, ink);
+    c.line(&[(x - 7.0, y + 1.6), (x - 7.0, y + 6.4), (x + 7.0, y + 6.4), (x + 7.0, y + 1.6)], 1.5, ink);
+}
+
+pub fn screen(c: &mut Canvas, x: f32, y: f32, ink: Color) {
+    c.outline(Rect::new(x - 8.0, y - 7.0, 16.0, 11.0), 2.2, 1.5, ink);
+    c.line(&[(x - 3.4, y + 7.0), (x + 3.4, y + 7.0)], 1.5, ink);
+}
+
 /// Something that is laid down, for the shelf.
 pub fn shelf(c: &mut Canvas, x: f32, y: f32, ink: Color) {
     c.line(&[(x - 6.0, y + 1.4), (x - 6.0, y + 5.6), (x + 6.0, y + 5.6), (x + 6.0, y + 1.4)], 1.5, ink);
@@ -76,6 +106,56 @@ pub fn downloads(c: &mut Canvas, r: Rect, ink: Color) {
     c.line(&[at(0.0, -10.0), at(0.0, 3.5)], 2.2 * u, ink);
     c.line(&[at(-5.0, -1.5), at(0.0, 3.5), at(5.0, -1.5)], 2.2 * u, ink);
     c.line(&[at(-9.5, 3.0), at(-9.5, 9.0), at(9.5, 9.0), at(9.5, 3.0)], 2.2 * u, ink);
+}
+
+/// Many lines that become one, for LwkGet.
+pub fn fetch(c: &mut Canvas, r: Rect, ink: Color) {
+    let u = r.w / 40.0;
+    let at = |dx: f32, dy: f32| (r.cx() + dx * u, r.cy() + dy * u);
+    for side in [-1.0, 1.0] {
+        c.line(&[at(8.5 * side, -10.0), at(8.5 * side, -6.5), at(0.0, -0.5)], 2.0 * u, ink);
+    }
+    c.line(&[at(0.0, -10.5), at(0.0, 5.0)], 2.2 * u, ink);
+    c.line(&[at(-4.6, 0.9), at(0.0, 5.5), at(4.6, 0.9)], 2.2 * u, ink);
+    c.line(&[at(-9.0, 10.0), at(9.0, 10.0)], 2.2 * u, ink);
+}
+
+/// Two arrows that run after each other, for LwkTurn.
+pub fn turn(c: &mut Canvas, r: Rect, ink: Color) {
+    let u = r.w / 40.0;
+    for side in [1.0, -1.0] {
+        let at = |dx: f32, dy: f32| (r.cx() + dx * side * u, r.cy() + dy * side * u);
+        let bow: Vec<(f32, f32)> =
+            (0..=12).map(|i| (195.0 + i as f32 * 11.5_f32).to_radians()).map(|a| at(9.5 * a.cos(), 9.5 * a.sin())).collect();
+        c.line(&bow, 2.2 * u, ink);
+        c.line(&[at(9.6, -10.5), at(9.2, -4.2), at(3.0, -4.6)], 2.2 * u, ink);
+    }
+}
+
+/// A controller, for LwkPlay.
+pub fn games(c: &mut Canvas, r: Rect, ink: Color, signs: Color) {
+    let u = r.w / 40.0;
+    let at = |dx: f32, dy: f32| (r.cx() + dx * u, r.cy() + dy * u);
+    let half =
+        [(0.0, -6.5), (6.5, -6.5), (9.0, -5.4), (10.6, -2.8), (12.2, 5.0), (11.6, 7.6), (9.4, 8.2), (7.6, 7.0), (4.6, 3.2), (0.0, 3.2)];
+    let round: Vec<(f32, f32)> = half.iter().map(|p| at(p.0, p.1)).chain(half.iter().rev().map(|p| at(-p.0, p.1))).collect();
+    c.line(&round, 2.2 * u, ink);
+    c.line(&[at(-5.6, -3.9), at(-5.6, 0.5)], 1.9 * u, signs);
+    c.line(&[at(-7.8, -1.7), at(-3.4, -1.7)], 1.9 * u, signs);
+    c.dot(at(4.4, -0.3).0, at(4.4, -0.3).1, 1.4 * u, signs);
+    c.dot(at(6.9, -3.0).0, at(6.9, -3.0).1, 1.4 * u, signs);
+}
+
+/// A sheet with a signature on it, for LwkPaper.
+pub fn paper(c: &mut Canvas, r: Rect, ink: Color, pen: Color) {
+    let u = r.w / 40.0;
+    let at = |dx: f32, dy: f32| (r.cx() + dx * u, r.cy() + dy * u);
+    c.line(
+        &[at(2.0, -11.5), at(-8.5, -11.5), at(-8.5, 11.5), at(8.5, 11.5), at(8.5, -5.0), at(2.0, -11.5), at(2.0, -5.0), at(8.5, -5.0)],
+        2.2 * u,
+        ink,
+    );
+    c.line(&[at(-4.5, 5.5), at(-2.6, 1.0), at(-0.8, 0.2), at(-0.6, 4.6), at(1.4, 2.4), at(2.0, 4.8), at(4.5, 4.4)], 1.9 * u, pen);
 }
 
 /// What LwkExplorer looks like: a fast folder.
@@ -145,6 +225,20 @@ pub fn gear(c: &mut Canvas, x: f32, y: f32, ink: Color) {
 
 pub fn blue(c: &mut Canvas, x: f32, y: f32, ink: Color) {
     c.line(&[(x - 3.8, y - 3.6), (x + 3.6, y + 3.6), (x, y + 7.2), (x, y - 7.2), (x + 3.6, y - 3.6), (x - 3.8, y + 3.6)], 1.5, ink);
+}
+
+/// A controller: two grips, a cross and two buttons.
+pub fn pad(c: &mut Canvas, x: f32, y: f32, ink: Color) {
+    let side = |way: f32| {
+        [(0.0, -4.6), (4.6, -5.0), (7.4, -3.0), (8.8, 3.2), (7.6, 5.6), (5.4, 5.0), (3.2, 2.0), (0.0, 2.0)]
+            .map(|(dx, dy)| (x + dx * way, y + dy))
+    };
+    let all: Vec<(f32, f32)> = side(1.0).into_iter().chain(side(-1.0).into_iter().rev()).collect();
+    c.line(&all, 1.5, ink);
+    c.line(&[(x - 5.8, y - 1.6), (x - 2.4, y - 1.6)], 1.3, ink);
+    c.line(&[(x - 4.1, y - 3.3), (x - 4.1, y + 0.1)], 1.3, ink);
+    c.dot(x + 3.0, y - 0.8, 1.0, ink);
+    c.dot(x + 5.4, y - 2.4, 1.0, ink);
 }
 
 pub fn lock(c: &mut Canvas, x: f32, y: f32, ink: Color) {

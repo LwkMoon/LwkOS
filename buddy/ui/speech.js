@@ -1,7 +1,11 @@
 // The bubble. Types things out at reading speed, including replies that are still arriving.
 export class Speech {
   /** `onLetter` hears every letter as it appears. */
-  constructor(bubble, onLetter = () => {}) {
+  constructor(bubble, onLetter = () => {}, aloud = {}) {
+    /** His voice, if he has one: say, stream, finish and hush. */
+    this.voice = aloud;
+    /** True while you hear him. */
+    this.aloud = false;
     this.onLetter = onLetter;
     this.bubble = bubble;
     this.words = bubble.querySelector('#words');
@@ -12,6 +16,7 @@ export class Speech {
   clear() {
     this.text = ''; this.n = 0; this.live = false; this.keep = false; this.until = 0; this.aside = false;
     this.bubble.classList.remove('on', 'thinking', 'hearing');
+    this.voice.hush?.();
   }
 
   /** `keep` leaves it up until something else happens, instead of timing out. */
@@ -20,6 +25,7 @@ export class Speech {
     this.text = text; this.n = 0; this.live = false; this.keep = keep; this.until = 0; this.slow = false; this.aside = false;
     this.bubble.classList.remove('thinking', 'hearing');
     this.bubble.classList.add('on');
+    this.voice.say?.(text);
   }
 
   /** Shows how loud you are instead of words. */
@@ -48,9 +54,10 @@ export class Speech {
     if (this.bubble.classList.contains('thinking')) { this.bubble.classList.remove('thinking'); this.n = 0; }
     this.bubble.classList.remove('hearing');
     this.text = text;
+    this.voice.stream?.(text);
   }
 
-  finish() { this.live = false; }
+  finish() { this.live = false; this.voice.finish?.(this.text); }
 
   get active() { return this.bubble.classList.contains('on'); }
   get typing() { return this.active && (this.live || this.n < this.text.length); }
@@ -66,7 +73,7 @@ export class Speech {
       this.shown.textContent = this.text.slice(0, cut);
       this.rest.textContent = this.keep ? '' : this.text.slice(cut);
       if (near) this.words.scrollTop = this.words.scrollHeight;
-    } else if (!this.live && !this.keep) {
+    } else if (!this.live && !this.keep && !this.aloud) {
       this.until ||= now + 1500 + this.text.length * (this.slow ? 75 : 48);
       if (now > this.until) this.bubble.classList.remove('on');
     }

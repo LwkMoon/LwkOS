@@ -2,6 +2,7 @@
 // Null means it was something else. No system calls in here.
 
 import { deskWant } from './desk.js';
+import { english } from './roman.js';
 
 const DAY = 86_400_000;
 const KINDS = {
@@ -87,6 +88,10 @@ function find(t, now) {
 export function want(text, now = Date.now()) {
   const t = plain(text), d = deskWant(t);
   let m;
+  // An address needs its large letters, so this one looks at what was really written.
+  const link = text.match(/(?:https?:\/\/|magnet:\?)[^\s<>"]+/i)?.[0].replace(/[),.;!?]+$/, '');
+  if (link && /^(?:download|save|get|grab|fetch)\b/.test(t)) return { type: 'desk', words: /\b(?:mp3|audio|sound|song|music)\b/.test(t.replace(/(?:https?:|magnet:)\S+/, '')) ? ['get', link, 'audio'] : ['get', link], say: 'getsIt' };
+  if (/^(?:download|save|get|grab) (?:this|that|it|the|what i copied)(?: (?:link|video|song|file|thing))?(?: i copied)?$/.test(t) && !/^(?:save|get) (?:it|that|this|the)$/.test(t)) return { type: 'desk', words: ['get'], say: 'getsCopied' };
   if (d) return d;
   if (/^(?:what|which|name|who)(?:'s| is| are| sings| made)?(?: (?:the|this|that|name|of))* (?:song|track|music)(?: (?:is|called|that's|that|this|it|playing|right|now))*$/.test(t) || /^what(?:'s| is) playing$/.test(t) || /^what(?:'s| am i) (?:listening to|this called)$/.test(t)) return { type: 'song' };
   if (/^(?:skip|next)(?: (?:this|it|that|the))?(?: ?(?:song|track|one))?$/.test(t) || /^play the next (?:song|one|track)$/.test(t)) return { type: 'tune', act: 'next' };
@@ -112,7 +117,8 @@ export function want(text, now = Date.now()) {
     const site = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/[\w./~-]*)?$/.test(m[1]) ? m[1] : null;
     return { type: 'open', name: m[1], site, sure: /^(?:open|launch)/.test(t) };
   }
-  return find(t, now);
+  const roman = find(t, now) ? null : english(t);
+  return roman ? want(roman, now) : find(t, now);
 }
 
 const letters = (s) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();

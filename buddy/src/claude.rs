@@ -72,7 +72,7 @@ impl Access {
         if self == Access::None {
             return "\n# Their PC\nYou have no access to it. For a file they want found, use [pc find ...], which looks at names in their own folders. \
                 A [trip] only sees the web, so never send one after something that is on their PC. If they want you to look inside files or change things here, \
-                say they can allow it: right click you, Habits and settings, PC.\n"
+                say they can allow it: right click you, Habits and settings, What he may do.\n"
                 .into();
         }
         let home = std::env::var("HOME").unwrap_or_default();
@@ -93,7 +93,7 @@ impl Access {
         p += &reach::explained(self);
         p += match self {
             Access::Look => {
-                "- You can look, not touch. If they want something changed, say they can allow more in Habits and settings, PC.\n"
+                "- You can look, not touch. If they want something changed, say they can allow more in Habits and settings, What he may do.\n"
             }
             Access::Ask => {
                 "- Whatever changes something shows them a card first. If they say no, leave it. Keep each step small enough to read on a card.\n"
@@ -358,10 +358,12 @@ fn wish(id: u64, v: &Value) {
     let w = Wish { id: number(), request: v["request_id"].as_str().unwrap_or("").into(), input: input.clone() };
     if r.hushed {
         reply(r, &w, false, "They interrupted you.");
+    } else if tool != "Bash" && reach::free() {
+        reply(r, &w, true, "");
     } else if !whole {
         reply(r, &w, false, "Too long to show them on a card. Do it in smaller steps.");
     } else {
-        crate::tell_later("permit", json!({ "id": w.id, "tool": tool, "detail": detail }));
+        crate::tell_later("permit", json!({ "id": w.id, "tool": tool, "detail": detail, "grave": tool == "Bash" }));
         r.wishes.push(w);
     }
 }
@@ -378,6 +380,10 @@ pub fn permit(id: u64, allow: bool) {
     if let Some(i) = r.wishes.iter().position(|w| w.id == id) {
         let w = r.wishes.remove(i);
         reply(r, &w, allow, "They said no. Do not try it another way.");
+        // A yes to a command is a yes to that command.
+        if allow && w.input["command"].is_null() {
+            reach::said_yes();
+        }
     }
 }
 
@@ -520,6 +526,28 @@ pub fn sign_in() -> Result<(), String> {
     Ok(())
 }
 
+/// A new folder in Projects with Claude Code in it, which starts with this. It asks about everything itself.
+pub fn project(name: &str, prompt: &str) -> bool {
+    let Some(exe) = find() else { return false };
+    let plain: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let plain = plain.split('-').filter(|w| !w.is_empty()).take(5).collect::<Vec<_>>().join("-");
+    let plain = if plain.is_empty() { "new-project".to_string() } else { plain };
+    let all = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Projects");
+    let free = (1..100).map(|n| all.join(if n == 1 { plain.clone() } else { format!("{plain}-{n}") })).find(|p| !p.exists());
+    let Some(folder) = free.filter(|f| std::fs::create_dir_all(f).is_ok()) else { return false };
+    let child = command(Path::new("foot"))
+        .arg("--title=Claude Code")
+        .arg(format!("--working-directory={}", folder.display()))
+        .arg(exe)
+        .arg("--")
+        .arg(prompt)
+        .spawn();
+    child.is_ok_and(|mut c| {
+        thread::spawn(move || c.wait());
+        true
+    })
+}
+
 /// The installer from Anthropic, in a terminal where everything it does can be seen.
 pub fn install() -> bool {
     let what = "echo 'This gets Claude Code from Anthropic (claude.ai/install.sh) and then signs you in.'; echo; \
@@ -550,16 +578,33 @@ pub fn no_trip() {
     }
 }
 
+/// Searches and pages one question may cost, unless you switched that off.
+const LOOKUPS: usize = 7;
+
 /// Sends him off with one question. He can search and read the web, and nothing else:
 /// no files, no commands, and none of what he remembers.
-pub fn trip(question: &str, model: &str) -> Result<u64, String> {
+pub fn trip(question: &str, model: &str, capped: bool) -> Result<u64, String> {
     no_trip();
     let exe = find().ok_or("missing")?;
-    let (room, file) = room("trip.md", TRIP)?;
+    let (room, file) = if capped {
+        room(
+            "trip.md",
+            &format!(
+                "{TRIP}\n- You have at most {LOOKUPS} searches and pages together. Keep one in reserve, and answer with what you have when they are used up.\n"
+            ),
+        )?
+    } else {
+        room("trip.md", TRIP)?
+    };
+    // Reading does not need the most expensive one.
+    let model = if known(model) == "opus" { "sonnet" } else { known(model) };
+    // Somebody who does not count gets stopped. The answer itself is a step too.
+    let most = (LOOKUPS + 4).to_string();
     let mut child = command(&exe)
         .args(["-p", "--output-format", "stream-json", "--verbose"])
         .args(QUIET)
-        .args(["--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch", "--effort", "low", "--model", known(model)])
+        .args(["--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch", "--effort", "low", "--model", model])
+        .args(if capped { vec!["--max-turns", &most] } else { Vec::new() })
         .arg("--system-prompt-file")
         .arg(&file)
         .current_dir(&room)

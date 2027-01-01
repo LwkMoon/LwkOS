@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Buddy } from '../ui/brain.js';
+import { Buddy, DOCK } from '../ui/brain.js';
 import { REST } from '../ui/draw.js';
 import { change, picture, rest } from '../ui/pace.js';
 
@@ -40,6 +40,44 @@ test('sitting still needs only a few pictures a second', () => {
   assert.equal(big, 0, 'breathing is not moving')
 });
 
+test('when nothing goes on he sits perfectly still, and only blinks', () => {
+  const b = seated(), at = (x, y) => ({ cursor: { x, y }, down: false, ride: null, hour: 12 });
+  const count = (seconds, s) => {
+    let was = picture(b.look(), b.k), n = 0;
+    for (let i = 0; i < seconds * 20; i++) { b.step(0.05, s(i)); const now = picture(b.look(), b.k); if (change(was, now)) n++; was = now; }
+    return n;
+  };
+  assert.ok(!b.hushed);
+  count(20, () => at(20, 20));
+  assert.ok(b.hushed);
+  assert.equal(count(30, () => at(20, 20)), 0);
+  assert.deepEqual(rest(b, { still: 9000 }), { min: 100, max: 1000 });
+  b.blink = 0.3;
+  assert.equal(rest(b, { still: 9000 }).max, 300, 'up in time to blink');
+  assert.ok(rest(b, { still: 9000, near: true }).min < 20);
+  b.blink = 1e6;
+  assert.ok(count(5, (i) => at(880 + i % 9 * 3, 650)) > 8, 'he wakes up when your hand comes close');
+  assert.ok(!b.hushed);
+});
+
+test('a question he holds up does not keep him moving', () => {
+  for (const what of ['alert', 'asking', 'chatting', 'attentive', 'meeting']) {
+    const b = seated(), s = { cursor: { x: 20, y: 20 }, down: false, ride: null, hour: 12 };
+    for (let i = 0; i < 400; i++) b.step(0.05, s);
+    assert.ok(b.hushed);
+    b[what] = true;
+    b.feel({ lid: 0.02, mouth: 'wobble', tilt: -0.08 }, 1e6);
+    b.step(0.05, s);
+    if (what !== 'meeting') assert.ok(b.stirredAt === b.clock, `${what} wakes him`);
+    for (let i = 0; i < 400; i++) b.step(0.05, s);
+    assert.ok(b.hushed, what);
+    let was = picture(b.look(), b.k), n = 0;
+    for (let i = 0; i < 1200; i++) { b.step(0.05, s); const now = picture(b.look(), b.k); if (change(was, now)) n++; was = now; }
+    assert.equal(n, 0, `${what}: ${n} pictures in a minute`);
+    assert.deepEqual(rest(b, { still: 9000 }), { min: 100, max: 1000 });
+  }
+});
+
 test('how long he holds still', () => {
   const b = seated();
   assert.deepEqual(rest(b, { still: 1000 }), { min: 80, max: 200 });
@@ -66,4 +104,22 @@ test('how long he holds still', () => {
   assert.equal(rest(b), 24);
   b.goal.run = true;
   assert.equal(rest(b), 0);
+});
+
+test('wherever he wants to go along the dock, he gets there and sits down', () => {
+  for (const wide of [381, 700, 1290]) {
+    const at = (1366 - wide) / 2, dock = { id: DOCK, x: at, y: 700, w: wide, h: 57 };
+    for (const from of [60, 1300, 683]) for (const out of [true, false]) for (let to = 40; to < 1330; to += 9) {
+      const b = new Buddy({ random: () => 0.5 });
+      b.k = 0.58; b.meeting = true;
+      b.world = { monitors: [{ full: { x: 0, y: 0, w: 1366, h: 768 }, work: { x: 0, y: 30, w: 1366, h: 738 } }], windows: [dock], idle_ms: 0 };
+      b.x = from; b.stand();
+      b.goal = { x: to, floor: true, out, brisk: true };
+      b.go('walk');
+      let t = 0;
+      for (; t < 40 && (b.state !== 'idle' || b.goal); t += 0.03) b.step(0.03, { cursor: { x: 20, y: 20 }, down: false, ride: b.ground?.id ? dock : null, hour: 12 });
+      assert.equal(b.state, 'idle', `from ${from} to ${to}, a dock of ${wide}, out ${out}`);
+      assert.ok(Math.abs(b.x - to) < 70, `from ${from} to ${to}, a dock of ${wide}, out ${out}: he is at ${b.x}`);
+    }
+  }
 });

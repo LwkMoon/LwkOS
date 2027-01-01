@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=LwkGet
+Comment=Goes on with what was not finished
+Exec=/usr/bin/lwkget wake
+Icon=folder-download
+NoDisplay=true

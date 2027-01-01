@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src lwk: http://localhost:*; style-src lwk: http://localhost:* 'unsafe-inline'; img-src lwk: http://localhost:*">
+<title>LwkTurn</title>
+<link rel="stylesheet" href="style.css">
+<div id="all">
+  <section id="start">
+    <div id="wheel"><svg viewBox="0 0 400 400" id="ring"></svg><button id="pick"><b>Drop here</b><small>or choose files</small></button></div>
+    <p>Anywhere in LwkOS: hold <kbd>Ctrl</kbd> while you drag a file, and this ring opens at the cursor.</p>
+  </section>
+  <div id="side">
+  <section id="ways"><header><div><h1>Turn it into anything</h1><small>Nothing leaves this PC. The old files stay as they are.</small></div><button class="soft" id="gear">Folders and presets</button></header><div id="quick"></div></section>
+  <section id="work" hidden>
+    <header><div id="files"></div><button class="quiet" id="more">Add</button><button class="quiet" id="none">Clear</button></header>
+    <div id="goals" role="listbox" aria-label="What it should become"></div>
+    <div id="wishes"></div>
+    <div class="ends"><span id="note"></span><button class="quiet" id="keep">Keep as preset</button><button class="gold" id="go">Turn</button></div>
+  </section>
+  <section id="done" hidden><header><h2>Latest</h2><button class="quiet" id="sweep">Clear the finished</button></header><div id="jobs"></div></section>
+  </div>
+</div>
+<aside id="sheet" hidden></aside>
+<div id="word" role="status"></div>
+<script type="module" src="main.js"></script>
+</html>

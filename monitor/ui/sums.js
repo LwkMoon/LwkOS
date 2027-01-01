@@ -19,7 +19,7 @@ export function long(seconds) {
   return `${s} s`;
 }
 
-export const COLUMNS = ['name', 'cpu', 'memory', 'disk', 'time'];
+export const COLUMNS = ['name', 'cpu', 'memory', 'disk'];
 const SUMMED = ['cpu', 'memory', 'disk', 'time', 'threads'];
 
 /** One row for each app, with its helpers folded under it. */
@@ -62,6 +62,22 @@ export function find(rows, words) {
   const all = words.toLowerCase().trim().split(/\s+/).filter(Boolean);
   if (!all.length) return rows;
   return rows.filter((r) => { const text = `${r.name} ${r.id ?? ''} ${r.pid ?? ''} ${(r.parts ?? []).map((p) => `${p.name} ${p.pid}`).join(' ')}`.toLowerCase(); return all.every((w) => text.includes(w)); });
+}
+
+/** How it goes, in two sentences. What needs somebody comes first. `cpu` is the work of the last seconds, `was` who worked the most before. */
+export function mood(look, rows, cpu, was = null) {
+  const apps = rows.filter((r) => r.kind === 'app'), most = (list, by) => list.reduce((a, b) => (b[by] > (a?.[by] ?? 0) ? b : a), null);
+  const b = look.battery, m = look.memory, root = look.disk.rooms?.find((r) => r.at === '/'), all = (head, say, who = null) => ({ head, say, who });
+  if (b && b.percent !== null && b.percent !== undefined && b.percent <= 10 && b.how === 'discharging') return all('The battery is nearly empty', `${b.percent}% left. Plug it in soon.`);
+  if (m.used / m.total > 0.92) { const a = most(apps, 'memory'); return all('The memory is nearly full', a ? `${a.name} takes the most, ${bytes(a.memory)}. Closing it makes room.` : 'Closing an app makes room.'); }
+  if (root && root.free < Math.min(2e9, root.size * 0.05)) return all('The disk is nearly full', `${bytes(root.free)} are free. LwkSettings can clean up, under Room on the disk.`);
+  if (look.cpu.heat >= 92) return all('It is hot', 'It slows itself down to cool off. Give it some air from below.');
+  // Somebody else has to work clearly more before the name changes.
+  const now = most(rows, 'cpu'), old = rows.find((r) => r.key === was), who = old && now && now.cpu < old.cpu * 1.4 && old.cpu >= 1 ? old : now;
+  const named = who && who.cpu >= 1 ? who : null;
+  if (cpu >= 85) return all('Hard at work', named ? `${named.name} takes the most, ${percent(named.cpu)}.` : 'Many small things at once.', named?.key ?? null);
+  const head = cpu >= 45 ? 'Busy' : 'All calm';
+  return all(head, named ? `${named.name} works the most right now. Nothing needs your help.` : 'Nobody works hard right now, and nothing needs your help.', named?.key ?? null);
 }
 
 /** Keeps the last `most` numbers. */

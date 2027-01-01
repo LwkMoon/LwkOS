@@ -85,6 +85,66 @@ pub fn keep(all: &mut Vec<Clip>, new: Clip) {
     all.truncate(KEPT);
 }
 
+/// The one link in it, if that is a video, a torrent or a file to keep.
+pub fn worth(text: &str) -> Option<&str> {
+    const PLACES: [&str; 16] = [
+        "youtube.com/watch",
+        "youtube.com/shorts/",
+        "youtu.be/",
+        "instagram.com/reel",
+        "instagram.com/p/",
+        "tiktok.com/",
+        "vm.tiktok.com/",
+        "twitter.com/",
+        "x.com/",
+        "facebook.com/watch",
+        "fb.watch/",
+        "vimeo.com/",
+        "soundcloud.com/",
+        "dailymotion.com/video",
+        "twitch.tv/",
+        "streamable.com/",
+    ];
+    const ENDS: [&str; 20] = [
+        "zip", "7z", "rar", "gz", "xz", "zst", "iso", "exe", "msi", "deb", "appimage", "apk", "mp4", "mkv", "webm", "mp3", "flac", "pdf",
+        "epub", "torrent",
+    ];
+    let link = text.trim();
+    if link.len() > 2000 || link.contains(char::is_whitespace) {
+        return None;
+    }
+    let low = link.to_lowercase();
+    if low.starts_with("magnet:?") {
+        return Some(link);
+    }
+    let rest = low.strip_prefix("https://").or_else(|| low.strip_prefix("http://"))?;
+    let rest = ["www.", "m."].iter().find_map(|w| rest.strip_prefix(w)).unwrap_or(rest);
+    let (host, path) = rest.split(['?', '#']).next()?.split_once('/')?;
+    let video = PLACES.iter().any(|p| rest.starts_with(p) && rest.len() > p.len())
+        // Only a post has a video, not somebody's page.
+        && (!["twitter.com", "x.com"].contains(&host) || path.contains("/status/"));
+    let file = path.rsplit('/').next().and_then(|n| n.rsplit_once('.')).is_some_and(|(_, end)| ENDS.contains(&end));
+    (video || file).then_some(link)
+}
+
+/// Asks in the notch whether LwkGet should have it. Once for each.
+pub fn offer(text: &str) {
+    static LAST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+    let Some(link) = worth(text).map(String::from) else { return };
+    if LAST.lock().is_ok_and(|mut last| std::mem::replace(&mut *last, link.clone()) == link) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let short: String = link.chars().take(90).collect();
+        let said = std::process::Command::new("notify-send")
+            .args(["-a", "LwkGet", "-i", "folder-download", "-t", "9000", "-A", "get=Download", "Get what you copied?", &short])
+            .output();
+        if said.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "get") {
+            let _ = std::process::Command::new("lwkget").arg(link).status();
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -97,6 +157,31 @@ mod tests {
         drop(here);
         app.join().unwrap();
         clip
+    }
+
+    #[test]
+    fn what_is_worth_a_download() {
+        for yes in [
+            "https://www.youtube.com/watch?v=abc",
+            " https://youtu.be/abc ",
+            "https://www.instagram.com/reel/DhoPu4/?x=1",
+            "https://x.com/moon/status/123",
+            "https://a.org/b/Big%20File.ZIP?token=1",
+            "magnet:?xt=urn:btih:1",
+        ] {
+            assert_eq!(worth(yes), Some(yes.trim()), "{yes}");
+        }
+        for no in [
+            "https://www.youtube.com/",
+            "https://x.com/moon",
+            "https://a.org/",
+            "https://a.org/page.html",
+            "see https://youtu.be/abc",
+            "zip",
+            "",
+        ] {
+            assert_eq!(worth(no), None, "{no}");
+        }
     }
 
     #[test]

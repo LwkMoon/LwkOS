@@ -1,7 +1,7 @@
 //! Installing, updating and removing, one after the other. `flatpak` does it,
 //! into the home folder, so nobody has to type a password.
 
-use crate::makers;
+use crate::{afar, makers, shelf};
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
@@ -56,11 +56,16 @@ pub fn ask(words: &[&str]) -> Result<String, String> {
     }
 }
 
-/// Where the list of apps is.
-pub fn shelf() -> Option<PathBuf> {
+/// Whether flatpak was told about Flathub already.
+pub fn knows() -> bool {
     let own = std::env::var_os("XDG_DATA_HOME").filter(|d| !d.is_empty()).map(PathBuf::from);
-    let data = own.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")))?;
-    Some(data.join("flatpak/appstream/flathub/x86_64/active"))
+    let data = own.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")));
+    data.and_then(|d| std::fs::read_to_string(d.join("flatpak/repo/config")).ok()).is_some_and(|c| c.contains("[remote \"flathub\"]"))
+}
+
+/// Tells it, before something is wanted from there.
+pub fn know() -> Result<(), String> {
+    if knows() { Ok(()) } else { ask(&["remote-add", "--user", "--if-not-exists", "flathub", HOME]).map(drop) }
 }
 
 /// Ids go to a command, so they have to look like ids.
@@ -145,13 +150,22 @@ fn run(job: &Job) -> Result<(), String> {
         c.args(["/usr/libexec/lwk-maker", what, name]).stdin(Stdio::null());
         return watch(job, c, apt);
     }
+    if afar::is(id) {
+        // Whether it goes on, which it does not when somebody stopped it.
+        let tell = |percent: f64, pid: Option<u32>| {
+            let mut b = bench();
+            let mine = b.jobs.iter_mut().find(|j| j.id == job.id && j.state == "runs");
+            mine.map(|j| (j.percent, j.pid) = (percent, pid)).is_some()
+        };
+        return if job.what == "remove" { afar::remove(id, &tell) } else { afar::get(id, &tell) };
+    }
     let watch = |job: &Job, words: &[&str]| watch(job, flatpak(words), progress);
     match job.what.as_str() {
-        "list" => {
-            watch(job, &["remote-add", "--user", "--if-not-exists", "flathub", HOME])?;
-            watch(job, &["update", "--user", "--appstream", "flathub"])
+        "list" => shelf::refresh(true).map(drop),
+        "get" => {
+            know()?;
+            watch(job, &["install", "--user", "-y", "--or-update", "flathub", id])
         }
-        "get" => watch(job, &["install", "--user", "-y", "--or-update", "flathub", id]),
         "update" if id.is_empty() => watch(job, &["update", "--user", "-y"]),
         "update" => watch(job, &["update", "--user", "-y", id]),
         _ => {

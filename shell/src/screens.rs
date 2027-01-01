@@ -182,8 +182,18 @@ fn percent(s: &Screen) -> u32 {
 /// Everything larger or smaller on the main screen. Gives what it is afterwards.
 pub fn enlarge(to: u32) -> io::Result<u32> {
     let words = larger(&read()?, to)?;
-    let done = Command::new("kscreen-doctor").args(&words).stdin(Stdio::null()).stdout(Stdio::null()).status()?;
-    if done.success() { size() } else { Err(io::Error::other(format!("kscreen-doctor {}: {done}", words.join(" ")))) }
+    let mut now = size()?;
+    // While the desktop is still busy with the last change it ignores the next one.
+    for pause in [0, 400, 900, 1500] {
+        std::thread::sleep(std::time::Duration::from_millis(pause));
+        let done = Command::new("kscreen-doctor").args(&words).stdin(Stdio::null()).stdout(Stdio::null()).status()?;
+        now = size()?;
+        if now == to {
+            return Ok(now);
+        }
+        eprintln!("kscreen-doctor {}: {done}, and it is {now}", words.join(" "));
+    }
+    Ok(now)
 }
 
 fn larger(all: &[Screen], to: u32) -> io::Result<Vec<String>> {

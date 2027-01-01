@@ -2543,7 +2543,7 @@ impl App {
                     let t = self.t();
                     match &t.loc {
                         Location::ThisPc => {
-                            ui.label(dim(format!("{} drives", self.drives.len())));
+                            ui.label(dim(if self.drives.len() == 1 { "1 drive".into() } else { format!("{} drives", self.drives.len()) }));
                         }
                         Location::Folder(_) | Location::Search { .. } => {
                             let n = t.view.len();
@@ -3513,7 +3513,8 @@ impl App {
         }
         let inside = ui.ctx().content_rect().shrink(2.0);
         let outside = ui.input(|i| {
-            i.pointer.primary_down() && i.pointer.hover_pos().is_none_or(|p| !inside.contains(p))
+            // With Ctrl, LwkOS opens its ring at the cursor. It can only do that for a drag that it knows of.
+            i.pointer.primary_down() && (i.pointer.hover_pos().is_none_or(|p| !inside.contains(p)) || (i.modifiers.ctrl && winshell::ring()))
         });
         if !outside {
             return;

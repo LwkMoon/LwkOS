@@ -7,6 +7,7 @@ lb config noauto \
     --mirror-bootstrap http://deb.debian.org/debian \
     --mirror-binary http://deb.debian.org/debian \
     --debian-installer none \
+    --backports true \
     --apt-recommends false \
     --apt-indices false \
     --binary-images iso-hybrid \

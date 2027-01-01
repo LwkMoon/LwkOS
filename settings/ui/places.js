@@ -1,30 +1,39 @@
 // What is on which page. A test checks that every switch of the desktop is here once.
 
+import { OTHERS } from './licenses.js';
+
 const on = (name, more = '') => ({ kind: 'switch', name, more });
 const one = (key, label, options, more = '') => ({ kind: 'one', key, label, options, more });
 const act = (label, word, what, more = '') => ({ kind: 'open', label, word, what, more });
 const own = (kind, label, more = '') => ({ kind, label, more });
 
+/** The pages in four groups. Only the one you are in is open. */
+export const SETS = [
+  ['Look', 'Wallpaper, dock, notch', ['look', 'dock', 'bar', 'notch', 'desk', 'windows']],
+  ['This PC', 'Screen, sound, battery', ['screen', 'phone', 'sound', 'power', 'keys', 'print', 'tools']],
+  ['You', 'Lwk, launcher, privacy', ['buddy', 'find', 'time', 'private', 'drive']],
+  ['Safe and fresh', 'Updates, backups, disk', ['updates', 'backups', 'space', 'about', 'licenses']],
+];
+
 export const PLACES = [
-  { id: 'look', name: 'Look', icon: 'M12 3a9 9 0 109 9 7 7 0 01-9-9z', about: 'The picture behind everything, and the glass in front of it.', groups: [
-    ['Wallpaper', [
-      own('walls', 'Wallpaper', 'background picture photo video'),
-      on('live', 'The eclipse breathes, its stars twinkle, and now and then one falls. Over a picture gold dust drifts, and a video plays. It stands still on battery and behind a window that fills the screen.'),
-    ]],
+  { id: 'look', name: 'Wallpaper and color', icon: 'M12 3a9 9 0 109 9 7 7 0 01-9-9z', about: 'The picture behind everything, and the glass in front of it.', groups: [
+    // The small desktop on top of the page has these two beside it.
     ['Color', [
       own('color', 'Color', 'accent theme gold blue red pink purple silver maker'),
       one('icons', 'App icons', [['original', 'Original'], ['theme', 'In the theme']], 'As their makers drew them, or as lines and signs in the color you picked.'),
-    ]],
-    ['Your looks', [own('looks', 'Your looks', 'theme maker save preset color glass wallpaper')]],
-    ['Glass', [
+    ], 'above'],
+    ['Wallpaper', [own('walls', 'Wallpaper', 'background picture photo video')]],
+    ['', [
+      on('live', 'The eclipse breathes, its stars twinkle, and now and then one falls. Over a picture gold dust drifts, and a video plays. It stands still on battery and behind a window that fills the screen.'),
       one('glass', 'Glass', [['bend', 'Bends'], ['frost', 'Frosted'], ['solid', 'Solid']], 'Bending looks best. Solid costs the least battery.'),
       on('halo', 'A soft light around the dock, the notch and windows.'),
       on('cursor_light', 'It follows the cursor over the glass.'),
       on('stars', 'Only with the eclipse as the wallpaper.'),
     ]],
+    ['Your own', [own('shade', 'A color of your own', 'theme accent rainbow code'), own('looks', 'Your looks', 'theme maker save preset color glass wallpaper')]],
   ] },
   { id: 'dock', name: 'Dock', icon: 'M3 15h18v5H3zM7 17.5h.01M12 17.5h.01M17 17.5h.01', about: 'Right click an app in the dock to keep it there.', groups: [
-    ['', [on('swell', 'They grow under the cursor.'), on('labels'), on('dots'), on('clock'), on('downloads', 'A folder at the end of the dock that opens over it.')]],
+    ['', [on('aside', 'A window that fills the screen gets all of it. The dock comes back at the lower edge.'), on('swell', 'They grow under the cursor.'), on('labels'), on('dots'), on('clock'), on('downloads', 'A folder at the end of the dock that opens over it.')]],
   ] },
   { id: 'bar', name: 'Menu bar', icon: 'M3 5h18v14H3zM3 9h18', about: '', groups: [
     ['', [on('top_bar'), on('title', 'The name of the window in front, instead of only the app.'), on('tray', 'Discord, Steam and others put one there.')]],
@@ -39,7 +48,13 @@ export const PLACES = [
       on('notices'),
       on('quiet', 'Nothing pops up. It is all in the list later.'),
     ]],
-    ['What it keeps', [on('clipboard', 'The last things you copied. Passwords from a vault are left out.'), on('files', 'Drop files on the notch, and drag them out somewhere else.')]],
+    ['In games', [
+      on('pads', 'Plug one in, or connect it with Bluetooth, and the notch says which one it is.'),
+      on('gaming', 'While a game fills the screen, notifications wait, the screen stays on, and the PC gives everything it has. Afterwards all is as before.'),
+      on('fps', 'How many pictures a second a game really shows, over games that fill the screen. Nothing is put into the game.'),
+      one('fps_style', 'What it shows', [['number', 'The number'], ['line', 'With a line'], ['all', 'Everything']], 'The line dips when a game stutters. Everything adds the processor and the memory.'),
+    ]],
+    ['What it keeps', [on('clipboard', 'The last things you copied. Passwords from a vault are left out.'), on('offer', 'Copy the link of a video, a file or a torrent, and the notch asks whether LwkGet should have it.'), on('files', 'Drop files on the notch, and drag them out somewhere else.')]],
     ['Weather and builds', [
       on('today'),
       own('city', 'City for the weather', 'Asks open-meteo.com for it. Without a city nothing is asked.'),
@@ -56,6 +71,7 @@ export const PLACES = [
       on('snap', 'Half of the screen at a side, all of it at the top.'),
       on('corners', 'Left shows all windows, right those of one app.'),
       on('stage', 'One app in the middle, the others small on the left.'),
+      on('ring', 'Hold Control while you drag files: a ring opens at the cursor, and you let go on what they should be.'),
       on('pip', 'Picture in picture stays over everything.'),
       on('again', 'The ones that were open when the PC turned off.'),
     ]],
@@ -79,6 +95,23 @@ export const PLACES = [
       own('warmth', 'How warm', 'night light temperature color'),
     ]],
   ] },
+  { id: 'phone', name: 'Phone', icon: 'M8 3h8a1 1 0 011 1v16a1 1 0 01-1 1H8a1 1 0 01-1-1V4a1 1 0 011-1zM11 18h2', about: 'An Android phone in the same Wi-Fi. Nothing goes over the internet.', groups: [
+    ['', [on('phone', 'Messages, files and its battery in the notch. Switched off, nothing looks for a phone.'), own('phones', 'Your phone', 'link pair android kde connect ring find lost unlink')]],
+    ['What they share', [
+      { ...on('phone_notes', 'They drop from the notch, and you can answer there. Which apps, you pick in KDE Connect on the phone.'), label: 'Notifications and calls' },
+      { ...on('phone_clip', 'What you copy here is on the phone at once. From the phone it takes one tap.'), label: 'Copy and paste' },
+      { ...on('phone_files', 'They land in Downloads.'), label: 'Files' },
+      { ...on('phone_pause', 'And go on afterwards.'), label: 'Pause the music when it rings' },
+      { ...on('phone_pad', 'In KDE Connect on the phone, under Remote input. Off, so that nobody does it by accident.'), label: 'Use the phone as touchpad and keyboard' },
+    ]],
+    ['Its screen in a window', [
+      own('mirror', 'Its screen', 'mirror mirroring cast scrcpy control mouse keyboard usb debugging developer wireless cable'),
+      { ...on('phone_sound', 'Android 11 and newer.'), label: 'Its sound comes along' },
+      { ...on('phone_dark', 'It saves battery, and nobody looks over your shoulder.'), label: 'The phone itself goes dark meanwhile' },
+      { kind: 'fact', label: 'In the window', more: 'Click, swipe and scroll with the mouse or trackpad, and type with the keyboard. The right button goes back, the middle one goes home. What you copy on one side is there on the other.' },
+      { kind: 'fact', label: 'What stays black', more: 'Banking apps and films hide themselves from every screen recording, so they are black here too.' },
+    ]],
+  ] },
   { id: 'power', name: 'Battery and lock', icon: 'M4 8h13v8H4zM20 11v2M8 11v2', about: '', groups: [
     ['Power', [one('power', 'Mode', [['quiet', 'Quiet'], ['normal', 'Normal'], ['fast', 'Fast']], 'Quiet makes the battery last. Fast is for games and big jobs.'), on('full', 'While it is plugged in nothing is held back, whatever the mode says. It gets warmer and the fan is louder. On battery the mode counts again.')]],
     ['Battery', [own('charge', 'Charge up to', 'battery health care limit stop charging last longer'), own('slept', 'The last sleep', 'sleep standby battery used'), on('history', 'The last month in LwkMonitor, under History. It stays on this PC. Switched off, it is deleted.')]],
@@ -99,6 +132,13 @@ export const PLACES = [
   { id: 'print', name: 'Printers', icon: 'M7 9V4h10v5M5 9h14v8h-3M8 17H5V9M8 14h8v6H8z', about: 'Printers in your network or on the cable are found by themselves.', groups: [
     ['', [own('printers', 'Printers', 'printer paper test page')]],
   ] },
+  { id: 'tools', name: 'Downloads, files and games', icon: 'M4 7h7v7H4zM14 4h6v6h-6zM14 14h6v6h-6z', about: 'The apps that came with LwkOS. Each one has its own settings inside.', groups: [
+    ['', [
+      act('LwkGet', 'Open', 'lwkget', 'Downloads: how fast, where to, the button for your browser, and files from others in this Wi-Fi.'),
+      act('LwkTurn', 'Open', 'lwkturn', 'Turns files into other files. Its own presets, and folders it watches.'),
+      act('LwkPaper', 'Open', 'lwkpaper', 'Reads and changes PDFs, and signs them.'),
+      act('LwkPlay', 'Open', 'lwkplay', 'All your games on one shelf.'),
+    ]]] },
   { id: 'find', name: 'Launcher', icon: 'M11 5a6 6 0 100 12 6 6 0 000-12zM16 16l4 4', about: 'It finds apps, projects and settings, and it can calculate.', groups: [
     ['', [on('find_projects'), own('projects', 'Where your projects are', 'folders code github')]],
   ] },
@@ -173,6 +213,15 @@ export const PLACES = [
       act('Test drive', 'Start', 'drive', 'Moves everything for ten seconds and measures how smooth it is.'),
       { kind: 'reset', label: 'Start over', more: 'All switches as they were on the first day. Your files, apps and the buddy stay.' },
     ]],
+  ] },
+  { id: 'licenses', name: 'Licenses', icon: 'M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h5', about: 'LwkOS is free and open source, and so is what it stands on.', groups: [
+    ['', [
+      { kind: 'credit', label: 'LwkOS', more: 'Made by LwkMoon. MIT, LwkGlass is under the GPL 2 or later.', text: 'lwkshell', home: 'https://github.com/LwkMoon/LwkOS' },
+      { kind: 'credit', label: 'Small pieces in the Lwk apps', more: 'Libraries for Rust, with the terms of each one.', text: 'parts', home: '' },
+      { kind: 'credit', label: 'Everything that is installed', more: 'The terms of every single package, in a folder each.', text: 'all', home: '' },
+    ]],
+    ...OTHERS.map(([name, list]) => [name, list.map(([label, what, terms, text, home]) => ({ kind: 'credit', label, more: `${what}. ${terms}.`, text, home }))]),
+    ['', [{ kind: 'fact', label: 'The source code', more: 'That of LwkOS is on GitHub. That of every Debian package is at sources.debian.org, and apt source gets it too.' }]],
   ] },
 ];
 

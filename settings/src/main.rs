@@ -15,17 +15,19 @@ mod frame;
 
 use serde_json::{Value, json};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, PoisonError};
 
-static PAGE: [(&str, &[u8]); 7] = [
+static PAGE: [(&str, &[u8]); 9] = [
     ("base.css", include_bytes!("../../store/ui/style.css")),
     ("host.js", include_bytes!("../../store/ui/host.js")),
     ("index.html", include_bytes!("../ui/index.html")),
     ("main.js", include_bytes!("../ui/main.js")),
     ("moon.js", include_bytes!("../../shell/data/moon.js")),
     ("places.js", include_bytes!("../ui/places.js")),
+    ("studio.js", include_bytes!("../ui/studio.js")),
+    ("licenses.js", include_bytes!("../ui/licenses.js")),
     ("style.css", include_bytes!("../ui/style.css")),
 ];
 
@@ -92,6 +94,7 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
         "printers" => Ok(pc::printers()),
         "print" => pc::print(text("what"), text("name")).map(|()| pc::printers()),
         "about" => Ok(pc::about()),
+        "license" => license(text("text"), text("home")),
         "updates" => Ok(fresh::state()),
         "update" => fresh::start(text("what")).map(|()| fresh::state()),
         "power" => Ok(power::state()),
@@ -99,6 +102,17 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
         "backups" => Ok(save::state()),
         "backup" => save::act(text("what"), text("id")).map(|()| save::state()),
         "drive" => Ok(drive::state()),
+        "phone" => phone(&["state"]),
+        "use_phone" => {
+            let (what, id) = (text("what"), text("id"));
+            if !["ring", "screen", "link", "unlink", "pair", "free"].contains(&what) {
+                return Err("no such thing".into());
+            }
+            run(Command::new("lwk").args(["phone", what]).args(Some(id).filter(|i| !i.is_empty())))?;
+            // What the desktop was told is true a moment later.
+            std::thread::sleep(std::time::Duration::from_millis(600));
+            phone(&["state"])
+        }
         "use_drive" => drive::act(text("what"), text("id"), text("secret")).map(|()| drive::state()),
         "allowed" => Ok(allow::state()),
         "allow" => allow::set(text("id"), text("what"), args["on"] == true).map(|()| allow::state()),
@@ -114,6 +128,10 @@ fn run(command: &mut Command) -> Result<String, String> {
     let out = command.stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_string();
     if out.status.success() { Ok(text(&out.stdout)) } else { Err(text(&out.stderr)) }
+}
+
+fn phone(words: &[&str]) -> Result<Value, String> {
+    serde_json::from_str(&run(Command::new("lwk").arg("phone").args(words))?).map_err(|e| e.to_string())
 }
 
 /// Everything the desktop remembers.
@@ -134,7 +152,7 @@ fn fitting(words: &[&str]) -> bool {
         ["on" | "off" | "glass" | "power" | "rest" | "github" | "wallpaper", _]
         | ["night", _]
         | ["night", _, _]
-        | ["color" | "icons", _]
+        | ["color" | "icons" | "fps" | "fps_style", _]
         | ["reset"] => true,
         ["look", "save" | "use" | "forget", rest @ ..] => !rest.is_empty(),
         ["weather" | "projects", rest @ ..] => !rest.is_empty(),
@@ -150,7 +168,7 @@ fn open(what: &str) -> Result<Value, String> {
         "drive" => ("lwk", "drive"),
         "lock" => ("lwk", "lock"),
         "install" => ("lwk-install", ""),
-        "lwkmonitor" | "lwkstore" => (what, ""),
+        "lwkmonitor" | "lwkstore" | "lwkget" | "lwkturn" | "lwkpaper" | "lwkplay" => (what, ""),
         "mind" | "voice" | "outfits" | "shortcuts" | "settings" | "tour" => ("lwkbuddy", what),
         _ => return Err("no such window".into()),
     };
@@ -161,6 +179,35 @@ fn open(what: &str) -> Result<Value, String> {
         _ => {}
     }
     let mut child = c.stdin(Stdio::null()).stdout(Stdio::null()).spawn().map_err(|e| e.to_string())?;
+    std::thread::spawn(move || child.wait());
+    Ok(json!(true))
+}
+
+/// The terms of something in LwkOS: "aria2" or "lwkbuddy/whisper.LICENSE". Without a text it is its page.
+fn license(text: &str, home: &str) -> Result<Value, String> {
+    let docs = Path::new("/usr/share/doc");
+    let page = || home.starts_with("https://").then(|| PathBuf::from(home)).ok_or("It is not on this PC.");
+    let what = match text {
+        "" => page()?,
+        "all" => docs.into(),
+        "parts" => {
+            let mut all = String::new();
+            let mut folders: Vec<_> = fs::read_dir(docs).map_err(|e| e.to_string())?.flatten().map(|d| d.path()).collect();
+            folders.sort();
+            for f in folders {
+                all.push_str(&fs::read_to_string(f.join("parts.txt")).unwrap_or_default());
+            }
+            if all.is_empty() {
+                return Err("The list is missing.".into());
+            }
+            let at = std::env::var_os("XDG_RUNTIME_DIR").map_or(std::env::temp_dir(), PathBuf::from).join("lwkos-parts.txt");
+            fs::write(&at, all).map_err(|e| e.to_string())?;
+            at
+        }
+        t if t.contains("..") || t.starts_with('/') => return Err("no such text".into()),
+        t => Some(docs.join(t)).map(|p| if p.is_dir() { p.join("copyright") } else { p }).filter(|p| p.is_file()).map_or_else(page, Ok)?,
+    };
+    let mut child = Command::new("xdg-open").arg(what).stdin(Stdio::null()).stdout(Stdio::null()).spawn().map_err(|e| e.to_string())?;
     std::thread::spawn(move || child.wait());
     Ok(json!(true))
 }

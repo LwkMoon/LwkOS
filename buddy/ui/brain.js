@@ -18,6 +18,8 @@ const RUN = 330;
 const MAX_THROW = 2600;
 const HIDDEN = 156, PEEKING = 60; // how far he sinks behind an edge
 const NAP_AFTER = 5 * 60_000;
+/** Seconds without anything to react to until he sits perfectly still. Then he costs next to nothing. */
+const HUSH_AFTER = 15;
 
 export const MOODS = {
   love: [255, 158, 196],
@@ -44,6 +46,9 @@ export class Buddy {
     this.tent = 0;
     this.wait = 3;
     this.emote = null;         // { pose, mood, until }
+    this.stirredAt = 0;        // when something last went on around him
+    this.waits = '';           // what he waits for
+    this.breath = 1;           // how much he can be seen breathing, 0 when nothing goes on
     this.feltAt = -1;          // when his face last changed
     this.stay = false; this.quiet = false; this.drive = false;
     this.napAsked = false;
@@ -635,7 +640,15 @@ export class Buddy {
     const k = this.k, w = this.monitor().work;
     if (this.goal.floor && !this.low) return this.dropThrough();
     // Only trips may leave the screen.
-    const tx = this.goal.out ? this.goal.x : clamp(this.goal.x, w.x + HALF * k, w.x + w.w - HALF * k);
+    let tx = this.goal.out ? this.goal.x : clamp(this.goal.x, w.x + HALF * k, w.x + w.w - HALF * k);
+    // At an end of the dock there is no room for him, on it or next to it: he would hop down and climb back up forever.
+    const by = this.goal.floor ? this.docked(tx, HALF * k) : null;
+    if (by) {
+      const room = Math.min(HALF * k, by.w / 2), on = clamp(tx, by.x + room, by.x + by.w - room);
+      const next = tx < by.x ? by.x - HALF * k - 1 : by.x + by.w + HALF * k + 1;
+      // Between the dock and the edge of the screen may be no room either.
+      tx = this.docked(tx) || next < w.x + HALF * k || next > w.x + w.w - HALF * k ? on : next;
+    }
     const left = tx - this.x, dir = Math.sign(left);
     const speed = (this.goal.run ? RUN : this.goal.brisk ? 150 : WALK) * k;
     if (Math.abs(left) <= speed * dt + 1) {
@@ -686,7 +699,7 @@ export class Buddy {
 
   decide() {
     const m = this.monitor();
-    this.wait = this.range(7, 18);
+    this.wait = this.hushed ? this.range(35, 80) : this.range(7, 18);
     const late = this.hour != null && (this.hour >= 23 || this.hour < 5);
     if (this.nextChat <= 0 && !this.guard) {
       this.nextChat = this.range(150, 420);
@@ -747,11 +760,20 @@ export class Buddy {
   step(dt, s) {
     dt = clamp(dt, 0.001, 0.05);
     this.clock += dt; this.t += dt;
+    const back = this.world?.idle_ms > 60_000;
     if (s.world) this.world = s.world;
+    if (back && this.world.idle_ms < 5000) this.stirredAt = this.clock;
     this.hour = s.hour;
     const moved = Math.hypot(s.cursor.x - this.cursor.x, s.cursor.y - this.cursor.y);
     const cursorVX = (s.cursor.x - this.cursor.x) / dt;
     this.cursor = s.cursor;
+    const close = moved > 1 && Math.hypot(s.cursor.x - this.x, s.cursor.y - this.y + 70 * this.k) < 260 * this.k;
+    // Something he holds up for you wakes him once. It may stand there for hours, and he waits without a move.
+    const waits = [this.chatting, this.attentive, this.asking, this.alert].join(), news = waits !== this.waits;
+    this.waits = waits;
+    if (news || close || this.press || this.listening || this.lively || this.hungry || ['drive', 'held', 'air', 'dizzy'].includes(this.state)) this.stirredAt = this.clock;
+    this.breath = mix(this.breath, this.clock - this.stirredAt < HUSH_AFTER ? 1 : 0, 1 - Math.exp(-1.6 * dt));
+    if (this.breath < 0.01) this.breath = 0;
 
     // Press, drag, release.
     if (this.press) {
@@ -817,7 +839,11 @@ export class Buddy {
       case 'dizzy': if (this.t > 3.2) { this.go('idle'); this.wait = 4; this.say('undizzy', false); } break;
       case 'sleep':
         if (!this.napAsked && this.world.idle_ms < 1500 && this.t > 2) this.wake('back');
-        else if (Math.floor(this.t / 1.9) !== Math.floor((this.t - dt) / 1.9)) this.fx('zzz');
+        else {
+          // A few of them while he falls asleep, and later one now and then.
+          const often = this.t < 20 ? 1.9 : 30;
+          if (Math.floor(this.t / often) !== Math.floor((this.t - dt) / often)) this.fx('zzz');
+        }
         break;
       case 'peek':
         if (this.hiding) {
@@ -836,7 +862,7 @@ export class Buddy {
         this.wait -= dt;
         if (this.chatting || this.attentive || this.meeting || this.listening || this.sleuth || this.asking || this.alert || this.lively || this.hungry || this.clock < this.fullAt) break;
         if (this.working && !this.emote && (this.nextTap -= dt) <= 0) {
-          this.nextTap = this.range(9, 20);
+          this.nextTap = this.hushed ? this.range(40, 90) : this.range(9, 20);
           this.tapUntil = this.clock + this.range(1.6, 2.6);
         }
         if (this.world.idle_ms > NAP_AFTER) this.nap(false);
@@ -859,6 +885,9 @@ export class Buddy {
     return this.state === 'idle' || this.state === 'hang' || (this.state === 'drive' && !this.vx) ? 1 : 0;
   }
 
+  /** Nothing to react to for a while: he only blinks, and does something of his own now and then. */
+  get hushed() { return this.breath === 0; }
+
   animate(dt) {
     const want = { ...REST };
     const headY = this.y - 90 * this.k;
@@ -869,9 +898,9 @@ export class Buddy {
     if (far < 200) want.lid = 0.16;
     if (this.chatting) { want.lid = 0.14; want.turn *= 0.5; }
     let mood = null, rate = 11;
-    const breathe = Math.sin(this.clock * 2.1);
+    const breathe = Math.sin(this.clock * 2.1) * this.breath;
     want.sy = 1 + breathe * 0.012; want.sx = 1 - breathe * 0.007;
-    want.tip = Math.sin(this.clock * 1.3) * 0.8;
+    want.tip = Math.sin(this.clock * 1.3) * 0.8 * this.breath;
 
     switch (this.state) {
       case 'walk': case 'drive': {
@@ -958,7 +987,7 @@ export class Buddy {
       want.phones = 1; want.hat = 0;
       if (this.state === 'idle' && !this.asking) {
         const beat = this.clock * 6;
-        want.tilt = Math.sin(beat / 2) * 0.05; want.headY = Math.abs(Math.sin(beat / 2)) * 2;
+        want.tilt = Math.sin(beat / 2) * 0.05 * this.breath; want.headY = Math.abs(Math.sin(beat / 2)) * 2 * this.breath;
       }
     }
     if (this.dancing) {
@@ -1004,7 +1033,7 @@ export class Buddy {
 
     // Blinks.
     this.blink -= dt;
-    if (this.blink <= 0) { this.blinkT = 0.16; this.blink = this.random() < 0.18 ? 0.3 : this.range(2.2, 6); }
+    if (this.blink <= 0) { this.blinkT = 0.16; this.blink = this.random() < 0.18 ? 0.3 : this.hushed ? this.range(4, 9) : this.range(2.2, 6); }
     this.blinkT -= dt;
     this.drawLid = this.blinkT > 0 ? Math.max(p.lid, Math.sin((this.blinkT / 0.16) * Math.PI) * 1.05) : p.lid;
 

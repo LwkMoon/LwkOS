@@ -10,11 +10,19 @@ mod ears;
 mod fingers;
 mod gemini;
 mod hands;
+mod hello;
+mod live;
+mod load;
+mod mail;
+mod mouth;
 mod names;
+mod others;
 mod parse;
 mod pc;
+mod quick;
 mod reach;
 mod senses;
+mod who;
 mod work;
 
 #[path = "../../shell/src/tint.rs"]
@@ -33,7 +41,7 @@ use std::cell::RefCell;
 use std::io::{Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -50,7 +58,9 @@ macro_rules! page {
 }
 
 /// He carries his page with him.
-static PAGE: [(&str, &[u8]); 45] = page![
+static PAGE: [(&str, &[u8]); 54] = page![
+    "aloud.js",
+    "apps.js",
     "brain.js",
     "brief.js",
     "cards.js",
@@ -60,15 +70,21 @@ static PAGE: [(&str, &[u8]); 45] = page![
     "clock.js",
     "desk.js",
     "draw.js",
+    "errands.js",
     "extras.js",
     "fx.js",
     "games.js",
     "gif.js",
+    "guide.js",
     "hands.js",
+    "hello.css",
+    "hello.html",
+    "hello.js",
     "host.js",
     "index.html",
     "life.js",
     "lines.js",
+    "live.js",
     "main.js",
     "meet.js",
     "menu.css",
@@ -78,6 +94,7 @@ static PAGE: [(&str, &[u8]); 45] = page![
     "pace.js",
     "pets.js",
     "postcard.js",
+    "roman.js",
     "room.js",
     "scrapbook.js",
     "shortcuts.js",
@@ -130,11 +147,17 @@ fn main() {
     if word.starts_with("hook") {
         return work::hook(word == "hook ask");
     }
+    if hello::is(&word) {
+        return hello::run(&word);
+    }
     if word == "mcp" {
         return reach::mcp();
     }
     if let Some(file) = word.strip_prefix("hears ") {
         return ears::hears(file);
+    }
+    if let Some((file, text)) = word.strip_prefix("says ").and_then(|w| w.split_once(' ')) {
+        return mouth::says(text, file);
     }
     // He is here already: tell him, and leave.
     if let Ok(mut there) = UnixStream::connect(socket()) {
@@ -143,6 +166,10 @@ fn main() {
     }
     if word == "quit" {
         return;
+    }
+    // Nobody wakes him by handing him a file.
+    if word.starts_with("take ") {
+        std::process::exit(3);
     }
     let _ = std::fs::remove_file(socket());
     let door = UnixListener::bind(socket());
@@ -161,7 +188,7 @@ fn main() {
             for mut visit in door.incoming().flatten() {
                 let mut word = String::new();
                 let _ = visit.set_read_timeout(Some(Duration::from_secs(1)));
-                let _ = Read::by_ref(&mut visit).take(200).read_to_string(&mut word);
+                let _ = Read::by_ref(&mut visit).take(4200).read_to_string(&mut word);
                 glib::idle_add_once(move || hear(&word));
             }
         })),
@@ -195,6 +222,15 @@ fn hear(word: &str) {
             ears::open(true, false)
         }
         "dictate" => ears::open(true, true),
+        // You answered in the notch: "card yes mine-3".
+        word if word.starts_with("card ") => {
+            let (how, id) = word[5..].split_once(' ').unwrap_or_default();
+            tell("card", &json!({ "how": how, "id": id }));
+        }
+        // Another app hands him a file, as if you had dropped it on him.
+        word if word.starts_with("take /") => tell("drag-drop", &json!({ "paths": [&word[5..]] })),
+        // You read on in the guide, which is a program of its own.
+        word if word.starts_with("seen ") => tell("seen", &json!(word[5..].split(',').collect::<Vec<_>>())),
         word => tell("menu", &json!(word)),
     }
 }
@@ -268,7 +304,7 @@ fn serve(request: &URISchemeRequest) {
 
 /// His menu and his bubble are in the color that was picked. He himself stays as he is.
 fn worn(name: &str, bytes: &'static [u8]) -> glib::Bytes {
-    let accent = tint::chosen().filter(|_| ["menu.css", "index.html"].contains(&name));
+    let accent = tint::chosen().filter(|_| ["menu.css", "index.html", "hello.css"].contains(&name));
     match (accent, std::str::from_utf8(bytes)) {
         (Some(accent), Ok(text)) => glib::Bytes::from_owned(tint::dress(text, accent).into_bytes()),
         _ => glib::Bytes::from_static(bytes),
@@ -367,8 +403,23 @@ fn call(id: u64, name: &str, args: &Value) {
         }
         "take_focus" => {
             let on = args["on"].as_bool().unwrap_or(false);
-            with(|b| b.window.set_keyboard_mode(if on { KeyboardMode::Exclusive } else { KeyboardMode::None }));
-            answer(id, &Ok(Value::Null));
+            let round = ROUND.fetch_add(1, Ordering::Relaxed) + 1;
+            thread::spawn(move || {
+                // The window you were in gets the keyboard back afterwards.
+                if on {
+                    reach::remember();
+                }
+                let done = move || answer(id, &Ok(Value::Null));
+                if on {
+                    glib::idle_add_once(move || keyboard(true, round, done));
+                    return;
+                }
+                glib::idle_add_once(move || keyboard(false, round, || {}));
+                // Whoever goes on to something else waits until your window has it back. On another
+                // desktop, this would bring you home in the middle of his work.
+                reach::give_back(|| ROUND.load(Ordering::Relaxed) == round);
+                glib::idle_add_once(done);
+            });
         }
         "goodnight" => {
             goodnight();
@@ -389,7 +440,8 @@ fn call(id: u64, name: &str, args: &Value) {
 /// after `max` milliseconds. The mouse only counts after `min`.
 fn wait(id: u64, ride: Option<i32>, min: u64, max: u64) {
     let (start, first) = (Instant::now(), with(|b| b.look(ride)).unwrap_or_default());
-    glib::timeout_add_local(Duration::from_millis(15), move || {
+    // The less is going on, the less often he looks.
+    glib::timeout_add_local(Duration::from_millis((min / 3).clamp(15, 60)), move || {
         let spent = start.elapsed().as_millis() as u64;
         let Some((now, away)) = with(|b| (b.look(ride), b.away)) else { return glib::ControlFlow::Continue };
         // Behind a film there is nothing to do at all.
@@ -530,6 +582,35 @@ thread_local! {
     static EDGE: RefCell<Option<gtk::Window>> = const { RefCell::new(None) };
 }
 
+/// Counts who wanted the keyboard last. An older wish must not undo a newer one.
+static ROUND: AtomicU64 = AtomicU64::new(0);
+/// He has asked the desktop for the keyboard. That does not mean he still has it.
+static ASKED: AtomicBool = AtomicBool::new(false);
+
+/// Takes the keyboard, or lets it go.
+fn keyboard(on: bool, round: u64, done: impl FnOnce() + 'static) {
+    let mode = |m| with(|b| b.window.set_keyboard_mode(m));
+    if !on {
+        ASKED.store(false, Ordering::Relaxed);
+        mode(KeyboardMode::None);
+        return done();
+    }
+    // A window that opened meanwhile has taken it, and asking for the same thing twice
+    // changes nothing. So he lets go first.
+    let lost = ASKED.swap(true, Ordering::Relaxed) && !with(|b| b.window.is_active()).unwrap_or(false);
+    if !lost {
+        mode(KeyboardMode::Exclusive);
+        return done();
+    }
+    mode(KeyboardMode::None);
+    glib::timeout_add_local_once(Duration::from_millis(80), move || {
+        if ROUND.load(Ordering::Relaxed) == round {
+            with(|b| b.window.set_keyboard_mode(KeyboardMode::Exclusive));
+        }
+        done();
+    });
+}
+
 /// Something wants to be done on the thread that owns the windows.
 pub fn edge_later(on: bool) {
     glib::idle_add_once(move || edge(on));
@@ -544,6 +625,7 @@ fn edge(on: bool) {
         }
         return;
     }
+    ASKED.store(false, Ordering::Relaxed);
     with(|b| b.window.set_keyboard_mode(KeyboardMode::None));
     if EDGE.with(|e| e.borrow().is_some()) {
         return;

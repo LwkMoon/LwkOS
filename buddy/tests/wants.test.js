@@ -100,3 +100,30 @@ test('a book is something on this pc first', () => {
   for (const t of ['find my book the reason we give', 'find the reason we give book pdf', 'find my book pdf it is some where book name is the reason we give',
     'find a book called the reason we give', 'find my book somewhere on my pc, the title is the reason we give']) assert.deepEqual(want(t).words, ['reason', 'give'], t);
 });
+
+test('downloads what you give him', () => {
+  const words = (t) => want(t, NOW)?.words;
+  assert.deepEqual(words('Download https://youtu.be/AbC?x=1 please'), ['get', 'https://youtu.be/AbC?x=1']);
+  assert.deepEqual(words('save https://youtu.be/AbC as mp3.'), ['get', 'https://youtu.be/AbC', 'audio']);
+  for (const t of ['download this', 'download this video', 'save this link', 'download what i copied', 'open lwkget', 'open the downloader']) assert.deepEqual(words(t), ['get'], t);
+  for (const t of ['save that', 'get it', 'what is https://a.de', 'download discord']) assert.notEqual(words(t)?.[0], 'get', t);
+});
+
+test('papers and files that become others', () => {
+  const words = (t) => want(t, NOW)?.words;
+  for (const t of ['open lwkturn', 'open the converter', 'convert a file', 'turn my picture into something else']) assert.deepEqual(words(t), ['turn'], t);
+  for (const t of ['open lwkplay', 'show me my games', 'open the game library', 'show all my games']) assert.deepEqual(words(t), ['play'], t);
+  for (const t of ['open lwkpaper', 'open the pdf editor', 'sign a pdf', 'edit my pdf', 'merge some pdfs']) assert.deepEqual(words(t), ['paper'], t);
+});
+
+test('the phone, the way people say it', () => {
+  const words = (t) => want(t, NOW)?.words?.join(' ');
+  for (const t of ['ring my phone', 'find my phone', 'where is my phone?', 'Make my phone ring.']) assert.equal(words(t), 'phone ring', t);
+  for (const t of ['mirror my phone', 'show my phone on my desktop', 'open my phone screen', "show me my phone's screen", 'control my phone', 'phone mirroring']) assert.equal(words(t), 'phone screen', t);
+  for (const t of ['send this to my phone', 'paste to phone']) assert.equal(words(t), 'phone paste', t);
+  assert.equal(words('send a file to my phone'), 'phone files');
+  assert.equal(words('link my phone'), 'settings phone');
+  // The screens of this PC are something else.
+  assert.equal(words('mirror my screens'), 'screens same');
+  assert.notEqual(words('call my mom'), 'phone ring');
+});

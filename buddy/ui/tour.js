@@ -18,6 +18,7 @@ export const CHAPTERS = [
   ] },
   { id: 'dock', name: 'Dock and launcher', icon: 'open', stops: [
     stop('dock', 'dock', 'the dock. click an app to open it, click it again to put it away. the icons swell under the mouse, and the dot under one means it\'s open.', { quick: true, about: ['dock', 'open an app', 'swell', 'dots'], switches: ['swell', 'labels', 'dots'] }),
+    stop('aside', 'dock', 'a window that fills the screen gets all of it, and the dock steps aside. touch the lower edge and it\'s back.', { about: ['dock is gone', 'where is the dock', 'hide the dock', 'dock disappeared', 'maximize', 'maximise'], switches: ['aside'] }),
     stop('pin', 'dock', 'right click an app in the dock to keep it there or take it out. middle click opens one more window.', { about: ['pin', 'keep in dock', 'remove from dock', 'add to dock', 'new window'] }),
     stop('launcher', 'dock', 'tap the windows key. that\'s the launcher. type and press enter. it opens apps, does sums, and knows your projects.', { quick: true, about: ['launcher', 'find an app', 'search', 'start menu', 'calculator', 'sum', 'project'], switches: ['find_projects'], keys: ['Windows + Space'] }),
     stop('downloads', 'dock', 'the last thing in the dock is your downloads, sorted by kind. drag one out, or click it to open it.', { about: ['download', 'stack'], switches: ['downloads'] }),
@@ -36,6 +37,12 @@ export const CHAPTERS = [
   ] },
   { id: 'notch', name: 'Notch', icon: 'week', stops: [
     stop('notch', 'notch', 'my favorite spot. put the mouse on the notch up there and it opens.', { quick: true, about: ['notch', 'island'], switches: ['notch'], until: 'notch' }),
+    stop('pads', null, 'plug in a controller, or connect it with bluetooth, and the notch says which one it is. playstation, xbox, switch and most others just work.', { about: ['controller', 'gamepad', 'joystick', 'xbox', 'playstation'], switches: ['pads'] }),
+    stop('phone', 'notch', 'your android phone fits in here too. its messages drop from the notch and you answer them right there. it rings when it\'s lost, and takes files and what you copied. link it in lwksettings, under phone.', { about: ['phone', 'android phone', 'kde connect', 'whatsapp on the pc', 'text messages', 'find my phone', 'send a file to my phone', 'link my phone'], switches: ['phone'] }),
+    stop('mirror', 'notch', 'its screen opens in a window, and your mouse and keyboard work in it. click, swipe, type. right click goes back. say "show my phone", with a cable or over wi-fi.', { about: ['mirror my phone', 'screen mirroring', 'phone screen', 'control my phone', 'scrcpy', 'cast'] }),
+    stop('play', null, 'all your games are on one shelf in lwkplay: steam, minecraft, epic, gog and windows ones. the last one is on top, so you just go on. a windows game can be added by hand.', { about: ['lwkplay', 'game library', 'my games', 'steam', 'minecraft', 'epic games', 'gog'] }),
+    stop('gaming', null, 'game mode comes by itself when a game fills the screen: messages wait, the screen stays on, and the pc gives all it has. afterwards everything is like before.', { about: ['game mode', 'gaming mode', 'faster games'], switches: ['gaming'] }),
+    stop('fps', null, 'gaming? turn on fps in games, and the notch shows how smooth it runs. the line dips when it stutters. it\'s off at first, and it never touches the game.', { about: ['fps', 'frames per second', 'frame rate', 'game is laggy', 'stutter'], switches: ['fps'] }),
     stop('music', 'notch', 'it shows what\'s playing, with the cover and moving bars. covers come from the internet, and there\'s a switch if you don\'t want that.', { about: ['cover', 'album', 'music in the notch'], switches: ['wave', 'covers'] }),
     stop('notices', 'notch', 'notifications drop out of it and wait in their tab. with do not disturb they wait quietly.', { about: ['notification', 'do not disturb', 'dnd', 'quiet'], switches: ['notices', 'quiet', 'pops'] }),
     stop('timer', 'notch', 'there\'s a calendar in there, and a timer for when you should be working.', { about: ['calendar in the notch', 'timer', 'pomodoro'] }),
@@ -52,7 +59,7 @@ export const CHAPTERS = [
   ] },
   { id: 'fingers', name: 'Three fingers', icon: 'pocket', stops: [
     stop('glance', null, 'put three fingers on the touchpad and push up. all your windows at once. push down and it\'s only the ones of this app.', { quick: true, about: ['three fingers', 'gesture', 'touchpad', 'trackpad', 'all windows', 'all my windows', 'mission control', 'overview'], gestures: ['up', 'down'] }),
-    stop('desktops', null, 'three fingers sideways goes to the next desktop. control and the arrow keys do the same.', { quick: true, about: ['desktop', 'space', 'workspace', 'virtual'], gestures: ['left', 'right'] }),
+    stop('desktops', null, 'three fingers sideways goes to the next desktop. control, the windows key and an arrow do the same.', { quick: true, about: ['desktop', 'space', 'workspace', 'virtual'], gestures: ['left', 'right'], keys: ['Control + Windows + left, right'] }),
     stop('corners', null, 'if you like, the lower corners of the screen show all windows too. that one is off at first.', { about: ['corner'], switches: ['corners'] }),
   ] },
   { id: 'windows', name: 'Windows', icon: 'card', stops: [
@@ -79,10 +86,20 @@ export const CHAPTERS = [
   ] },
   { id: 'me', name: 'Me', icon: 'talk', stops: [
     stop('me', null, 'and then there\'s me. double click me to talk, pet me, throw me, dress me up. control, windows key and b calls me over.', { quick: true, about: ['call you', 'talk to you', 'find you', 'where are you'], switches: ['buddy'], keys: ['Control + Windows + B'] }),
-    stop('brain', null, 'to really talk i need a brain. gemini is free, claude code is smarter and uses your own plan. you can swap them whenever you like.', { about: ['brain', 'gemini', 'claude', 'smarter', 'api key'] }),
-    stop('voice', null, 'you can also just talk. i need ears for that, a small download in my settings. then windows key, shift and space, or say words you picked yourself and i wake up.', { quick: true, about: ['voice', 'talk out loud', 'speak', 'say something', 'wake you', 'wake word', 'hey buddy'], keys: ['Windows + Shift + Space'] }),
+    stop('brain', null, 'to really talk i need a brain. gemini is free, claude code is smarter and uses your own plan. you can swap them whenever you like.', { about: ['brain', 'gemini', 'claude', 'smarter', 'api key', 'openrouter', 'ollama'] }),
+    stop('offline', null, 'no internet? i can keep a small brain on this pc. it\'s free, private, slower and not as clever. it takes over by itself. habits and settings, his brain.', { about: ['offline', 'no internet', 'without internet', 'local ai', 'small brain'] }),
+    stop('voice', null, 'you can also just talk. windows key, shift and space, or say words you picked yourself and i wake up. i can learn urdu and hindi too, and get sharper ears. both are small downloads in my settings.', { quick: true, about: ['voice', 'talk out loud', 'roman urdu', 'hinglish', 'understand urdu', 'speak', 'say something', 'wake you', 'wake word', 'hey buddy'], keys: ['Windows + Shift + Space'] }),
+    stop('live', null, 'live mode: i listen the whole time, see the one window you pick, and do things while you keep talking. it needs the free gemini key. the notch glows red, and one click there ends it.', { about: ['live mode', 'live', 'go live', 'listen all the time', 'watch my screen', 'see my screen'] }),
+    stop('mine', null, 'read me five sentences and i know your voice. then i listen to nobody else, and when i ask something you can just say yes. habits and settings, talk out loud, my voice.', { about: ['my voice', 'voice id', 'recognize me', 'only me', 'say yes', 'somebody else'] }),
+    stop('aloud', null, 'i can talk out loud too. it\'s off at first. you pick which voice, how high and how loud. habits and settings, talk out loud, his voice.', { about: ['your voice', 'speak to me', 'say it out loud', 'read your answer'] }),
     stop('hands', null, 'without a brain i still open apps, find files, change the volume and flip any switch. try: turn on stage manager.', { quick: true, about: ['what can you do', 'control my pc', 'open apps'] }),
-    stop('access', null, 'i can use your apps for you, if you allow it: off, look, ask or full. the screen glows while i do it. grab the mouse and i stop. passwords are yours to type.', { quick: true, about: ['permission', 'access', 'use my apps', 'use my pc', 'click for me', 'do it for me', 'my files', 'private', 'privacy', 'stop you', 'what do you see'] }),
+    stop('access', null, 'you decide what i may do. see your screen, use your apps, or nothing. i ask every time, or once and then i just do it for five minutes, or never.', { quick: true, about: ['permission', 'access', 'use my apps', 'use my pc', 'click for me', 'do it for me', 'my files', 'private', 'privacy', 'what you may do', 'ask me every time'] }),
+    stop('grab', null, 'the edge of the screen glows while i use your apps. grab the mouse and i stop. passwords are yours to type, and i always ask before paying or deleting.', { about: ['stop you', 'screen glows', 'glowing edge', 'password'] }),
+    stop('asks', null, 'when i need a yes, it drops out of the notch in the middle, wherever i am. the notch also shows when i listen, think or work in an app.', { quick: true, about: ['notch card', 'yes or no', 'where do you ask', 'what are you doing'] }),
+    stop('see', null, 'stuck on something? ask me "explain this" or "what\'s the best move here" and i look at your screen once. only when you ask.', { about: ['see my screen', 'look at my screen', 'homework', 'explain this', 'what do you see'] }),
+    stop('write', null, 'tell me "send ali a message on whatsapp saying hello" or "email my professor that i\'m sick". i write it, you see it, i send it from your own app. if you\'re busy, i do it on the second desktop.', { quick: true, about: ['whatsapp', 'message', 'email', 'gmail', 'discord', 'instagram', 'write for me', 'send a message', 'post'] }),
+    stop('prompts', null, 'i don\'t write code. i think it through with you, and then claude gets a real prompt from me, not three words. say "prompt claude to build a website".', { about: ['prompt', 'write code', 'build a website', 'chatgpt', 'brainstorm'] }),
+    stop('web', null, 'need the best deal or the cheapest flight? ask me. i look on the web with claude code, compare, and bring links. booking and paying stay yours.', { about: ['deal', 'flight', 'cheapest', 'web search', 'search the web', 'research', 'price'] }),
     stop('files', 'dock', 'your files live in lwkexplorer, first thing in the dock. tabs, two sides, zip files, all in there. sticks show up by themselves. right click one to eject it.', { quick: true, about: ['folder', 'my files', 'file manager', 'finder', 'lwkexplorer', 'explorer', 'usb stick', 'eject', 'zip file'] }),
     stop('peek', null, 'in there, space shows a file without opening it. windows key and i tells you all about it. windows key and backspace puts it in the trash, and the trash can put it back.', { about: ['trash', 'recycle bin', 'deleted', 'quick look', 'delete a file'] }),
     stop('inside', null, 'can\'t remember what you called a file? type a few words from it in the search of lwkexplorer and press enter. i mean words inside it. letters, sheets, pdfs, all of it.', { about: ['search', 'find a file', 'search in files', 'words in a file', 'inside files'] }),
@@ -93,7 +110,7 @@ export const CHAPTERS = [
     stop('outfits', null, 'right click me, then outfits and pets. some you earn by doing things together. and i could have a cat. just saying.', { about: ['outfit', 'clothes', 'pet', 'cat', 'dress you'] }),
     stop('shortcuts', null, 'you can build shortcuts with me. "work mode" opens your apps, turns on do not disturb and starts the timer. or tell me "watch me" and show it once.', { about: ['shortcut', 'automation', 'automate', 'routine', 'work mode', 'teach you'] }),
     stop('translate', null, 'mark some text anywhere, then windows key, shift and 8. i translate it and copy the answer. for that i need a brain.', { about: ['translate', 'language', 'urdu', 'hindi'], keys: ['Windows + Shift + 8'] }),
-    stop('dictate', null, 'windows key, shift and 9, and i type what you say, into the app in front. it needs my ears, and it stays on this pc.', { about: ['dictate', 'dictation', 'type with my voice', 'voice typing', 'speech to text'], keys: ['Windows + Shift + 9'] }),
+    stop('dictate', null, 'windows key, shift and 9, and i type what you say, into the app in front. it stays on this pc.', { about: ['dictate', 'dictation', 'type with my voice', 'voice typing', 'speech to text'], keys: ['Windows + Shift + 9'] }),
     stop('brief', null, 'once a day i tell you the weather and what you wanted to remember. ask "what\'s today" to hear it again. it\'s a switch in my settings.', { about: ['brief', 'today look', 'my day'] }),
     stop('checkup', null, 'pc slow or acting weird? ask me why. i check memory, heat, disk, internet and crashes, and say it in normal words. i change nothing.', { about: ['slow', 'fix my pc', 'broken', 'something is wrong', 'laggy'] }),
     stop('extras', null, 'i also do reminders, focus time, study questions, research trips and postcards. right click me, it\'s all in there.', { about: ['remind', 'focus time', 'study', 'quiz', 'trip', 'postcard'] }),
@@ -109,6 +126,13 @@ export const CHAPTERS = [
     stop('exe', null, 'double click an exe file and i mean it: many windows programs open here. the first one fetches wine, about a gigabyte. appimages and deb packages open too. i always ask first.', { about: ['exe', 'msi', 'windows app', 'windows program', 'wine', 'appimage', 'deb file'] }),
     stop('printers', null, 'printers are found by themselves, and every app can use them. lwksettings has a page where you pick one and print a test.', { about: ['printer', 'print something', 'paper'] }),
     stop('older', null, 'saved over something? right click it in lwkexplorer and pick older versions. every six hours i keep how your files were, for a week. you pick how often in lwksettings. same disk, so it\'s no backup.', { about: ['older version', 'file history', 'saved over', 'previous version', 'deleted a file'] }),
+    stop('get', null, 'lwkget downloads anything. paste a link: a file, a youtube video, a song, a reel, a torrent, or a page with pictures. or copy a link and tell me: download this.', { about: ['download a video', 'download manager', 'youtube', 'instagram', 'mp3', 'torrent', 'magnet', 'lwkget', 'prism'] }),
+    stop('offer', null, 'copy the link of a video and the notch can ask if you want it. one click, and lwkget has it. off at first, the switch is in lwksettings under notch. dropping a link on the notch always works.', { about: ['copied link', 'clipboard monitor', 'ask to download'], switches: ['offer'] }),
+    stop('near', null, 'send a file to a phone or a pc in the same wi-fi: right click it, then send near you. they need the free app localsend. to get files here, turn it on in the settings of lwkget.', { about: ['airdrop', 'localsend', 'send a file to another pc', 'nearby', 'share in the wifi'] }),
+    stop('getbrowser', null, 'lwkget can catch the downloads of your browser, and put a button on every video. turn it on in its settings. hold shift while you click, and the browser does it itself.', { about: ['browser button', 'extension', 'catch downloads'] }),
+    stop('ring', null, 'drag some files and hold control: a ring opens at the mouse with everything they can become. let go on jpg, mp3, pdf, smaller, whatever you need. the old files stay as they are.', { about: ['convert', 'converter', 'heic', 'jpg', 'make it smaller', 'compress a video', 'ring', 'filee', 'another format'], switches: ['ring'] }),
+    stop('turn', null, 'lwkturn is the same in a window, with more to choose: size, quality, only a part of it. it can also look after a folder, so every new picture in there becomes a jpg by itself.', { about: ['lwkturn', 'resize pictures', 'watch a folder', 'presets', 'quality'] }),
+    stop('paper', null, 'pdfs open in lwkpaper. change the words, move pictures, mark things, fill in forms, sign with the touchpad, sort the pages. black out really deletes what is under it. nothing leaves this pc, unless you ask me about one.', { about: ['pdf', 'sign a pdf', 'edit a pdf', 'merge pdf', 'fill in a form', 'signature', 'lwkpaper', 'pdfgear', 'scan', 'watermark'] }),
     stop('vault', null, 'lwkvault keeps your passwords and codes in one encrypted file. it makes good ones, and brings yours over from a browser. i never look in there.', { about: ['password', 'passwords', 'vault', 'password manager', '2fa', 'codes'] }),
     stop('drive', null, 'your google drive can be a folder here. lwksettings, google drive, shows how, step by step. you sign in with google itself, i never see that password.', { about: ['google drive', 'drive', 'cloud'] }),
     stop('may', null, 'every app from the store lives in a box of its own. in lwksettings, under privacy, you see what each may use: the internet, sound, your files. take away what you don\'t like.', { about: ['permission', 'permissions', 'allowed to', 'app may'] }),
@@ -147,7 +171,7 @@ export function answer(text) {
 }
 
 /** The others are functions, because they are all made at the same time. */
-export function createTour({ buddy, speech, talk, settings, menu, save }) {
+export function createTour({ buddy, speech, talk, settings, menu, save, guide = () => {} }) {
   let stops = [], at = -1, words = '', from = null, clock = Date.now(), since = 0, sent = false;
   const seen = () => (settings.tour ??= { seen: [] }).seen;
 
@@ -213,7 +237,7 @@ export function createTour({ buddy, speech, talk, settings, menu, save }) {
 
     /** Typed or said to him. */
     local(text) {
-      if (/^(?:please )?(?:show me around|give me (?:a|the) tour|start the tour|(?:a |the )?tour)(?: please)?[.!?]*$/i.test(text.trim())) { setTimeout(() => tour.start('all'), 60); return line('tourGo'); }
+      if (/^(?:please )?(?:show me around|give me (?:a|the) tour|start the tour|(?:a |the )?tour)(?: please)?[.!?]*$/i.test(text.trim())) { setTimeout(guide, 60); return line('tourGo'); }
       const s = answer(text);
       return s && s.say.replace(/\npoke me.*$/, '');
     },
@@ -248,6 +272,7 @@ export function createTour({ buddy, speech, talk, settings, menu, save }) {
         const left = tour.fresh, all = STOPS.length;
         return ['Show me around', [
           tour.on ? group(row('bye', 'Stop the tour', act('tour:stop'))) : null,
+          group(row('book', 'The guide', act('guide'), { side: 'with a search' })),
           group(
             row('go', 'The quick tour', act('tour:quick'), { side: `${route('quick').length} stops` }),
             row('book', 'Everything', act('tour:all'), { side: `${all} stops` }),

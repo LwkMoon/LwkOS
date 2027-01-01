@@ -3,7 +3,7 @@
 //! just shown.
 
 use crate::apps::{self, App};
-use crate::{brain, checkup, disk, ears, hands, parse, work};
+use crate::{brain, checkup, disk, ears, hands, mail, mouth, parse, quick, who, work};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
@@ -28,6 +28,8 @@ pub fn call(name: &str, args: &Value) -> Answer {
         "save_settings" => return keep("settings", &args["settings"]),
         "store_load" => stored(text("name")).and_then(load).unwrap_or(Value::Null),
         "store_save" => return keep(stored(text("name")).ok_or("unknown store")?, &args["value"]),
+        "hello" => return crate::hello::show("hello"),
+        "guide" => return crate::hello::show("guide"),
         "version" => json!(env!("CARGO_PKG_VERSION")),
         "health" => health(),
         "volume" => json!(volume()),
@@ -66,8 +68,54 @@ pub fn call(name: &str, args: &Value) -> Answer {
             ears::close(args["forget"].as_bool().unwrap_or(false));
             Value::Null
         }
+        "ears_learn" => {
+            ears::learn();
+            Value::Null
+        }
+        "ears_answer" => {
+            ears::answer(args["on"].as_bool().unwrap_or(false));
+            Value::Null
+        }
+        "who_state" => who::state(),
+        "who_get" => return who::get().map(|()| Value::Null),
+        "who_only" => {
+            who::only(args["on"].as_bool().unwrap_or(true));
+            Value::Null
+        }
+        "who_begin" => {
+            who::begin();
+            Value::Null
+        }
+        "who_forget" => {
+            who::forget();
+            Value::Null
+        }
+        "voice_state" => mouth::state(),
+        "voice_get" => return mouth::get(text("which")).map(|()| Value::Null),
+        "voice_forget" => {
+            mouth::forget(text("which"));
+            Value::Null
+        }
+        "voice_warm" => {
+            mouth::warm(args);
+            Value::Null
+        }
+        "voice_say" => json!(mouth::say(args)),
+        "voice_stop" => {
+            mouth::shut();
+            Value::Null
+        }
         "ears_level" => json!(ears::level()),
-        "ears_sharp" => json!(ears::ready()),
+        "ears_state" => json!({ "ready": ears::ready(), "sharp": ears::sharp(), "urdu": quick::wide() }),
+        "ears_urdu" => {
+            quick::widen(args["on"] == true);
+            Value::Null
+        }
+        "ears_urdu_get" => return quick::get(),
+        "ears_urdu_forget" => {
+            quick::forget();
+            Value::Null
+        }
         "ears_get" => return ears::get(),
         "wake" => ears::wake(args),
         // New versions of him come with the rest of the system.
@@ -101,10 +149,59 @@ pub fn call(name: &str, args: &Value) -> Answer {
             work::answer(args["id"].as_u64().unwrap_or(0), args["allow"].as_bool());
             Value::Null
         }
-        "trip_start" | "trip_stop" | "translate" | "dream" | "study_make" | "memory_tidy" => return brain::call(name, args),
-        name if name.starts_with("mind_") || name.starts_with("free_") => return brain::call(name, args),
+        "peek" => peek()?,
+        "front" => crate::reach::in_front(),
+        "card" => json!(crate::reach::card(args)),
+        "live_start" => return crate::live::start(args),
+        "live_stop" => {
+            crate::live::stop("bye");
+            Value::Null
+        }
+        "live_say" => {
+            crate::live::say(text("text").chars().take(4000).collect());
+            Value::Null
+        }
+        "windows" => crate::reach::all_windows(),
+        "notch_mind" => json!(said("lwk", &["mind", text("state")]).is_some()),
+        "errand" => return crate::reach::errand(args),
+        "rules" => {
+            crate::reach::rules(args);
+            Value::Null
+        }
+        "rules_end" => {
+            crate::reach::ask_again();
+            Value::Null
+        }
+        "rules_free" => json!(crate::reach::free()),
+        "mail_state" => mail::state(),
+        "mail_take" => return mail::take(args).map(|()| Value::Null),
+        "mail_forget" => {
+            mail::forget();
+            Value::Null
+        }
+        "mail_send" => {
+            // The same rule as for everything else that goes out.
+            if args["yes"] == true {
+                crate::reach::said_yes();
+            } else if !crate::reach::free() {
+                return Ok(json!({ "ask": true }));
+            }
+            return mail::send(text("to"), text("title"), text("text"), text("date")).map(|()| json!({ "done": true }));
+        }
+        "site_go" => json!(text("link").starts_with("https://") && !text("link").contains(char::is_whitespace) && open(text("link"))),
+        "trip_start" | "trip_stop" | "translate" | "think" | "dream" | "study_make" | "memory_tidy" | "memory_add" => {
+            return brain::call(name, args);
+        }
+        name if ["mind_", "free_", "other_", "local_"].iter().any(|s| name.starts_with(s)) => return brain::call(name, args),
         name => return Err(format!("{name}: not on LwkOS yet")),
     })
+}
+
+/// The screen as it is now, the way his brain takes pictures. Never while passwords are open on it.
+fn peek() -> Answer {
+    let seen = crate::reach::screen()?;
+    let data = seen.iter().find(|b| b["type"] == "image").ok_or("no picture")?;
+    Ok(json!({ "type": "image", "source": { "type": "base64", "media_type": data["mimeType"], "data": data["data"] } }))
 }
 
 fn home() -> PathBuf {
@@ -124,7 +221,7 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> Result<(), String> {
     fs::rename(&new, path).map_err(|e| e.to_string())
 }
 
-const STORES: [&str; 8] = ["reminders", "pockets", "days", "life", "diary", "songs", "study", "shortcuts"];
+const STORES: [&str; 9] = ["reminders", "pockets", "days", "life", "diary", "songs", "study", "shortcuts", "people"];
 
 fn stored(name: &str) -> Option<&'static str> {
     STORES.into_iter().find(|s| *s == name)
@@ -149,6 +246,41 @@ pub fn said(program: &str, args: &[&str]) -> Option<String> {
 
 pub fn open(what: &str) -> bool {
     run(Command::new("xdg-open").arg(what))
+}
+
+/// A page in a window of its own, so that the one they are looking at stays as it is.
+pub fn open_apart(link: &str) -> bool {
+    let usual = said("xdg-settings", &["get", "default-web-browser"]).unwrap_or_default();
+    let id = usual.trim().trim_end_matches(".desktop").to_string();
+    let knows = ["opera", "chrom", "firefox", "brave", "vivaldi", "edge", "zen", "librewolf"];
+    let found = apps::installed().into_iter().find(|a| a.id == id && knows.iter().any(|k| id.to_lowercase().contains(k)));
+    match found {
+        Some(mut app) => {
+            app.exec.extend(["--new-window".into(), link.into()]);
+            app.start()
+        }
+        None => open(link),
+    }
+}
+
+/// Which desktop they are on and how many there are. With `to` it goes to that one.
+pub fn desktop(to: Option<i32>) -> Option<(i32, i32)> {
+    let bus = Connection::session().ok()?;
+    let kwin = |name: &str, to: Option<i32>| {
+        let (at, what) = ("/KWin", Some("org.kde.KWin"));
+        match to {
+            Some(n) => bus.call_method(Some("org.kde.KWin"), at, what, name, &n).ok()?.body().deserialize::<bool>().ok().map(i32::from),
+            None => bus.call_method(Some("org.kde.KWin"), at, what, name, &()).ok()?.body().deserialize::<i32>().ok(),
+        }
+    };
+    if to.is_some() {
+        kwin("setCurrentDesktop", to)?;
+    }
+    let all: u32 = Proxy::new(&bus, "org.kde.KWin", "/VirtualDesktopManager", "org.kde.KWin.VirtualDesktopManager")
+        .ok()?
+        .get_property("count")
+        .ok()?;
+    Some((kwin("currentDesktop", None)?, all as i32))
 }
 
 // ---- Apps and sites ----------------------------------------------------------
@@ -229,7 +361,11 @@ fn fitting(words: &[&str]) -> bool {
         | ["color", "moon"]
         | ["night", "off" | "evening" | "always"]
         | ["power", "quiet" | "normal" | "fast"]
-        | ["screens", "beside" | "same" | "other" | "own"] => true,
+        | ["screens", "beside" | "same" | "other" | "own"]
+        | ["phone", "ring" | "screen" | "paste" | "files"]
+        | ["settings", "phone"]
+        | ["get" | "turn" | "paper" | "play"] => true,
+        ["get", url] | ["get", url, "audio"] => link(url),
         ["color", hex] => hex.len() == 7 && hex.starts_with('#') && hex[1..].bytes().all(|b| b.is_ascii_hexdigit()),
         ["store", what] => what.chars().count() <= 60 && !what.starts_with('-'),
         ["weather", city] => city.chars().count() <= 60 && !city.starts_with('-'),
@@ -238,6 +374,14 @@ fn fitting(words: &[&str]) -> bool {
         }
         _ => false,
     }
+}
+
+/// An address to download from, and nothing that could mean something else on the way.
+fn link(url: &str) -> bool {
+    let low = url.to_lowercase();
+    url.len() < 4000
+        && ["http://", "https://", "magnet:?"].iter().any(|s| low.starts_with(s))
+        && !url.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
 /// Where Moon can be told something. Nothing is sent from here: that is still up to you.
@@ -651,6 +795,13 @@ mod tests {
     #[test]
     fn the_desktop_only_hears_harmless_words() {
         assert!(fitting(&["on", "stage"]) && fitting(&["weather", "new york"]) && fitting(&["color"]));
+        assert!(
+            fitting(&["phone", "ring"])
+                && fitting(&["settings", "phone"])
+                && fitting(&["get", "https://a.de/X"])
+                && fitting(&["get", "https://a.de/X", "audio"])
+        );
+        assert!(!fitting(&["get", "--odd"]) && !fitting(&["get", "file:///etc/passwd"]) && !fitting(&["phone", "send"]));
         assert!([&["reset"][..], &["wallpaper", "/etc/passwd"], &["on", "--x"], &["quit"], &[]].iter().all(|w| !fitting(w)));
     }
 

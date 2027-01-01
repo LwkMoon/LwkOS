@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { read, trouble, describe, FACES } from '../ui/chat.js';
+import { grounded, read, trouble, describe, FACES } from '../ui/chat.js';
 import { LINES } from '../ui/lines.js';
 import { readFileSync } from 'node:fs';
 
 test('tags become a face, an action and memories, and never show', () => {
   const r = read('[mood smug] fine. going.[do home]\n[remember they are called sam]');
-  assert.deepEqual(r, { text: 'fine. going.', mood: 'smug', action: 'home', facts: ['they are called sam'], reminders: [], trip: null, focus: 0, pc: null, show: null, quiz: null });
+  assert.deepEqual(r, { text: 'fine. going.', mood: 'smug', action: 'home', facts: ['they are called sam'], gone: [], reminders: [], trip: null, focus: 0, pc: null, show: null, quiz: null, write: null, screen: false });
   const h = read('[mood proud] on it.[remind 20m | tea][trip best mic under 50][focus 25]');
   assert.deepEqual([h.text, h.reminders, h.trip, h.focus], ['on it.', ['20m | tea'], 'best mic under 50', 25]);
 });
@@ -59,4 +59,26 @@ test('a file he found for you is shown by its full path, and the tag stays hidde
   assert.equal(r.show, 'C:\\Users\\me\\Downloads\\the reason we give.pdf');
   assert.equal(r.text, 'found it. downloads, of course.');
   assert.equal(read('look.[show C:\\Us').text, 'look.');
+});
+
+test('he notes down and forgets by himself', () => {
+  const r = read('[mood smug] so it is law now. noted.\n[forget they study physics]\n[remember they study law in lahore]');
+  assert.deepEqual([r.text, r.facts, r.gone], ['so it is law now. noted.', ['they study law in lahore'], ['they study physics']]);
+});
+
+test('the small brain only does what you spoke of', () => {
+  const pc = (asked, raw) => grounded(read(raw), asked).pc;
+  assert.equal(pc('what is 17 times 6', '[mood happy] 102. [pc open firefox]'), null);
+  assert.equal(pc('explain what a black hole is', '[mood smug] dark. [pc open firefox]'), null);
+  assert.equal(pc('i failed my exam today', '[mood sad] oh no. [pc pause]'), null);
+  assert.equal(pc('turn on night light', '[mood neutral] on. [pc turn on switch]'), null);
+  assert.equal(pc('turn on night light', '[mood neutral] on. [pc turn on night light]'), 'turn on night light');
+  assert.equal(pc('next song please', '[mood happy] sure. [pc play]'), 'skip');
+  assert.equal(pc('its too loud, make it 20', '[pc volume 20]'), 'volume 20');
+  assert.equal(pc('where is my essay', '[pc find essay]'), 'find essay');
+  assert.equal(pc('can you launch the calculator for me', '[pc open calculator]'), 'open calculator');
+  const none = grounded(read('[mood sad] hm. [focus 5] [remember they like cats]'), 'i dont want to see the seconds in the clock');
+  assert.deepEqual([none.focus, none.facts], [0, []]);
+  assert.deepEqual(grounded(read('[remember sister is sara]'), 'my sister is called sara').facts, ['sister is sara']);
+  assert.deepEqual(grounded(read('[remind 10m | drink water]'), 'remind me in 10 minutes to drink water').reminders, ['10m | drink water']);
 });

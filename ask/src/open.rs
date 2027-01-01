@@ -3,6 +3,7 @@
 
 use crate::android;
 use crate::card::{Card, card};
+use crate::links;
 use futures_channel::{mpsc, oneshot};
 use futures_core::Stream;
 use gtk::glib;
@@ -187,29 +188,63 @@ pub fn trust(file: &Path) {
 fn wine(file: &Path) -> ! {
     let folder = file.parent().unwrap_or(Path::new("/"));
     let own = format!("--filesystem={}", folder.display());
-    let mut c = flatpak(&["run", "--user", &own, WINE]);
+    let mut c = flatpak(&["run", "--user", &own, "--command=sh", WINE, "-c", STAY, "sh"]);
     if file.extension().is_some_and(|e| e.eq_ignore_ascii_case("msi")) {
         c.args(["msiexec", "/i"]);
     } else {
         c.args(["start", "/wait", "/unix"]);
     }
     // Wine talks a lot about what it does not know. Nobody reads that.
-    let end = c.arg(file).env("WINEDEBUG", "-all").status();
-    shortcuts();
+    let end = c.arg(file).env("WINEDEBUG", "-all").spawn().and_then(|mut c| {
+        // What was installed is in the launcher as soon as it is there, also if the program goes on.
+        loop {
+            if let Some(end) = c.try_wait()? {
+                return Ok(end);
+            }
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            shortcuts(false);
+        }
+    });
+    shortcuts(true);
     exit(if end.is_ok_and(|e| e.success()) { 0 } else { 3 })
 }
 
-/// Wine writes an entry for every program that was installed. They get a way to start from here.
-fn shortcuts() {
+/// An installer is often gone before Wine has written down what is new, or it starts the program at
+/// its end. All of that would go with the box, so the box stays until nobody is left in it.
+const STAY: &str = "wine \"$@\"; end=$?; wineserver -w; exit $end";
+
+/// The list of Windows's own programs, where they are taken off again.
+pub fn remove() -> ! {
+    let end = flatpak(&["run", "--user", WINE, "uninstaller"]).env("WINEDEBUG", "-all").status();
+    shortcuts(true);
+    exit(if end.is_ok_and(|e| e.success()) { 0 } else { 3 })
+}
+
+/// What an installer puts into the Start menu gets an entry in the launcher. Wine could do that by
+/// itself, but the one from Flathub comes without that part. `over` is when nothing more will come.
+fn shortcuts(over: bool) {
     let apps = env::var_os("XDG_DATA_HOME").map_or_else(|| home().join(".local/share"), PathBuf::from).join("applications");
     let _ = fs::create_dir_all(&apps);
+    let drive = data().join("wine/drive_c");
+    let mut menus = vec![drive.join("ProgramData")];
+    menus.extend(fs::read_dir(drive.join("users")).into_iter().flatten().flatten().map(|e| e.path().join("AppData/Roaming")));
     let mut found = HashSet::new();
-    for text in entries(&data().join("applications")) {
-        let Some((name, entry)) = entry(&text) else { continue };
-        if fs::read_to_string(apps.join(&name)).ok().as_deref() != Some(&entry) {
-            let _ = fs::write(apps.join(&name), entry);
+    for menu in menus {
+        for link in in_menu(&menu.join("Microsoft/Windows/Start Menu"), 0) {
+            let goes = fs::read(&link).ok().and_then(|b| links::target(&b));
+            let Some(e) = link.strip_prefix(&drive).ok().and_then(|at| entry(at, goes.as_deref())) else { continue };
+            let here = apps.join(&e.file);
+            let icon = data().join("pictures").join(&e.file).with_extension("png");
+            if !icon.exists() && (over || !here.exists()) {
+                let program = goes.and_then(|g| on_drive(&drive, &g));
+                let _ = program.and_then(|p| draw(&p, &icon));
+            }
+            let text = e.text(icon.exists().then_some(&icon));
+            if fs::read_to_string(&here).ok().as_deref() != Some(&text) {
+                let _ = fs::write(&here, text);
+            }
+            found.insert(e.file);
         }
-        found.insert(name);
     }
     // And what was removed in Windows's own way goes.
     for old in fs::read_dir(&apps).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok()) {
@@ -219,48 +254,95 @@ fn shortcuts() {
     }
 }
 
-fn entries(folder: &Path) -> Vec<String> {
+/// The shortcuts in a folder and below, but not what starts with Windows by itself.
+fn in_menu(folder: &Path, deep: u8) -> Vec<PathBuf> {
     let mut all = Vec::new();
     for e in fs::read_dir(folder).into_iter().flatten().flatten() {
         let path = e.path();
-        if path.is_dir() {
-            all.extend(entries(&path));
-        } else if path.extension().is_some_and(|x| x == "desktop") {
-            all.extend(fs::read_to_string(&path).ok());
+        let Ok(kind) = e.file_type() else { continue };
+        if kind.is_dir() && deep < 6 && !e.file_name().eq_ignore_ascii_case("startup") {
+            all.extend(in_menu(&path, deep + 1));
+        } else if kind.is_file() && path.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk")) {
+            all.push(path);
         }
     }
+    all.sort();
     all
 }
 
-/// The name and the text of our entry for one of Wine's.
-fn entry(text: &str) -> Option<(String, String)> {
-    let get = |key: &str| text.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('=')).unwrap_or("");
-    let (name, command) = (get("Name"), get("Exec"));
-    // wine C:\\windows\\... comes after the part about where drive C is.
-    let (_, what) = command.split_once("wine ")?;
+struct Entry {
+    file: String,
+    name: String,
+    /// The shortcut, as Windows would write it but with the other slash.
+    link: String,
+    class: String,
+}
+
+/// Our entry for a shortcut on drive C that leads to this program.
+fn entry(link: &Path, goes: Option<&str>) -> Option<Entry> {
+    let (name, at) = (link.file_stem()?.to_str()?.trim(), link.to_str()?);
     let low = name.to_lowercase();
-    if name.is_empty() || ["uninstall", "readme", "help", "website"].iter().any(|w| low.contains(w)) {
+    // Nothing that could mean something else in the line that starts it.
+    if name.is_empty() || at.chars().any(|c| c.is_control() || "\"`$\\".contains(c)) {
+        return None;
+    }
+    if ["uninstall", "readme", "read me", "help", "manual", "web site", "website"].iter().any(|w| low.contains(w)) {
+        return None;
+    }
+    let class = goes.and_then(|g| g.rsplit('\\').next()).unwrap_or("").to_lowercase();
+    if goes.is_some() && !class.ends_with(".exe") || class.contains(char::is_control) {
         return None;
     }
     let id: String = low.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-    let icon = get("Icon");
-    let icon = icons(icon).map_or_else(|| "application-x-executable".to_string(), |p| p.display().to_string());
-    let class = get("StartupWMClass");
-    Some((
-        format!("windows-{id}.desktop"),
-        format!(
-            "[Desktop Entry]\nType=Application\nName={name}\nComment=A program for Windows\nExec=flatpak run --user {WINE} {what}\nIcon={icon}\nStartupWMClass={class}\nCategories=Wine;\n"
-        ),
-    ))
+    Some(Entry { file: format!("windows-{id}.desktop"), name: name.into(), link: format!("C:/{at}"), class })
 }
 
-/// The largest picture that Wine took out of the program.
-fn icons(name: &str) -> Option<PathBuf> {
-    let base = data().join("icons/hicolor");
-    ["256x256", "128x128", "64x64", "48x48", "32x32"]
-        .iter()
-        .map(|size| base.join(size).join("apps").join(format!("{name}.png")))
-        .find(|p| !name.is_empty() && !name.contains('/') && p.exists())
+impl Entry {
+    fn text(&self, icon: Option<&PathBuf>) -> String {
+        let icon = icon.map_or_else(|| "application-x-executable".to_string(), |p| p.display().to_string());
+        let (name, link, class) = (&self.name, self.link.replace('%', "%%"), &self.class);
+        format!(
+            "[Desktop Entry]\nType=Application\nName={name}\nComment=A program for Windows\nExec=flatpak run --user {WINE} \"{link}\"\nIcon={icon}\nStartupWMClass={class}\nCategories=Wine;\n"
+        )
+    }
+}
+
+/// Where `C:\Program Files\x.exe` is. Windows does not care about large and small letters.
+fn on_drive(drive: &Path, path: &str) -> Option<PathBuf> {
+    let rest = path.strip_prefix("C:\\").or_else(|| path.strip_prefix("c:\\"))?;
+    let mut at = drive.to_path_buf();
+    for part in rest.split('\\').filter(|p| !p.is_empty()) {
+        if part == ".." {
+            return None;
+        }
+        let same = at.join(part);
+        at = if same.exists() {
+            same
+        } else {
+            fs::read_dir(&at)
+                .ok()?
+                .flatten()
+                .find(|e| e.file_name().to_str().is_some_and(|n| n.to_lowercase() == part.to_lowercase()))?
+                .path()
+        };
+    }
+    Some(at)
+}
+
+/// The picture of a program, as a file that the launcher can show.
+fn draw(program: &Path, to: &Path) -> Option<()> {
+    use gtk::gdk_pixbuf::{PixbufLoader, prelude::*};
+    // Nobody needs hundreds of megabytes read for a small picture.
+    if fs::metadata(program).ok()?.len() > 120_000_000 {
+        return None;
+    }
+    let picture = links::picture(&fs::read(program).ok()?)?;
+    let loader = PixbufLoader::new();
+    let read = loader.write(&picture);
+    loader.close().ok()?;
+    read.ok()?;
+    fs::create_dir_all(to.parent()?).ok()?;
+    loader.pixbuf()?.savev(to, "png", &[]).ok()
 }
 
 /// "stable-25.08" is newer than "stable-24.08".
@@ -457,13 +539,34 @@ mod tests {
     }
 
     #[test]
-    fn what_wine_installed_gets_an_entry() {
-        let text = "[Desktop Entry]\nName=7-Zip File Manager\nExec=env WINEPREFIX=\"/x/wine\" wine C:\\\\\\\\ProgramData\\\\\\\\7-Zip.lnk\nIcon=1234_7zFM.0\nStartupWMClass=7zfm.exe\n";
-        let (name, entry) = entry(text).unwrap();
-        assert_eq!(name, "windows-7-zip-file-manager.desktop");
-        assert!(entry.contains("Exec=flatpak run --user org.winehq.Wine C:\\\\\\\\ProgramData\\\\\\\\7-Zip.lnk\n"), "{entry}");
-        assert!(super::entry(&text.replace("7-Zip File Manager", "Uninstall 7-Zip")).is_none());
-        assert!(super::entry("Name=x\nExec=rm -r x\n").is_none());
+    fn what_was_installed_gets_an_entry() {
+        let at = |name: &str| PathBuf::from(format!("ProgramData/Microsoft/Windows/Start Menu/Programs/7-Zip/{name}.lnk"));
+        let goes = Some(r"C:\Program Files\7-Zip\7zFM.exe");
+        let e = entry(&at("7-Zip File Manager"), goes).unwrap();
+        assert_eq!(e.file, "windows-7-zip-file-manager.desktop");
+        let text = e.text(None);
+        let line = "Exec=flatpak run --user org.winehq.Wine \"C:/ProgramData/Microsoft/Windows/Start Menu/Programs/7-Zip/7-Zip File Manager.lnk\"\n";
+        assert!(text.contains(line) && text.contains("StartupWMClass=7zfm.exe\n"), "{text}");
+        assert!(entry(&at("100% x"), None).unwrap().text(None).contains("100%% x.lnk"));
+        for (name, goes) in
+            [("Uninstall 7-Zip", goes), ("7-Zip", Some(r"C:\Program Files\7-Zip\7-zip.chm")), ("a\nExec=x", goes), ("a$(x)", goes)]
+        {
+            assert!(entry(&at(name), goes).is_none(), "{name}");
+        }
+    }
+
+    #[test]
+    fn large_and_small_letters_are_the_same() {
+        let drive = env::temp_dir().join(format!("lwkask-{}", std::process::id()));
+        fs::create_dir_all(drive.join("Program Files/7-Zip")).unwrap();
+        fs::write(drive.join("Program Files/7-Zip/7zFM.exe"), "MZ").unwrap();
+        assert!(on_drive(&drive, r"C:\PROGRAM FILES\7-zip\7zfm.EXE").is_some_and(|p| p.ends_with("7-Zip/7zFM.exe")));
+        assert!(on_drive(&drive, r"C:\..\x").is_none() && on_drive(&drive, r"Z:\x").is_none());
+        fs::create_dir_all(drive.join("Start Menu/Programs/StartUp")).unwrap();
+        fs::write(drive.join("Start Menu/Programs/StartUp/a.lnk"), "").unwrap();
+        fs::write(drive.join("Start Menu/Programs/b.LNK"), "").unwrap();
+        assert_eq!(in_menu(&drive.join("Start Menu"), 0), [drive.join("Start Menu/Programs/b.LNK")]);
+        fs::remove_dir_all(drive).unwrap();
     }
 
     #[test]

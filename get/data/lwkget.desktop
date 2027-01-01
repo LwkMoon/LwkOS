@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=LwkGet
+GenericName=Downloader
+Comment=Files, videos, songs, torrents and everything on a page
+Exec=/usr/bin/lwkget %U
+Icon=folder-download
+Categories=Network;FileTransfer;P2P;
+MimeType=x-scheme-handler/magnet;application/x-bittorrent;
+Keywords=downloader;download;youtube;instagram;tiktok;video;music;mp3;torrent;magnet;prism;save;
+StartupWMClass=lwkget

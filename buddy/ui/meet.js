@@ -46,7 +46,8 @@ export class Meeting {
 export function createMeet({ buddy, speech, talk, settings, menu, save }) {
   let meeting = null, words = '', over = () => {};
 
-  const talking = (text) => { words = text; speech.say(text, true); speech.slow = true; };
+  // While he waits for you he sits as still as ever: only what he says wakes him up.
+  const talking = (text) => { words = text; buddy.stirredAt = buddy.clock; speech.say(text, true); speech.slow = true; };
 
   function end(text) {
     meeting = null; words = '';

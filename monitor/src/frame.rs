@@ -5,6 +5,8 @@ use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use serde_json::{Value, json};
 use std::cell::Cell;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::{env, process::Command, thread, time::Duration};
 use webkit2gtk::{
@@ -35,19 +37,59 @@ pub struct Frame {
 }
 
 /// What it was opened for, until the page asks.
-static WORD: Mutex<String> = Mutex::new(String::new());
+static WORDS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Where that was said, for names of files without their folder.
+static FROM: Mutex<Option<PathBuf>> = Mutex::new(None);
+/// Files that were dropped on the page. A web page is not told where they are.
+static DROPPED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// Something in the page is not saved yet, so it is asked before the window goes.
+static ASKS: AtomicBool = AtomicBool::new(false);
+
+#[allow(dead_code)]
+pub fn asks(on: bool) {
+    ASKS.store(on, Ordering::Relaxed);
+}
+
+/// Closes the window without asking again.
+#[allow(dead_code)]
+pub fn leave() {
+    asks(false);
+    glib::MainContext::default().invoke(|| {
+        let app = gio::Application::default().and_then(|a| a.downcast::<gtk::Application>().ok());
+        app.iter().flat_map(|a| a.windows()).for_each(|w| w.close());
+    });
+}
 
 #[allow(dead_code)]
 pub fn word() -> String {
-    std::mem::take(&mut *WORD.lock().unwrap_or_else(PoisonError::into_inner))
+    std::mem::take(&mut *WORDS.lock().unwrap_or_else(PoisonError::into_inner)).join(" ")
+}
+
+/// The same, as files.
+#[allow(dead_code)]
+pub fn files() -> Vec<PathBuf> {
+    let words = std::mem::take(&mut *WORDS.lock().unwrap_or_else(PoisonError::into_inner));
+    let from = FROM.lock().unwrap_or_else(PoisonError::into_inner).clone().unwrap_or_else(|| "/".into());
+    words.iter().filter_map(|w| if w.starts_with("file:") { gio::File::for_uri(w).path() } else { Some(from.join(w)) }).collect()
+}
+
+#[allow(dead_code)]
+pub fn dropped() -> Vec<PathBuf> {
+    std::mem::take(&mut *DROPPED.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
 pub fn run(frame: &'static Frame) {
+    // The page engine would load all of OpenGL for a few lists and buttons. Drawn without it, a
+    // window takes about 200 MB less, and nothing in here moves enough to miss it.
+    // SAFETY: nothing else runs yet that could read it at the same time.
+    unsafe { env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1") };
     glib::set_prgname(Some(frame.name));
     let app = gtk::Application::new(Some(frame.id), gio::ApplicationFlags::HANDLES_COMMAND_LINE);
     app.connect_command_line(move |app, line| {
-        let words: Vec<String> = line.arguments().iter().skip(1).map(|w| w.to_string_lossy().into_owned()).collect();
-        *WORD.lock().unwrap_or_else(PoisonError::into_inner) = words.join(" ");
+        let words = line.arguments().iter().skip(1).map(|w| w.to_string_lossy().into_owned()).collect();
+        *FROM.lock().unwrap_or_else(PoisonError::into_inner) = line.cwd();
+        *WORDS.lock().unwrap_or_else(PoisonError::into_inner) = words;
         // Opened twice, the first one comes to the front.
         match app.windows().first() {
             Some(window) => {
@@ -89,6 +131,12 @@ fn build(app: &gtk::Application, frame: &'static Frame) {
     view.set_background_color(&gdk::RGBA::new(11.0 / 255.0, 10.0 / 255.0, 9.0 / 255.0, 1.0));
     // The menu of a web page has nothing to do here.
     view.connect_context_menu(|_, _, _, _| true);
+    view.connect_drag_data_received(|_, _, _, _, data, _, _| {
+        let files: Vec<PathBuf> = data.uris().iter().filter_map(|u| gio::File::for_uri(u).path()).collect();
+        if !files.is_empty() {
+            *DROPPED.lock().unwrap_or_else(PoisonError::into_inner) = files;
+        }
+    });
     let answers = view.downgrade();
     manager.connect_script_message_received(Some("lwk"), move |_, said| {
         let Some(said) = said.js_value().map(|v| v.to_string()) else {
@@ -116,7 +164,12 @@ fn build(app: &gtk::Application, frame: &'static Frame) {
     manager.register_script_message_handler("lwk");
     window.add(&view);
     view.load_uri(&format!("lwk://{}/index.html", frame.name));
+    let asked = view.downgrade();
     window.connect_delete_event(move |window, _| {
+        if let Some(view) = asked.upgrade().filter(|_| ASKS.load(Ordering::Relaxed)) {
+            view.evaluate_javascript("window.lwk.leaving?.()", None, None, gio::Cancellable::NONE, |_| {});
+            return glib::Propagation::Stop;
+        }
         if !(frame.busy)() {
             return glib::Propagation::Proceed;
         }

@@ -1,6 +1,6 @@
 import { invoke } from './host.js';
 import { showApp } from './app.js';
-import { button, KINDS, LIKED, PICKS, size } from './lists.js';
+import { button, KINDS, LIKED, OWN, PICKS, SIGNS, size, STARS } from './lists.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 /** Makes an element. Words from the list only ever come in as text. */
@@ -41,9 +41,15 @@ export function ask(head, text, yes) {
 }
 
 export const icon = (id, name) => {
-  const box = el('span', { className: 'pic' }, (name || id).trim()[0]?.toUpperCase() ?? '?');
-  const img = el('img', { alt: '', loading: 'lazy', src: `icon/${id}`, onload: () => box.replaceChildren(img) });
-  img.onerror = () => {};
+  const own = OWN.find((o) => o[0] === id), box = el('span', { className: 'pic' }, (name || id).trim()[0]?.toUpperCase() ?? '?');
+  if (own) { box.className = 'pic own'; box.replaceChildren(drawn(own[3])); return box; }
+  if (SIGNS[id]) { box.className = 'pic sign'; box.style.background = SIGNS[id][0]; box.replaceChildren(drawn(SIGNS[id][1])); }
+  const img = el('img', { alt: '', loading: 'lazy', src: `icon/${id}`, onload: () => { box.className = 'pic'; box.style.background = ''; box.replaceChildren(img); } });
+  // Not on this PC yet: it is fetched, and the letter stays until then.
+  img.onerror = async () => {
+    img.onerror = null;
+    if (!id.startsWith('lwk.') && await invoke('icon', { id }).catch(() => false)) img.src = `icon/${id}?new`;
+  };
   // Loading only starts for pictures that are in the page.
   if (img.loading) { img.loading = 'eager'; }
   return box;
@@ -128,8 +134,8 @@ function places() {
     const count = at === 'news' ? state.news.size : 0;
     return el('button', { className: place.at === at ? 'on' : '', onclick: () => go({ at }) }, drawn(path), el('span', {}, name), count ? el('b', {}, String(count)) : null);
   };
-  const kinds = KINDS.filter(([k]) => counted[k]).map(([kind, name]) =>
-    el('button', { className: place.at === 'kind' && place.kind === kind ? 'on small' : 'small', onclick: () => go({ at: 'kind', kind, name }) }, el('span', {}, name)));
+  const kinds = KINDS.filter(([k]) => counted[k]).map(([kind, name, path]) =>
+    el('button', { className: place.at === 'kind' && place.kind === kind ? 'on small' : 'small', onclick: () => go({ at: 'kind', kind, name }) }, drawn(path), el('span', {}, name)));
   $('#places').replaceChildren(...PLACES.map(one), ...(kinds.length ? [el('h3', {}, 'By kind'), ...kinds] : []));
 }
 
@@ -148,13 +154,45 @@ export function goBack() {
 const card = (a) => {
   const c = el('div', { className: 'card', tabIndex: 0, role: 'link', onclick: () => go({ at: 'app', id: a.id }), onkeydown: (e) => { if (e.key === 'Enter' && e.target === c) c.click(); } },
     icon(a.id, a.name),
-    el('div', {}, el('b', {}, a.name, a.checked ? checked() : null), el('p', {}, a.summary)),
+    el('div', {}, el('b', {}, el('span', {}, a.name), a.checked ? checked() : null), el('p', {}, a.summary)),
     doer(a.id, a.name));
   return c;
 };
 export const checked = () => { const s = drawn('M7 12.5l3.5 3.5L17 9'); s.classList.add('seal'); const t = el('i', { title: 'Really comes from its maker' }, s); return t; };
 const cards = (apps) => el('div', { className: 'cards' }, apps.map(card));
 const head = (name, more) => el('header', {}, el('h1', {}, name), more ? el('p', {}, more) : null);
+
+/** A small card for the rows of the front page. */
+const tile = (a) => {
+  const own = a.id.startsWith('lwk.own.'), open = () => (own ? act('open', a.id, a.name) : go({ at: 'app', id: a.id }));
+  const t = el('div', { className: 'tile', tabIndex: 0, role: 'link', onclick: open, onkeydown: (e) => { if (e.key === 'Enter' && e.target === t) open(); } },
+    el('div', {}, icon(a.id, a.name), doer(a.id, a.name)), el('b', {}, el('span', {}, a.name), a.checked ? checked() : null), el('p', { title: a.summary }, a.summary));
+  return t;
+};
+const row = (name, apps, all) => [el('h2', {}, name, all ? el('button', { className: 'all', onclick: all }, 'See all') : null), el('div', { className: all ? 'tiles' : 'tiles own' }, apps.map(tile))];
+
+/** One app, large, in front of the eclipse. The next one comes by itself, unless somebody is reading. */
+function stage(apps) {
+  const stars = STARS.map((s) => [...s, apps.find((a) => a.id === s[0])]).filter((s) => s[4]);
+  if (!stars.length) return null;
+  const say = el('div', { className: 'say' }), big = el('div', { className: 'sun' }), dots = el('nav', { 'aria-label': 'Which app' });
+  const box = el('section', { className: 'stage' }, big, say, dots);
+  let at = 0;
+  const turn = (to) => {
+    at = (to + stars.length) % stars.length;
+    const [id, head, words, from, a] = stars[at];
+    big.replaceChildren(icon(id, a.name));
+    say.replaceChildren(el('small', {}, head), el('h1', {}, a.name), el('p', {}, words), el('footer', {}, doer(id, a.name), el('span', {}, from)));
+    dots.replaceChildren(...stars.map((s, i) => el('button', { className: i === at ? 'on' : '', 'aria-label': s[4].name, onclick: (e) => { e.stopPropagation(); turn(i); } })));
+  };
+  box.onclick = () => go({ at: 'app', id: stars[at][0] });
+  turn(Math.floor(Date.now() / 864e5) % stars.length);
+  const clock = setInterval(() => {
+    if (!box.isConnected) return clearInterval(clock);
+    if (!document.hidden && !box.matches(':hover, :focus-within') && !matchMedia('(prefers-reduced-motion: reduce)').matches) turn(at + 1);
+  }, 9000);
+  return box;
+}
 
 async function show(to) {
   const mine = ++asked, page = $('#page'), fill = (...what) => { if (mine === asked) { page.replaceChildren(...what.filter(Boolean)); page.scrollTop = to.top ?? 0; } };
@@ -165,7 +203,12 @@ async function show(to) {
     if (!state.ready && !['own'].includes(to.at)) return fill(...missing());
     if (to.at === 'front') {
       const rows = await Promise.all(PICKS.map(async ([name, ids]) => [name, await invoke('some', { ids })]));
-      fill(head('Discover', `${state.count.toLocaleString('en')} apps. Looking around stays on this PC.`), ...rows.filter((r) => r[1].length).flatMap(([name, apps]) => [el('h2', {}, name), cards(apps)]));
+      const own = OWN.map(([id, name, summary]) => ({ id, name, summary })), list = rows.filter((r) => r[1].length).map(([name, apps]) => row(name, apps, () => go({ at: 'pick', name })));
+      list.splice(1, 0, row('Made for LwkOS', own));
+      fill(stage(await invoke('some', { ids: STARS.map((s) => s[0]) })), ...list.flat(), el('p', { className: 'quiet' }, `${state.count.toLocaleString('en')} apps. Looking around stays on this PC.`));
+    } else if (to.at === 'pick') {
+      const ids = PICKS.find((p) => p[0] === to.name)?.[1] ?? [];
+      fill(head(to.name), cards(await invoke('some', { ids })));
     } else if (to.at === 'kind') {
       const got = await invoke('kind', { kind: to.kind, liked: LIKED, from: 0 }), box = cards(got.apps);
       let have = got.apps.length;
@@ -205,7 +248,7 @@ async function show(to) {
 function missing() {
   const job = state.jobs.get(''), runs = job && ['waits', 'runs'].includes(job.state);
   if (runs) return [head('One moment'), el('p', { className: 'none load' }, el('span', { className: 'spin' }), 'Getting the list of apps from Flathub. Only the first time.')];
-  return [head('Almost there', job?.state === 'failed' ? job.why : ''), el('p', { className: 'none' }, 'LwkStore shows the apps of Flathub, the biggest place for Linux apps. It needs their list once, about 15 MB.'),
+  return [head('Almost there', job?.state === 'failed' ? job.why : ''), el('p', { className: 'none' }, 'LwkStore shows the apps of Flathub, the biggest place for Linux apps. It needs their list once, about 12 MB.'),
     el('button', { className: 'more', onclick: load }, 'Get the list')];
 }
 async function load() {
@@ -245,8 +288,9 @@ addEventListener('keydown', (e) => {
   await Promise.all([own(), learn()]);
   if (state.ready) {
     await called();
-    // The list is refreshed quietly, for the next look.
+    // The list is refreshed quietly, for the next look. First what you came for.
     fresh();
+    setTimeout(() => invoke('newer').catch(console.error), 20_000);
   } else await load();
   try { const { busy } = await invoke('jobs'); if (busy) follow(); } catch { /* No work, then. */ }
 })();

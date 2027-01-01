@@ -8,8 +8,10 @@ mod clips;
 mod files;
 mod film;
 mod notch;
+mod phone;
 mod pick;
 mod rest;
+mod ring;
 mod stage;
 mod walls;
 
@@ -20,6 +22,7 @@ use crate::clips::{Clip, keep as keep_clip};
 use crate::emoji::{self, Picker};
 use crate::files::{self as shelf_files, Held};
 use crate::find::{Act, Hit, Used};
+use crate::frames::Frames;
 use crate::icons::{self, Shelf};
 use crate::launcher::leave_tiles;
 use crate::launcher::{self, Launcher, Step, icon_on_tile};
@@ -29,6 +32,7 @@ use crate::music::{self, Track};
 use crate::notch::{Notch, Pop, Tab};
 use crate::notices::{Said, Voice};
 use crate::pace::Pace;
+use crate::pads::Pads;
 use crate::paint::{Canvas, Rect, Type};
 use crate::projects;
 use crate::screens::{self, Way};
@@ -91,6 +95,10 @@ use wayland_client::{
 };
 use wayland_protocols_plasma::{
     blur::client::{org_kde_kwin_blur::OrgKdeKwinBlur, org_kde_kwin_blur_manager::OrgKdeKwinBlurManager},
+    plasma_virtual_desktop::client::{
+        org_kde_plasma_virtual_desktop::{self, OrgKdePlasmaVirtualDesktop},
+        org_kde_plasma_virtual_desktop_management::{self, OrgKdePlasmaVirtualDesktopManagement},
+    },
     plasma_window_management::client::{
         org_kde_plasma_window::{self, OrgKdePlasmaWindow},
         org_kde_plasma_window_management::{self, OrgKdePlasmaWindowManagement},
@@ -100,6 +108,12 @@ use wayland_protocols_plasma::{
 const BAR: u32 = 132;
 const SLAB: f32 = 58.0;
 const BELOW: f32 = 10.0;
+/// The room that windows leave for it.
+const ROOM: i32 = (SLAB + 2.0 * BELOW) as i32;
+/// How far it goes down, with its glow.
+const DOWN: f32 = SLAB + BELOW + 34.0;
+/// This much beside it still calls it back.
+const BESIDE: f32 = 80.0;
 const RADIUS: f32 = 20.0;
 const ICON: f32 = 42.0;
 const GAP: f32 = 10.0;
@@ -110,6 +124,8 @@ const EDGE: f32 = 16.0;
 const DRIVE: Duration = Duration::from_secs(12);
 /// How long a menu stays when the cursor has left it.
 const PATIENCE: Duration = Duration::from_secs(1);
+/// How long the dock stays after the cursor has left it, over a large window.
+const LINGER: Duration = Duration::from_millis(450);
 const LEFT_BUTTON: u32 = 0x110;
 const RIGHT_BUTTON: u32 = 0x111;
 const MIDDLE_BUTTON: u32 = 0x112;
@@ -157,6 +173,13 @@ enum News {
     Clip(Clip),
     /// Files for the shelf in the notch, and whether they were dropped there.
     Files(Vec<Held>, bool),
+    Phone(crate::phone::Told),
+    /// What to say about its screen, and whether that was all.
+    Mirror(Option<String>, bool),
+    /// Files that hang over the ring at the cursor.
+    Ring(Vec<PathBuf>),
+    /// Files that were picked for it.
+    ToPhone(Vec<PathBuf>),
     /// A cover from the net, and its address.
     Cover(String, Pixmap),
 }
@@ -173,6 +196,7 @@ pub fn run(drive: bool) -> Fallible<()> {
     let shm = Shm::bind(&globals, &qh)?;
     let glass: Option<OrgKdeKwinBlurManager> = globals.bind(&qh, 1..=1, ()).ok();
     eprintln!("lwkshell: glass from the window manager: {}", if glass.is_some() { "yes" } else { "no, drawing a plain slab" });
+    let _desks: Option<OrgKdePlasmaVirtualDesktopManagement> = globals.bind(&qh, 1..=2, ()).ok();
     let manager: Option<OrgKdePlasmaWindowManagement> = globals.bind(&qh, 13..=16, ()).ok();
     eprintln!("lwkshell: open windows from the window manager: {}", if manager.is_some() { "yes" } else { "no" });
 
@@ -185,7 +209,7 @@ pub fn run(drive: bool) -> Fallible<()> {
     let bar = layers.create_layer_surface(&qh, compositor.create_surface(&qh), Layer::Top, Some("dock"), None);
     bar.set_anchor(Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT);
     bar.set_size(0, BAR);
-    bar.set_exclusive_zone((SLAB + 2.0 * BELOW) as i32);
+    bar.set_exclusive_zone(ROOM);
     bar.set_keyboard_interactivity(KeyboardInteractivity::None);
     bar.commit();
 
@@ -274,6 +298,7 @@ pub fn run(drive: bool) -> Fallible<()> {
     settings.apply();
     settings.apply_power();
     let again = again::Again::new(settings.again);
+    let phone = phone::Link::new(&news);
     let mut shell = Shell {
         registry: RegistryState::new(&globals),
         outputs: OutputState::new(&globals, &qh),
@@ -290,6 +315,7 @@ pub fn run(drive: bool) -> Fallible<()> {
         top: None,
         popup: None,
         pick: None,
+        ring: None,
         compositor,
         layers,
         shm,
@@ -329,6 +355,9 @@ pub fn run(drive: bool) -> Fallible<()> {
         glided: Instant::now(),
         area: Rect::default(),
         waving: false,
+        frames: None,
+        pads: Pads::default(),
+        phone,
         track: None,
         cover: (String::new(), None),
         ears: clips::Ears::new(&globals, &qh),
@@ -351,6 +380,10 @@ pub fn run(drive: bool) -> Fallible<()> {
         way: None,
         cursor: None,
         over: Spring::new(0.0, 22.0, 0.9),
+        aside: false,
+        desk: String::new(),
+        sunk: Spring::new(0.0, 17.0, 1.0),
+        left: Instant::now(),
         slide: 0.0,
         drive: None,
         told: None,
@@ -366,6 +399,7 @@ pub fn run(drive: bool) -> Fallible<()> {
     shell.shelve(false, shelf_files::load);
     shell.fit_top();
     shell.wish();
+    shell.fit_phone();
     let on = shell.settings.sounds;
     thread::spawn(move || match sounds::prepare() {
         // Only when the computer was switched on, not after every sign in.
@@ -408,7 +442,7 @@ fn listen(to: &Sender<News>) -> std::io::Result<()> {
     for caller in UnixListener::bind(&path)?.incoming().flatten() {
         let mut word = String::new();
         let _ = caller.set_read_timeout(Some(Duration::from_secs(1)));
-        if caller.take(5000).read_to_string(&mut word).is_ok() && to.send(News::Word(word.trim().into())).is_err() {
+        if caller.take(20_000).read_to_string(&mut word).is_ok() && to.send(News::Word(word.trim().into())).is_err() {
             break;
         }
     }
@@ -490,6 +524,10 @@ impl Kind {
     fn hangs(&self) -> bool {
         matches!(self, Kind::Center | Kind::Nets | Kind::Things | Kind::Key(_))
     }
+    /// Stands on the dock.
+    fn stands(&self) -> bool {
+        !self.hangs() && !matches!(self, Kind::Moon | Kind::Tray(_) | Kind::Wanted(_))
+    }
     /// Takes the keyboard.
     fn types(&self) -> bool {
         matches!(self, Kind::Launcher | Kind::Emoji | Kind::Key(_) | Kind::Wanted(_))
@@ -544,6 +582,8 @@ struct Shell {
     popup: Option<Popup>,
     /// Somebody is choosing what a screenshot shows.
     pick: Option<pick::Pick>,
+    /// Opens at the cursor while files are dragged with Ctrl.
+    ring: Option<ring::Ring>,
     compositor: CompositorState,
     layers: LayerShell,
     shm: Shm,
@@ -597,6 +637,10 @@ struct Shell {
     /// What its last picture covered.
     area: Rect,
     waving: bool,
+    /// Counts while a game fills the screen.
+    frames: Option<Frames>,
+    pads: Pads,
+    phone: phone::Link,
     track: Option<Track>,
     /// The address of the last cover from the net, and what was there.
     cover: (String, Option<Arc<Pixmap>>),
@@ -630,6 +674,14 @@ struct Shell {
     /// Where the cursor is on the dock.
     cursor: Option<(f32, f32)>,
     over: Spring,
+    /// A window wants the place of the dock.
+    aside: bool,
+    /// The desktop that is on the screen.
+    desk: String,
+    /// 0 is up, 1 is below the edge of the screen.
+    sunk: Spring,
+    /// When the cursor left the dock.
+    left: Instant,
     slide: f32,
     drive: Option<Drive>,
     /// The result of the last test drive.
@@ -709,9 +761,14 @@ impl Shell {
                 }
                 w if w.starts_with("front ") => {
                     let id = &w[6..];
-                    let window = self.windows_of(id).last().map(|w| w.0);
+                    // One window by its own number, or the newest one of an app.
+                    let one = self.windows.iter().position(|w| w.uuid == id && w.about.shown());
+                    let window = one.or_else(|| self.windows_of(id).last().map(|w| w.0));
                     window.into_iter().for_each(|i| self.windows[i].handle.set_state(ACTIVE | MINIMIZED, ACTIVE));
                 }
+                "ask" => self.hear_ask(""),
+                w if w.starts_with("ask ") => self.hear_ask(&w[4..]),
+                w if w.starts_with("mind ") => self.hear_mind(&w[5..]),
                 w if w.starts_with("screens ") => self.arrange(Way::parse(&w[8..])),
                 "windows" => {
                     if let Err(e) = windows::write(&self.windows) {
@@ -719,6 +776,9 @@ impl Shell {
                     }
                 }
                 "color" => self.shoot(pick::Ask::Color, Duration::ZERO),
+                w if w.starts_with("ring ") => self.hear_ring(&w[5..]),
+                "phone" => self.hear_phone_word(""),
+                w if w.starts_with("phone ") => self.hear_phone_word(&w[6..]),
                 other => {
                     if let Some(file) = other.strip_prefix("shelf ").filter(|_| self.settings.files) {
                         let file = file.into();
@@ -733,6 +793,10 @@ impl Shell {
                 self.dirty_notch();
             }
             News::Notice(said) => self.hear_notice(said),
+            News::Phone(told) => self.hear_phone(told),
+            News::Ring(all) => self.hear_ring_files(all),
+            News::Mirror(said, over) => self.hear_mirror(said, over),
+            News::ToPhone(files) => self.send_files(files),
             News::Tray(items) => {
                 self.tray = items;
                 let gone = |key: &String| !self.tray.iter().any(|i| i.key() == *key);
@@ -802,8 +866,13 @@ impl Shell {
             News::Film(result) => self.film_done(result),
             News::Read(result) => self.text_done(result),
             News::Clip(clip) => {
-                keep_clip(&mut self.notch.clips, clip);
-                self.dirty_notch();
+                if let (true, Clip::Text(text)) = (self.settings.offer, &clip) {
+                    crate::clips::offer(text);
+                }
+                if self.settings.clipboard {
+                    keep_clip(&mut self.notch.clips, clip);
+                    self.dirty_notch();
+                }
             }
             News::Files(new, dropped) => self.shelved(new, dropped),
             News::Cover(url, cover) => {
@@ -866,7 +935,8 @@ impl Shell {
         if let Some(app) = self.shelf.apps.iter().find(|a| a.id == key) {
             return app.name.clone();
         }
-        // "org.kde.kate" is better known as Kate.
+        // "org.kde.kate" is better known as Kate, and "winword.exe" as Winword.
+        let key = key.strip_suffix(".exe").unwrap_or(key);
         let short = key.rsplit('.').next().unwrap_or(key);
         short.chars().take(1).flat_map(char::to_uppercase).chain(short.chars().skip(1)).collect()
     }
@@ -986,10 +1056,14 @@ impl Shell {
             self.dress_track();
             self.fit_top();
             self.wish();
+            self.fit_phone();
             self.redraw_all();
         }
         if self.popup.as_ref().is_some_and(|p| p.leaves.is_some_and(|t| t <= Instant::now())) {
             self.close();
+        }
+        if self.ring.as_ref().is_some_and(|r| r.ends.is_some_and(|t| t <= Instant::now())) {
+            self.ring = None;
         }
         self.show();
     }
@@ -998,9 +1072,10 @@ impl Shell {
         let top = self.top.as_mut().map(|t| &mut t.0);
         let popup = self.popup.as_mut().map(|p| &mut p.sheet);
         let pick = self.pick.as_mut().map(|p| &mut p.sheet);
+        let ring = self.ring.as_mut().map(|r| &mut r.sheet);
         let cards = self.cards.as_mut().map(|c| &mut c.0);
         let walls = self.walls.iter_mut().map(|w| &mut w.sheet).chain(self.stage.sheet.as_mut());
-        [Some(&mut self.back), Some(&mut self.bar), cards, top, self.island.as_mut(), popup, pick].into_iter().flatten().chain(walls)
+        [Some(&mut self.back), Some(&mut self.bar), cards, top, self.island.as_mut(), popup, pick, ring].into_iter().flatten().chain(walls)
     }
 
     fn redraw_all(&mut self) {
@@ -1016,6 +1091,7 @@ impl Shell {
         self.follow_look();
         self.fit_keys();
         self.fit_rest();
+        self.fit_phone();
         self.dress_track();
         self.read_at = changed();
         self.time.clear();
@@ -1148,7 +1224,9 @@ impl Shell {
         let layer = self.layers.create_layer_surface(&self.qh, surface, Layer::Top, Some("lwk-panel"), self.main.as_ref());
         layer.set_anchor(anchor);
         layer.set_size(w, h);
-        layer.set_margin(if anchor.contains(Anchor::TOP) { -8 } else { 0 }, 0, 0, left as i32);
+        // Where windows have the place of the dock, a menu has to leave room for it by itself.
+        let low = if self.aside && kind.stands() { ROOM } else { 0 };
+        layer.set_margin(if anchor.contains(Anchor::TOP) { -8 } else { 0 }, 0, low, left as i32);
         let keys = if kind.types() { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::None };
         layer.set_keyboard_interactivity(keys);
         layer.commit();
@@ -1176,7 +1254,10 @@ impl Shell {
     }
 
     fn close(&mut self) {
-        self.popup = None;
+        if self.popup.take().is_some() {
+            self.left = Instant::now();
+            self.bar.dirty = true;
+        }
         self.emoji = None;
         self.wide.store(false, Ordering::Relaxed);
         self.typed.clear();
@@ -1599,6 +1680,10 @@ impl Shell {
             self.press_pick(event);
             return self.show();
         }
+        if self.notch.typing.is_some() && self.popup.is_none() {
+            self.press_answer(event);
+            return self.show();
+        }
         if self.popup.as_ref().is_some_and(|p| matches!(p.kind, Kind::Key(_) | Kind::Wanted(_))) {
             self.press_key_in_field(event);
             return self.show();
@@ -1652,7 +1737,11 @@ impl Shell {
             .and_then(|_| self.show_stage())
             .and_then(|_| self.show_dock())
             .and_then(|_| self.show_top());
-        let result = result.and_then(|_| self.show_notch()).and_then(|_| self.show_popup()).and_then(|_| self.show_pick());
+        let result = result
+            .and_then(|_| self.show_notch())
+            .and_then(|_| self.show_popup())
+            .and_then(|_| self.show_pick())
+            .and_then(|_| self.show_ring());
         if let Err(e) = result {
             eprintln!("lwkshell could not draw: {e}");
             self.signal.stop();
@@ -1676,11 +1765,43 @@ impl Shell {
         walls::paint_wall(&mut self.pool, &self.back, &self.settings)
     }
 
+    /// Whether a window on this screen fills it.
+    fn is_wide(&self) -> bool {
+        let info = self.main.as_ref().and_then(|o| self.outputs.info(o));
+        let x = info.map_or(0, |i| i.logical_position.unwrap_or(i.location).0);
+        let here = |w: &&Window| (x..x + self.bar.size.0.max(1) as i32).contains(&(w.about.at.0 + w.about.at.2 / 2));
+        self.settings.aside && self.windows.iter().filter(here).any(|w| w.about.wide(&self.desk))
+    }
+
+    /// The place of the dock belongs to a large window, or to the dock again.
+    fn fit_dock(&mut self) {
+        let wide = self.is_wide();
+        if wide == self.aside {
+            return;
+        }
+        (self.aside, self.notch.tucked) = (wide, wide && self.settings.top_bar);
+        self.bar.layer.set_exclusive_zone(if wide { 0 } else { ROOM });
+        self.bar.layer.commit();
+        self.bar.dirty = true;
+        self.dirty_notch();
+    }
+
     fn show_dock(&mut self) -> Fallible<()> {
-        if !self.bar.ready() || self.bar.waiting || !(self.bar.dirty || self.over.moving() || self.drive.is_some() || self.hops.is_some()) {
+        if !self.bar.ready() {
+            return Ok(());
+        }
+        self.fit_dock();
+        // Somebody needs it, or went away from it only a moment ago.
+        let wanted = self.cursor.is_some() || self.drive.is_some() || self.popup.as_ref().is_some_and(|p| p.kind.stands());
+        let waits = self.aside && !wanted && self.sunk.to == 0.0;
+        let up = !self.aside || wanted || (waits && self.left.elapsed() < LINGER);
+        self.sunk.to = if up { 0.0 } else { 1.0 };
+        let moves = self.over.moving() || self.sunk.moving() || waits;
+        if self.bar.waiting || !(self.bar.dirty || moves || self.drive.is_some() || self.hops.is_some()) {
             return Ok(());
         }
         let dt = self.drawn.elapsed().as_secs_f32().min(0.05);
+        self.sunk.step(dt, 0.002);
         self.drawn = Instant::now();
         let near = self.cursor.is_some_and(|(x, y)| self.slab.grow(6.0).has(x, y));
         self.over.to = if near && self.settings.swell { 1.0 } else { 0.0 };
@@ -1712,7 +1833,8 @@ impl Shell {
         let (first, last) = (placed[0], placed[placed.len() - 1]);
         let left = (first.x - PAD).round();
         let right = (last.x + last.w + PAD).round();
-        self.slab = Rect::new(left, BAR as f32 - BELOW - SLAB, right - left, SLAB);
+        let place = BAR as f32 - BELOW - SLAB;
+        self.slab = Rect::new(left, place + (self.sunk.x * DOWN).round(), right - left, SLAB);
         self.placed = items.into_iter().zip(placed).collect();
 
         let mut c = Canvas::new(width, BAR, scale).ok_or("no room for the dock")?;
@@ -1788,7 +1910,13 @@ impl Shell {
             c.outline(r, 10.0, 1.0, rgb(AMBER, 0.45));
             c.text_mid(&self.font, &text, r.cx(), r.cy(), 13.0, rgb(CREAM, 1.0));
         }
-        let touch = self.slab.grow(6.0);
+        // While it is away, the last two rows of the screen bring it back.
+        let touch = if self.aside {
+            let y = if up { place - 6.0 } else { BAR as f32 - 2.0 };
+            Rect::new(left - BESIDE, y, right - left + 2.0 * BESIDE, BAR as f32 - y)
+        } else {
+            self.slab.grow(6.0)
+        };
         put(&self.compositor, &mut self.pool, self.glass.as_ref(), &self.qh, &mut self.bar, &c, Shape::Slab(self.slab), touch, None)
     }
 
@@ -1965,6 +2093,8 @@ impl LayerShellHandler for Shell {
             self.close();
         } else if self.pick.as_ref().is_some_and(|p| p.sheet.is(layer.wl_surface())) {
             self.pick = None;
+        } else if self.ring.as_ref().is_some_and(|r| r.sheet.is(layer.wl_surface())) {
+            self.ring = None;
         } else if self.walls.iter().any(|w| w.sheet.is(layer.wl_surface())) {
             self.walls.retain(|w| !w.sheet.is(layer.wl_surface()));
         } else {
@@ -2022,6 +2152,7 @@ impl PointerHandler for Shell {
                 PointerEventKind::Leave { .. } => {
                     if dock {
                         self.cursor = None;
+                        self.left = Instant::now();
                         self.bar.dirty = true;
                     }
                     self.point_top(None);
@@ -2029,6 +2160,10 @@ impl PointerHandler for Shell {
                     self.point_stage(None);
                     if notch {
                         self.point_notch(None);
+                    }
+                    // Away from the bar or the dock and never into what opened there: nobody wants it any more.
+                    if let Some(p) = self.popup.as_mut().filter(|p| (dock || top) && p.cursor.is_none() && !p.kind.types()) {
+                        p.leaves = Some(Instant::now() + 2 * PATIENCE);
                     }
                     if let Some(p) = self.popup.as_mut().filter(|p| popup && !p.kind.types()) {
                         p.cursor = None;
@@ -2066,7 +2201,7 @@ impl PointerHandler for Shell {
                 PointerEventKind::Axis { vertical, .. } => {
                     let turned = if vertical.discrete != 0 { vertical.discrete as f32 } else { vertical.absolute as f32 / 15.0 };
                     if turned != 0.0 {
-                        if notch && self.notch.open {
+                        if notch && (self.notch.open || matches!(self.notch.pop, Some(Pop::Ask(_)))) {
                             self.notch.turn(turned > 0.0);
                             self.dirty_notch();
                         } else if notch {
@@ -2155,6 +2290,10 @@ impl KeyboardHandler for Shell {
         if self.pick.as_ref().is_some_and(|p| p.sheet.is(surface)) {
             self.pick = None;
         }
+        if self.island.as_ref().is_some_and(|s| s.is(surface)) {
+            self.stop_typing();
+            self.show();
+        }
     }
 
     fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, event: KeyEvent) {
@@ -2232,6 +2371,37 @@ impl Dispatch<OrgKdePlasmaWindowManagement, ()> for Shell {
             }
             Event::StackingOrderUuidChanged { uuids } => shell.stack = uuids.split(';').map(String::from).collect(),
             _ => {}
+        }
+    }
+}
+
+impl Dispatch<OrgKdePlasmaVirtualDesktopManagement, ()> for Shell {
+    fn event(
+        _: &mut Self,
+        manager: &OrgKdePlasmaVirtualDesktopManagement,
+        event: org_kde_plasma_virtual_desktop_management::Event,
+        _: &(),
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if let org_kde_plasma_virtual_desktop_management::Event::DesktopCreated { desktop_id, .. } = event {
+            manager.get_virtual_desktop(desktop_id.clone(), qh, desktop_id);
+        }
+    }
+}
+
+impl Dispatch<OrgKdePlasmaVirtualDesktop, String> for Shell {
+    fn event(
+        shell: &mut Self,
+        _: &OrgKdePlasmaVirtualDesktop,
+        event: org_kde_plasma_virtual_desktop::Event,
+        id: &String,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let org_kde_plasma_virtual_desktop::Event::Activated = event {
+            shell.desk.clone_from(id);
+            shell.show();
         }
     }
 }

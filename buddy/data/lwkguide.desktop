@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Guide to LwkOS
+GenericName=Guide
+Comment=Everything LwkOS can do, with a search. Lwk shows you
+Exec=/usr/bin/lwkbuddy guide
+Icon=help-browser
+X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2
+X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input
+Categories=Utility;
+Keywords=guide;help;tour;learn;how;welcome;manual;tips;keys;lwk;

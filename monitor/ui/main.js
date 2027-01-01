@@ -1,7 +1,7 @@
 // LwkMonitor. Asks its program for a look every moment, and shows it.
 import { invoke } from './host.js';
 import { draw } from './graph.js';
-import { bytes, find, group, keep, long, percent, rate, sort, top, tree } from './sums.js';
+import { bytes, COLUMNS, find, group, keep, long, mood, percent, rate, sort, top, tree } from './sums.js';
 import { createDetail } from './detail.js';
 import { createStarts } from './starts.js';
 import { createHistory } from './history.js';
@@ -22,30 +22,31 @@ let look = null, open = new Set(), picked = null, words = '', busy = false, hove
 const line = (label, value) => (value === null || value === undefined || value === '' ? null : el('div', {}, el('span', { textContent: label }), el('b', { textContent: value, title: String(value) })));
 const split = (...parts) => { const s = el('div', { className: 'split' }); for (const p of parts) { const i = el('i'); i.style.setProperty('--v', `${p}%`); s.append(i); } return s; };
 
+const calm = (n) => (n < 1024 ? 'resting' : rate(n));
 /** What each tile shows. One that has nothing to tell is not there. */
 const LOOKS = {
   cpu: {
     name: 'Processor', lines: (l) => [l.cpu.all], most: () => 100,
-    says: (l) => percent(l.cpu.all), about: (l) => l.cpu.model,
+    says: (l) => percent(l.cpu.all), about: () => '',
     facts: (l) => {
       const cores = el('div', { className: 'cores' });
       l.cpu.cores.forEach((c, i) => { const bar = el('i', { title: `Core ${i + 1}: ${percent(c)}` }); bar.style.setProperty('--v', `${c}%`); cores.append(bar); });
-      return [cores, line('Speed', l.cpu.ghz ? `${l.cpu.ghz.toFixed(2)} GHz` : null), line('Heat', l.cpu.heat ? `${l.cpu.heat} °C` : null), line('Fan', l.cpu.fan ? `${l.cpu.fan} rpm` : null), line('Running since', long(l.up))];
+      return [cores, line('Speed', l.cpu.ghz ? `${l.cpu.ghz.toFixed(2)} GHz` : null), line('Heat', l.cpu.heat ? `${l.cpu.heat} °C` : null), line('Fan', l.cpu.fan ? `${l.cpu.fan} a minute` : null), line('Running for', long(l.up))];
     },
   },
   memory: {
     name: 'Memory', lines: (l) => [l.memory.used], most: (l) => l.memory.total,
-    says: (l) => bytes(l.memory.used), about: (l) => `of ${bytes(l.memory.total)}`,
-    facts: (l) => { const m = l.memory, of = (n) => (n / m.total) * 100; return [split(of(m.used), of(m.kept)), line('In use', bytes(m.used)), line('Kept ready, given back when needed', bytes(m.kept)), line('Free', bytes(Math.max(0, m.total - m.used - m.kept))), m.swapTotal ? line('Moved out of the way', `${bytes(m.swap)} of ${bytes(m.swapTotal)}`) : null]; },
+    says: (l) => `${(l.memory.used / 2 ** 30).toFixed(1)} of ${(l.memory.total / 2 ** 30).toFixed(1).replace('.0', '')} GB`, about: () => '',
+    facts: (l) => { const m = l.memory, of = (n) => (n / m.total) * 100; return [split(of(m.used), of(m.kept)), line('In use', bytes(m.used)), line('Kept ready, can go', bytes(m.kept)), line('Free', bytes(Math.max(0, m.total - m.used - m.kept))), m.swapTotal ? line('Moved out of the way', `${bytes(m.swap)} of ${bytes(m.swapTotal)}`) : null]; },
   },
   disk: {
     name: 'Disk', lines: (l) => [l.disk.read, l.disk.write], most: (_, all) => top(Math.max(...all.flat()), 1 << 20),
-    says: (l) => rate(l.disk.read + l.disk.write), about: () => 'line: read, dashes: written',
+    says: (l) => calm(l.disk.read + l.disk.write), about: () => 'line: read, dashes: written',
     facts: (l) => [line('Reading', rate(l.disk.read)), line('Writing', rate(l.disk.write)), ...(l.disk.rooms ?? []).slice(0, 3).flatMap((r) => [split(((r.size - r.free) / r.size) * 100), line(r.at === '/' ? 'Free on LwkOS' : `Free on ${r.at.split('/').pop()}`, `${bytes(r.free)} of ${bytes(r.size)}`)])],
   },
   net: {
     name: 'Internet', lines: (l) => [l.net.down, l.net.up], most: (_, all) => top(Math.max(...all.flat()), 1 << 17),
-    says: (l) => rate(l.net.down), about: () => 'line: coming in, dashes: going out',
+    says: (l) => calm(l.net.down), about: () => 'line: coming in, dashes: going out',
     facts: (l) => [line('Coming in', rate(l.net.down)), line('Going out', rate(l.net.up)), line('In since the start', bytes(l.net.gotAll)), line('Out since the start', bytes(l.net.sentAll))],
   },
   graphics: {
@@ -61,6 +62,16 @@ const LOOKS = {
 };
 const there = () => Object.entries(LOOKS).filter(([, t]) => !t.there || t.there(look));
 
+/** How much time the graph has room for. */
+const SPAN = { 0: 'standing still', 1000: 'the last minute', 2000: 'the last two minutes', 5000: 'the last five minutes' };
+
+let most = null;
+function headline() {
+  const last = past.cpu?.[0]?.slice(-5) ?? [look.cpu.all], now = mood(look, group(look), last.reduce((n, v) => n + v, 0) / last.length, most);
+  most = now.who;
+  for (const [q, text] of [['#mood', now.head], ['#why', now.say]]) if ($(q).textContent !== text) $(q).textContent = text;
+}
+
 function tiles() {
   const box = $('#tiles'), now = there(), ids = now.map(([id]) => id).join();
   if (box.dataset.ids !== ids) {
@@ -72,20 +83,22 @@ function tiles() {
     const t = LOOKS[b.dataset.id];
     b.classList.toggle('on', b.dataset.id === settings.look);
     b.setAttribute('aria-pressed', b.dataset.id === settings.look);
-    b.querySelector('b').textContent = t.says(look);
+    // The same words stay as they are: a press gets lost when what is under it is made anew.
+    const says = b.querySelector('b'), now = t.says(look);
+    if (!says.firstChild) says.textContent = now; else if (says.firstChild.data !== now) says.firstChild.data = now;
     draw(b.querySelector('canvas'), past[b.dataset.id], { most: t.most(look, past[b.dataset.id]), count: PAST, small: true });
   }
-  const t = LOOKS[settings.look], lines = past[settings.look], most = t.most(look, lines);
-  $('#big h1').textContent = t.name;
-  $('#big p').textContent = t.about(look);
-  $('#big strong').textContent = t.says(look);
+  const t = LOOKS[settings.look], lines = past[settings.look];
+  $('#big h2').textContent = t.name;
+  $('#big p').textContent = [SPAN[settings.pace], t.about(look)].filter(Boolean).join(', ');
+  $('#big p').title = settings.look === 'cpu' ? look.cpu.model ?? '' : '';
   $('#facts').replaceChildren(...t.facts(look).filter(Boolean));
-  draw($('#big > canvas'), lines, { most, count: PAST });
+  draw($('#big > canvas'), lines, { most: t.most(look, lines), count: PAST });
 }
 
 // ---- The list ----------------------------------------------------------------
 
-const HEADS = [['name', 'Name'], ['cpu', 'Processor'], ['memory', 'Memory'], ['disk', 'Disk'], ['time', 'Work so far']];
+const HEADS = [['name', 'Name'], ['cpu', 'Processor'], ['memory', 'Memory'], ['disk', 'Disk']];
 const KINDS = [['app', 'Apps'], ['mine', 'In the background'], ['lwkos', 'LwkOS'], ['system', 'System']];
 const ARROW = '<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>';
 
@@ -96,6 +109,10 @@ function pic(row) {
 }
 
 const made = new Map();
+/** What a full bar stands for: the one who works the most, but never so little that resting looks like work. */
+let scale = 25;
+/** Who works in the background, but so much that it has to be seen. */
+const loud = new Set();
 function rowFor(r) {
   let e = made.get(r.key);
   if (!e) {
@@ -119,9 +136,14 @@ function rowFor(r) {
   e.classList.toggle('part', !!r.part);
   e.setAttribute('aria-selected', r.key === picked);
   e.style.setProperty('--deep', r.deep ?? 0);
-  const total = look.memory.total;
-  const cells = [[r.cpu ? percent(r.cpu) : '0%', !r.cpu, r.cpu / 60], [bytes(r.memory), !r.memory, r.memory / total], [r.mine ? rate(r.disk) : 'private', !r.disk, r.disk / 2e7], [long(r.time), r.time < 1, 0]];
-  cells.forEach(([text, none, heat], i) => { const c = e.children[i + 1]; put(c, text); c.classList.toggle('none', none); c.style.setProperty('--heat', (Math.min(1, heat) * 0.62).toFixed(2)); });
+  const [cpu, memory, disk] = [...e.children].slice(1), rests = r.cpu < 0.05;
+  if (!cpu.firstChild) { cpu.className = 'use'; cpu.append(el('s', {}, el('u')), el('b')); }
+  cpu.classList.toggle('rests', rests);
+  cpu.firstChild.firstChild.style.width = `${Math.min(100, (r.cpu / scale) * 100).toFixed(1)}%`;
+  put(cpu.lastChild, rests ? 'resting' : percent(r.cpu));
+  put(memory, r.memory ? bytes(r.memory) : '');
+  put(disk, r.mine && r.disk >= 1024 ? rate(r.disk) : '');
+  e.classList.toggle('hot', r.cpu >= 10 && !r.part);
   return e;
 }
 
@@ -134,16 +156,38 @@ function lines() {
     const all = find(look.tasks, words);
     return (view === 'tree' && !words ? tree(all, by, down) : sort(all, by, down)).map((t) => task(t, t.deep ?? 0));
   }
-  const rows = find(group(look), words), out = [];
-  for (const [kind, title] of KINDS) {
-    const some = sort(rows.filter((r) => r.kind === kind), by, down);
-    if (some.length) out.push({ key: `title:${kind}`, title });
-    for (const r of some) {
+  const rows = find(group(look), words), out = [], put = (some) => {
+    for (const r of sort(some, by, down)) {
       out.push({ ...r, many: r.parts.length > 1, note: r.parts.length > 1 ? `${r.parts.length} parts` : '' });
       if (open.has(r.key)) out.push(...r.parts.map((t) => task(t, 1.6)));
     }
+  };
+  // Who is looked for is shown, wherever it runs.
+  if (words) {
+    for (const [kind, title] of KINDS) { const some = rows.filter((r) => r.kind === kind); if (some.length) { out.push({ key: `title:${kind}`, title }); put(some); } }
+    return out;
   }
+  for (const r of rows) if (r.kind !== 'app') { if (r.cpu >= 6) loud.add(r.key); else if (r.cpu < 2) loud.delete(r.key); }
+  const front = (r) => r.kind === 'app' || loud.has(r.key), rest = rows.filter((r) => !front(r));
+  put(rows.filter(front));
+  const many = rest.reduce((n, r) => n + r.parts.length, 0), cpu = rest.reduce((n, r) => n + r.cpu, 0);
+  if (many) out.push({ key: 'helpers', helpers: true, many, cpu });
+  if (open.has('helpers')) for (const [kind, title] of KINDS) { const some = rest.filter((r) => r.kind === kind); if (some.length) { out.push({ key: `title:${kind}`, title }); put(some); } }
   return out;
+}
+
+/** All the small things nobody asked for, in one line. */
+function helpers(r) {
+  let e = made.get(r.key);
+  if (!e) {
+    e = el('button', { className: 'helpers', innerHTML: ARROW, onclick: () => fold('helpers') }, el('b'), el('span', { textContent: 'run in the background' }), el('i'));
+    made.set(r.key, e);
+  }
+  e.classList.toggle('yes', open.has('helpers'));
+  e.setAttribute('aria-expanded', open.has('helpers'));
+  e.children[1].textContent = `${r.many} small helpers`;
+  e.lastChild.textContent = r.cpu < 0.05 ? 'all resting' : `${percent(r.cpu)} together`;
+  return e;
 }
 
 function list() {
@@ -156,17 +200,18 @@ function list() {
     if (all.filter((r) => !at.has(r.key)).length < 6) all = all.map((r, i) => [at.get(r.key) ?? i, r]).sort((a, b) => a[0] - b[0]).map(([, r]) => r);
   } else order = all.map((r) => r.key);
   const box = $('#rows'), keys = new Set(all.map((r) => r.key));
+  scale = Math.max(25, ...all.map((r) => (r.helpers ? 0 : r.cpu ?? 0)));
   all.forEach((r, i) => {
     let e;
-    if (r.title) { e = made.get(r.key) ?? el('div', { className: 'title', textContent: r.title }); made.set(r.key, e); } else e = rowFor(r);
+    if (r.title) { e = made.get(r.key) ?? el('div', { className: 'title', textContent: r.title }); made.set(r.key, e); } else e = r.helpers ? helpers(r) : rowFor(r);
     if (box.children[i] !== e) box.insertBefore(e, box.children[i] ?? null);
   });
   while (box.children.length > all.length) box.lastChild.remove();
   for (const k of made.keys()) if (!keys.has(k)) made.delete(k);
   $('#none').hidden = all.length > 0;
   for (const h of $('#heads').children) { h.classList.toggle('on', h.dataset.v === settings.by); h.classList.toggle('up', !settings.down); }
-  const apps = new Set(Object.values(look.groups).filter((g) => g.kind === 'app').map((g) => g.id)).size;
-  $('#count').textContent = `${apps} app${apps === 1 ? '' : 's'}, ${look.tasks.length} programs, ${look.tasks.reduce((n, t) => n + t.threads, 0)} threads`;
+  const say = settings.view === 'apps' ? 'Search' : `Search ${look.tasks.length} programs`;
+  if ($('#find input').placeholder !== say) $('#find input').placeholder = say;
 }
 
 function fold(key, only = false) {
@@ -199,6 +244,7 @@ function save() { invoke('save', { what: settings }).catch(console.error); }
 function show() {
   if (!look) return;
   for (const [id, key] of [['#view', 'view'], ['#pace', 'pace']]) for (const b of $(id).children) { const on = b.dataset.v === String(settings[key]); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
+  headline();
   tiles();
   list();
 }
@@ -255,5 +301,6 @@ window.addEventListener('resize', () => { if (look) tiles(); });
 const saved = await invoke('load').catch(() => null) ?? {};
 for (const k of Object.keys(settings)) if (typeof saved[k] === typeof settings[k]) settings[k] = saved[k];
 if (!LOOKS[settings.look]) settings.look = 'cpu';
+if (!COLUMNS.includes(settings.by)) settings.by = 'cpu';
 if (![0, 1000, 2000, 5000].includes(settings.pace)) settings.pace = 2000;
 tick();

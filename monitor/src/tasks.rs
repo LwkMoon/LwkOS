@@ -153,7 +153,8 @@ fn root(pid: u32, all: &HashMap<u32, Stat>) -> u32 {
     for _ in 0..64 {
         let Some(s) = all.get(&at) else { break };
         match all.get(&s.parent) {
-            Some(p) if !ROOTS.contains(&p.name.as_str()) => at = s.parent,
+            // The page of LwkMonitor itself belongs to it, whatever else it starts does not.
+            Some(p) if !ROOTS.contains(&p.name.as_str()) || s.name.starts_with("WebKit") => at = s.parent,
             _ => break,
         }
     }
@@ -387,8 +388,12 @@ mod tests {
             (7, s("code", 6)),
             (8, s("node", 7)),
             (9, s("foot", 5)),
+            (10, s("lwkmonitor", 5)),
+            (11, s("WebKitWebProces", 10)),
+            (12, s("sleep", 10)),
         ]);
         assert_eq!([root(8, &all), root(7, &all), root(9, &all), root(5, &all), root(1, &all)], [6, 6, 9, 5, 1]);
+        assert_eq!([root(11, &all), root(12, &all)], [10, 12]);
         // Going in a circle must end too.
         let all = HashMap::from([(3, s("a", 4)), (4, s("b", 3))]);
         assert!([3, 4].contains(&root(3, &all)));

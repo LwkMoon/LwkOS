@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Phone
+GenericName=Your phone's screen
+Comment=The screen of your phone in a window, with the mouse and the keyboard of this PC
+# Through env: the window manager looks up what LwkShell may do by the program in this line,
+# and would sometimes find this file instead of the one that says it.
+Exec=env lwk phone screen
+Icon=phone
+Categories=Utility;
+Keywords=phone;android;mirror;mirroring;screen;scrcpy;cast;control;mobile;
+StartupWMClass=lwkphone

@@ -1,6 +1,7 @@
 //! What is switched on. Kept in `~/.config/lwkos/settings.json`.
 
 use crate::apps;
+use crate::frames;
 use crate::icons;
 use crate::look;
 use crate::motion::CALM;
@@ -15,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{env, fs, io};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,6 +99,9 @@ impl Power {
         quiet(Command::new("busctl").args(AT).arg(Self::ALL[self as usize].2));
     }
 }
+
+/// A game fills the screen, and game mode is on.
+pub static PLAYS: AtomicBool = AtomicBool::new(false);
 
 /// Everything the PC has, or only what the picked mode gives it. Waits until that is done.
 fn run_at(mode: Option<Power>) {
@@ -184,6 +188,8 @@ pub struct Settings {
     pub cursor_light: bool,
     pub halo: bool,
     pub swell: bool,
+    /// The dock leaves its place to a window that is maximised.
+    pub aside: bool,
     pub labels: bool,
     pub dots: bool,
     pub clock: bool,
@@ -212,6 +218,25 @@ pub struct Settings {
     pub stage: bool,
     /// Lwk, who lives on the desktop.
     pub buddy: bool,
+    /// Quiet, awake and fast while a game fills the screen.
+    pub gaming: bool,
+    /// Says which controller was plugged in.
+    pub pads: bool,
+    /// The phone in the same Wi-Fi. Off, nothing listens for one.
+    pub phone: bool,
+    /// What the two share.
+    pub phone_notes: bool,
+    pub phone_clip: bool,
+    pub phone_files: bool,
+    pub phone_pause: bool,
+    /// The phone is a touchpad and a keyboard for this PC.
+    pub phone_pad: bool,
+    /// Its screen in a window: whether its sound comes along, and whether it goes dark itself.
+    pub phone_sound: bool,
+    pub phone_dark: bool,
+    /// How smooth a game runs, in the notch.
+    pub fps: bool,
+    pub fps_style: frames::Style,
     /// Picture in picture goes into a corner and stays over everything.
     pub pip: bool,
     /// The cards on the desktop.
@@ -240,8 +265,12 @@ pub struct Settings {
     pub covers: bool,
     /// The list of what was copied.
     pub clipboard: bool,
+    /// A video or a file that was copied as a link can be downloaded right away.
+    pub offer: bool,
     /// Files can be dropped on the notch.
     pub files: bool,
+    /// Files that are dragged with Ctrl open a ring to turn them into something else.
+    pub ring: bool,
     /// The page with the weather and the builds.
     pub today: bool,
     /// Where the weather is asked for. Nothing until somebody types a city.
@@ -280,6 +309,7 @@ impl Default for Settings {
             cursor_light: true,
             halo: true,
             swell: true,
+            aside: true,
             labels: true,
             dots: true,
             clock: false,
@@ -313,10 +343,24 @@ impl Default for Settings {
             snap: true,
             stage: false,
             buddy: true,
+            gaming: true,
+            pads: true,
+            phone: false,
+            phone_notes: true,
+            phone_clip: true,
+            phone_files: true,
+            phone_pause: true,
+            phone_pad: false,
+            phone_sound: true,
+            phone_dark: false,
+            fps: false,
+            fps_style: frames::Style::Line,
             pip: true,
             covers: true,
             clipboard: true,
+            offer: false,
             files: true,
+            ring: true,
             today: true,
             place: None,
             fahrenheit: false,
@@ -340,7 +384,7 @@ pub const NOTCH_PAGE: usize = 3;
 pub const MORE_PAGE: usize = 4;
 
 /// Every switch: its name in the file, what the panel calls it, and its page.
-pub const SWITCHES: [(&str, &str, usize); 48] = [
+pub const SWITCHES: [(&str, &str, usize); 55] = [
     ("cursor_light", "Light under the cursor", 0),
     ("halo", "Gold halo", 0),
     ("stars", "Stars around the eclipse", 0),
@@ -351,6 +395,7 @@ pub const SWITCHES: [(&str, &str, usize); 48] = [
     ("buttons_left", "Window buttons on the left", 0),
     ("lock", "Password after a break", 0),
     ("corners", "All windows from the lower corners", 0),
+    ("aside", "Out of the way of large windows", 1),
     ("swell", "Swelling icons", 1),
     ("labels", "Names over the icons", 1),
     ("dots", "Dots under open apps", 1),
@@ -368,6 +413,7 @@ pub const SWITCHES: [(&str, &str, usize); 48] = [
     ("wave", "Moving bars with music", NOTCH_PAGE),
     ("covers", "Album covers from the internet", NOTCH_PAGE),
     ("clipboard", "Remember what was copied", NOTCH_PAGE),
+    ("offer", "Offer to download copied links", NOTCH_PAGE),
     ("files", "Shelf for files", NOTCH_PAGE),
     ("today", "Weather and builds", NOTCH_PAGE),
     ("fahrenheit", "Fahrenheit", NOTCH_PAGE),
@@ -375,6 +421,11 @@ pub const SWITCHES: [(&str, &str, usize); 48] = [
     ("notices", "Pop-ups for notifications", NOTCH_PAGE),
     ("quiet", "Do not disturb", NOTCH_PAGE),
     ("auto_hide", "Hide it behind windows", NOTCH_PAGE),
+    ("gaming", "Game mode", NOTCH_PAGE),
+    ("fps", "FPS in games", NOTCH_PAGE),
+    ("pads", "Controllers", NOTCH_PAGE),
+    ("phone", "Phone", NOTCH_PAGE),
+    ("ring", "Ring to turn files, with Ctrl", MORE_PAGE),
     ("buddy", "Lwk, the buddy", MORE_PAGE),
     ("day", "Clock and weather on the desktop", MORE_PAGE),
     ("calendar", "Calendar on the desktop", MORE_PAGE),
@@ -431,6 +482,7 @@ impl Settings {
             "halo" => &mut self.halo,
             "live" => &mut self.live,
             "swell" => &mut self.swell,
+            "aside" => &mut self.aside,
             "labels" => &mut self.labels,
             "dots" => &mut self.dots,
             "clock" => &mut self.clock,
@@ -467,12 +519,25 @@ impl Settings {
             "wave" => &mut self.wave,
             "covers" => &mut self.covers,
             "clipboard" => &mut self.clipboard,
+            "offer" => &mut self.offer,
             "files" => &mut self.files,
+            "ring" => &mut self.ring,
             "corners" => &mut self.corners,
             "snap" => &mut self.snap,
             "stage" => &mut self.stage,
             "buddy" => &mut self.buddy,
             "pip" => &mut self.pip,
+            "fps" => &mut self.fps,
+            "gaming" => &mut self.gaming,
+            "pads" => &mut self.pads,
+            "phone" => &mut self.phone,
+            "phone_notes" => &mut self.phone_notes,
+            "phone_clip" => &mut self.phone_clip,
+            "phone_files" => &mut self.phone_files,
+            "phone_pause" => &mut self.phone_pause,
+            "phone_pad" => &mut self.phone_pad,
+            "phone_sound" => &mut self.phone_sound,
+            "phone_dark" => &mut self.phone_dark,
             "pops" => &mut self.pops,
             "notices" => &mut self.notices,
             "quiet" => &mut self.quiet,
@@ -563,6 +628,11 @@ impl Settings {
         self.apply_lock();
         set("Effect-lwkglass", "Level", &(self.glass as i32).to_string());
         set("Effect-lwkglass", "CursorLight", if self.cursor_light { "true" } else { "false" });
+        // The bright line around the dock and the panels.
+        let [r, g, b] = theme::turned(theme::AMBER);
+        set("Effect-lwkglass", "RimColor", &format!("{r},{g},{b}"));
+        let [r, g, b] = theme::inside_glass(theme::turned(theme::GOLD), self.accent.is_empty());
+        set("Effect-lwkglass", "TintColor", &format!("{r},{g},{b}"));
         set("Effect-lwkviews", "Corners", if self.corners { "true" } else { "false" });
         set("Effect-lwkviews", "Calm", if self.calm { "true" } else { "false" });
         for (name, color) in [("Gold", theme::GOLD), ("Amber", theme::AMBER), ("Cream", theme::CREAM)] {
@@ -598,6 +668,7 @@ impl Settings {
         static WANTED: Mutex<Option<Option<Power>>> = Mutex::new(None);
         static WORK: Mutex<()> = Mutex::new(());
         let mode = self.mode(status::battery(Path::new("/sys/class/power_supply")));
+        let mode = mode.map(|m| if PLAYS.load(Ordering::Relaxed) { Power::Fast } else { m });
         if WANTED.lock().is_ok_and(|mut last| last.replace(mode) == Some(mode)) {
             return;
         }
@@ -753,6 +824,57 @@ fn windows() -> i32 {
     1
 }
 
+/// The links in what you copied. Anything else stays where it is.
+fn copied_links() -> String {
+    let out = Command::new("wl-paste").args(["-n", "-t", "text"]).stderr(std::process::Stdio::null()).output();
+    let text = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    let is = |w: &&str| ["http://", "https://", "ftp://", "magnet:?"].iter().any(|s| w.to_lowercase().starts_with(s));
+    text.split_whitespace().filter(is).take(200).collect::<Vec<_>>().join(" ")
+}
+
+/// The phone. What only the desktop knows goes to the desktop, its screen does not need it.
+fn phone(s: &Settings, what: &[&str]) -> i32 {
+    let list = || std::fs::read_to_string(crate::phone::list()).unwrap_or_else(|_| "[]".into());
+    let done = |went: Result<(), String>| match went {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("{e}");
+            1
+        }
+    };
+    let tell = |text: &str| println!("{text}");
+    match *what {
+        [] => said("phone"),
+        ["list"] => {
+            println!("{}", list());
+            0
+        }
+        // All of it, for LwkSettings.
+        ["state"] => {
+            let (wire, name) = crate::mirror::state();
+            let phones: serde_json::Value = serde_json::from_str(&list()).unwrap_or_default();
+            println!("{}", serde_json::json!({ "phones": phones, "wire": wire, "wire_name": name }));
+            0
+        }
+        // From a terminal or another program, with a phone of your choice.
+        ["screen", serial] => {
+            let wish = crate::mirror::Wish { name: String::new(), sound: s.phone_sound, dark: s.phone_dark };
+            done(crate::mirror::open(Some(serial), &wish, tell))
+        }
+        ["pair", ref code @ ..] => done(crate::mirror::pair(&code.concat())),
+        ["free"] => done(crate::mirror::free(tell)),
+        ["send", file] => match std::fs::canonicalize(file).ok().and_then(|f| f.to_str().map(String::from)) {
+            Some(f) => said(&format!("phone send {f}")),
+            None => done(Err(format!("There is no file {file}."))),
+        },
+        [word @ ("ring" | "paste" | "files" | "screen")] => said(&format!("phone {word}")),
+        [word @ ("link" | "unlink"), id] => said(&format!("phone {word} {id}")),
+        _ => done(Err(
+            "lwk phone ring, paste, files, screen, list, state, send <file>, link <id>, unlink <id>, pair <six numbers> or free".into(),
+        )),
+    }
+}
+
 fn said(word: &str) -> i32 {
     match crate::menu::tell(word) {
         Ok(()) => 0,
@@ -773,6 +895,7 @@ pub fn command(args: &[String]) -> i32 {
             println!("{:<14} {}, {} to {}, {}", "night", s.night.name(), s.night_from, s.night_to, s.night_warmth);
             println!("{:<14} {}", "power", s.power.name());
             println!("{:<14} {}", "rest", s.rest);
+            println!("{:<14} {}", "fps style", s.fps_style.name());
             for (name, ..) in SWITCHES {
                 println!("{name:<14} {}", if s.switch(name).is_some_and(|on| *on) { "on" } else { "off" });
             }
@@ -797,6 +920,13 @@ pub fn command(args: &[String]) -> i32 {
             Some(c) => s.accent = format!("#{}", tint::hex(c)),
             None => {
                 eprintln!("Say a color like #6fa8ff, or moon for the gold of LwkOS.");
+                return 2;
+            }
+        },
+        [what @ ("fps" | "fps_style"), word] => match frames::Style::parse(word) {
+            Some(style) => (s.fps, s.fps_style) = (s.fps || what == "fps", style),
+            None => {
+                eprintln!("FPS can be shown as number, line or all. `lwk off fps` hides it.");
                 return 2;
             }
         },
@@ -879,6 +1009,17 @@ pub fn command(args: &[String]) -> i32 {
             }
         },
         ["windows"] => return windows(),
+        ["phone", ref what @ ..] => return phone(&s, what),
+        ["controllers"] => {
+            let all = crate::pads::all();
+            for pad in &all {
+                println!("{}{}", pad.name, pad.battery().map_or(String::new(), |p| format!(", {p}%")));
+            }
+            if all.is_empty() {
+                println!("No controller. Plug one in, or connect it with Bluetooth.");
+            }
+            return 0;
+        }
         // Everything at once, for LwkSettings.
         ["json"] => {
             let switches: Vec<_> = SWITCHES.iter().map(|(name, label, _)| serde_json::json!({ "name": name, "label": label })).collect();
@@ -892,11 +1033,34 @@ pub fn command(args: &[String]) -> i32 {
         ["store", ref what @ ..] => {
             return i32::from(!apps::run(Command::new("lwkstore").arg(what.join(" "))));
         }
+        // What to download. Without a word it is what you copied.
+        ["get", ref what @ ..] => {
+            let audio = what.last() == Some(&"audio");
+            let links = what.iter().filter(|w| **w != "audio").copied().collect::<Vec<_>>().join(" ");
+            let links = if what.is_empty() { copied_links() } else { links };
+            return match links.as_str() {
+                l if audio && !l.is_empty() => {
+                    i32::from(!Command::new("lwkget").args(["get", "--audio"]).args(l.split(' ')).status().is_ok_and(|s| s.success()))
+                }
+                l => i32::from(!apps::run(Command::new("lwkget").args(l.split(' ').filter(|w| !w.is_empty())))),
+            };
+        }
+        // Files that become other files, papers and games.
+        // "play" is the key that plays your music.
+        [app @ ("turn" | "paper" | "games"), ref what @ ..] => {
+            let app = if app == "games" { "play" } else { app };
+            return i32::from(!apps::run(Command::new(format!("lwk{app}")).args(what)));
+        }
+        ["guide"] => return i32::from(!apps::run(Command::new("lwkbuddy").arg("guide"))),
         ["settings", ref what @ ..] => {
             return i32::from(!apps::run(Command::new("lwksettings").arg(what.join(" "))));
         }
         // For apps that are opened a second time.
         ["front", id] => return said(&format!("front {id}")),
+        // From the buddy. Without a notch he holds up his card himself.
+        ["ask"] => return said("ask"),
+        ["ask", what] => return if s.notch { said(&format!("ask {}", what.replace(['\n', '\r'], " "))) } else { 1 },
+        ["mind", ref what @ ..] => return said(&format!("mind {}", what.join(" "))),
         ["screens"] => return said("screens"),
         ["stage"] => return said("stage"),
         ["screens", way] if Way::parse(way).is_some() => return said(&format!("screens {way}")),
@@ -922,7 +1086,7 @@ pub fn command(args: &[String]) -> i32 {
         ["reset"] => s = Settings::default(),
         _ => {
             eprintln!(
-                "lwk list\nlwk json\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk color <#6fa8ff>|moon\nlwk icons original|theme\nlwk look save|use|forget <name>\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk power quiet|normal|fast\nlwk rest <minutes>|never\nlwk weather <city>|off\nlwk github <name>|off\nlwk projects <folder> ...\nlwk screens beside|same|other|own\nlwk size <100 to 200>\nlwk store <what to look for>\nlwk settings <what to look for>\nlwk stage\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
+                "lwk list\nlwk json\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk color <#6fa8ff>|moon\nlwk icons original|theme\nlwk fps number|line|all\nlwk controllers\nlwk look save|use|forget <name>\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk power quiet|normal|fast\nlwk rest <minutes>|never\nlwk weather <city>|off\nlwk github <name>|off\nlwk projects <folder> ...\nlwk screens beside|same|other|own\nlwk size <100 to 200>\nlwk store <what to look for>\nlwk settings <what to look for>\nlwk guide\nlwk stage\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk phone ring|paste|files|screen|list|state\nlwk phone send <file>\nlwk phone link|unlink <id>\nlwk phone pair <six numbers>\nlwk phone free\nlwk reset\nlwk {}",
                 WORDS.join("|")
             );
             return 2;
@@ -966,6 +1130,13 @@ mod tests {
         assert_eq!(s, Settings { glass: Glass::Frost, ..Settings::default() });
         let text = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<Settings>(&text).unwrap(), s);
+    }
+
+    #[test]
+    fn the_glass_takes_the_color() {
+        assert_eq!(theme::inside_glass([0xE9, 0xA2, 0x3D], true), [0x0B, 0x0A, 0x09]);
+        let [r, g, b] = theme::inside_glass([0x6F, 0xA8, 0xFF], false);
+        assert!(r < g && g < b && b < 40);
     }
 
     #[test]

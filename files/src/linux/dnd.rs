@@ -57,6 +57,16 @@ struct Incoming {
 static IN: Mutex<Incoming> =
     Mutex::new(Incoming { at: None, paths: None, own: false, let_go: false, news: Vec::new() });
 
+impl Incoming {
+    /// Starts anew. What the window has not heard yet stays: without the end of
+    /// its last drag it would believe that the button is still down.
+    fn anew(&mut self, event: Option<Event>) {
+        let mut news = std::mem::take(&mut self.news);
+        news.extend(event);
+        *self = Incoming { news, ..Default::default() };
+    }
+}
+
 /// The side that listens.
 struct Desk {
     ctx: egui::Context,
@@ -154,7 +164,7 @@ pub fn feed(raw: &mut egui::RawInput) -> bool {
 
 /// After the frame in which they were let go.
 pub fn done() {
-    *IN.lock().unwrap() = Incoming::default();
+    IN.lock().unwrap().anew(None);
 }
 
 impl Desk {
@@ -234,7 +244,10 @@ impl Dispatch<WlDataDevice, ()> for Desk {
                 }
                 let at = pos2(x as f32, y as f32);
                 let own = OWN.load(Ordering::Relaxed);
-                desk.change(|i| *i = Incoming { at: Some(at), own, news: vec![Event::PointerMoved(at)], ..Default::default() });
+                desk.change(|i| {
+                    i.anew(Some(Event::PointerMoved(at)));
+                    (i.at, i.own) = (Some(at), own);
+                });
                 desk.ask(connection, &offer);
                 desk.offer = Some(offer);
             }
@@ -248,7 +261,7 @@ impl Dispatch<WlDataDevice, ()> for Desk {
             wl_data_device::Event::Leave => {
                 if let Some(offer) = desk.offer.take() {
                     offer.destroy();
-                    desk.change(|i| *i = Incoming { news: vec![Event::PointerGone], ..Default::default() });
+                    desk.change(|i| i.anew(Some(Event::PointerGone)));
                 }
             }
             wl_data_device::Event::Drop => {
@@ -319,3 +332,19 @@ impl Dispatch<WlDataSource, Vec<PathBuf>> for Desk {
 
 delegate_noop!(Desk: ignore WlDataDeviceManager);
 delegate_noop!(Desk: ignore WlSurface);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_end_of_a_drag_is_not_forgotten() {
+        let mut i = Incoming { news: vec![release(pos2(-1.0, -1.0)), Event::PointerGone], let_go: true, ..Default::default() };
+        // The same drag comes back over the window before its next frame.
+        i.anew(Some(Event::PointerMoved(pos2(5.0, 5.0))));
+        assert!(!i.let_go && i.news.len() == 3);
+        assert!(matches!(i.news[0], Event::PointerButton { pressed: false, .. }));
+        i.anew(None);
+        assert_eq!(i.news.len(), 3);
+    }
+}

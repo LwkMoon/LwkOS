@@ -1,8 +1,10 @@
 //! LwkStore: finds apps, puts them on this PC and takes them off again. How
 //! it looks is a web page. The work is done by flatpak.
 
+mod afar;
 mod catalog;
 mod makers;
+mod shelf;
 mod work;
 
 #[path = "../../shell/src/apps.rs"]
@@ -14,7 +16,6 @@ mod frame;
 use catalog::App;
 use serde_json::{Value, json};
 use std::collections::HashSet;
-use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -62,25 +63,16 @@ fn main() {
 /// Does something with all apps. They are read when they are needed first.
 fn with<T>(what: impl FnOnce(&[App]) -> T) -> Result<T, String> {
     let mut held = LIST.lock().unwrap_or_else(PoisonError::into_inner);
-    let folder = work::shelf().ok_or("no home")?;
-    let plain = folder.join("appstream.xml");
-    let packed = folder.join("appstream.xml.gz");
-    let file = if plain.exists() { plain } else { packed };
-    let age = fs::metadata(&file).and_then(|m| m.modified()).map_err(|_| "no list")?;
+    let (file, age) = shelf::list().ok_or("no list")?;
     if held.0 != Some(age) {
-        let list = if file.extension().is_some_and(|e| e == "gz") {
-            let mut unpack = Command::new("gzip").arg("-dc").arg(&file).stdout(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
-            let list = unpack.stdout.take().map(|out| catalog::read(BufReader::new(out))).unwrap_or_default();
-            let _ = unpack.wait();
-            list
-        } else {
-            catalog::read(BufReader::new(File::open(&file).map_err(|e| e.to_string())?))
-        };
+        let mut unpack = Command::new("gzip").arg("-dc").arg(&file).stdout(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+        let list = unpack.stdout.take().map(|out| catalog::read(BufReader::new(out))).unwrap_or_default();
+        let _ = unpack.wait();
         eprintln!("lwkstore: {} apps", list.len());
         // Once is enough, unless somebody already has the other one.
         let own = PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share/flatpak/app");
         let list = list.into_iter().filter(|a| !makers::twin(&a.id, &a.name) || own.join(&a.id).is_dir());
-        let list = makers::apps().chain(list).collect();
+        let list = makers::apps().chain(afar::apps()).chain(list).collect();
         *held = (Some(age), list);
     }
     Ok(what(&held.1))
@@ -90,9 +82,7 @@ fn picture(id: &str) -> Option<frame::Picture> {
     if !work::is_id(id) {
         return None;
     }
-    let icons = work::shelf()?.join("icons");
-    let read = |id: &str| ["128x128", "64x64"].iter().find_map(|size| fs::read(icons.join(size).join(format!("{id}.png"))).ok());
-    Some((read(id).or_else(|| makers::like(id).iter().find_map(|id| read(id)))?, "image/png"))
+    Some((shelf::icon(id).or_else(|| makers::like(id).iter().find_map(|id| shelf::icon(id)))?, "image/png"))
 }
 
 fn names(list: &Value) -> Vec<&str> {
@@ -112,10 +102,14 @@ fn installed() -> Result<Value, String> {
         let at = |i: usize| r.get(i).cloned().unwrap_or_default();
         json!({ "id": at(0), "name": at(1), "version": at(2), "size": at(3) })
     };
-    Ok(json!(rows.iter().map(row).chain(makers::installed()).collect::<Vec<_>>()))
+    Ok(json!(rows.iter().map(row).chain(makers::installed()).chain(afar::installed()).collect::<Vec<_>>()))
 }
 
 fn updates() -> Result<Value, String> {
+    // Nothing of Flathub is here yet, so nothing of it can be old.
+    if !work::knows() {
+        return Ok(json!([]));
+    }
     let text = work::ask(&["remote-ls", "--user", "--updates", "--columns=application,name,version,download-size"])?;
     let mut seen = HashSet::new();
     let rows = work::table(&text).into_iter().filter(|r| seen.insert(r.join("\t")));
@@ -124,6 +118,12 @@ fn updates() -> Result<Value, String> {
         json!({ "id": at(0), "name": at(1), "version": at(2), "size": at(3) })
     };
     Ok(json!(rows.map(row).collect::<Vec<_>>()))
+}
+
+/// What comes with LwkOS and is on the front page too.
+fn own(id: &str) -> Option<&'static str> {
+    let name = id.strip_prefix("lwk.own.")?;
+    ["lwkget", "lwkpaper", "lwkturn", "lwkplay", "lwkvault", "lwkmonitor", "lwkexplorer", "lwksettings"].into_iter().find(|o| *o == name)
 }
 
 fn call(name: &str, args: &Value) -> Result<Value, String> {
@@ -147,14 +147,23 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
             json!({ "all": found.len(), "apps": found.into_iter().skip(from).take(most).map(catalog::card).collect::<Vec<_>>() })
         }),
         "app" => with(|all| all.iter().find(|a| a.id == text("id")).map(catalog::page))?.ok_or("It is not on Flathub any more.".into()),
+        "cost" if afar::is(text("id")) => {
+            let mut said = afar::cost(text("id")).unwrap_or_default();
+            said["room"] = json!(room());
+            Ok(said)
+        }
         "cost" if makers::package(text("id")).is_some() => Ok(json!({ "load": "", "disk": "", "reach": null, "room": room() })),
         // Asked for on its own, because it needs the internet.
         "cost" if work::is_id(text("id")) => {
             let id = text("id");
+            work::know()?;
             let said = work::ask(&["remote-info", "--user", "flathub", id])?;
             let reach = work::ask(&["remote-info", "--user", "--show-metadata", "flathub", id]).unwrap_or_default();
             Ok(json!({ "load": work::fact(&said, "Download"), "disk": work::fact(&said, "Installed"), "reach": reach, "room": room() }))
         }
+        // A picture that is not on this PC yet, and a newer list. Both take a moment.
+        "icon" => Ok(json!(work::is_id(text("id")) && !text("id").starts_with("lwk.") && shelf::bring(text("id")))),
+        "newer" => Ok(json!(!work::busy() && shelf::refresh(false).unwrap_or(false))),
         "installed" => installed(),
         "updates" => updates(),
         "add" => work::add(text("what"), text("id")).map(|()| Value::Null),
@@ -163,6 +172,8 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
             Ok(Value::Null)
         }
         "jobs" => Ok(json!({ "busy": work::busy(), "jobs": work::jobs() })),
+        "open" if own(text("id")).is_some() => Ok(json!(own(text("id")).is_some_and(|name| apps::run(&mut Command::new(name))))),
+        "open" if afar::is(text("id")) => Ok(json!(afar::command(text("id")).is_some_and(|mut c| apps::run(&mut c)))),
         "open" if makers::package(text("id")).is_some() => Ok(json!(makers::command(text("id")).is_some_and(|mut c| apps::run(&mut c)))),
         "open" if work::is_id(text("id")) => Ok(json!(apps::run(&mut work::flatpak(&["run", "--user", text("id")])))),
         "link" if text("url").starts_with("https://") => Ok(json!(apps::run(Command::new("xdg-open").arg(text("url"))))),
@@ -189,6 +200,13 @@ mod tests {
         assert!(call("nonsense", &Value::Null).is_err());
         assert!(call("link", &json!({ "url": "file:///etc/passwd" })).is_err());
         assert!(call("open", &json!({ "id": "--help" })).is_err());
+        assert!(own("lwk.own.lwkvault") == Some("lwkvault") && own("lwk.own.bash").is_none() && own("lwkvault").is_none());
+        // The page offers the same ones.
+        let list = include_str!("../ui/lists.js");
+        assert!(
+            list.matches("['lwk.own.").count() == 8
+                && list.split("['").filter_map(|p| p.split('\'').next()).all(|id| !id.starts_with("lwk.own.") || own(id).is_some())
+        );
         assert!(call("cost", &json!({ "id": "../a.b.c" })).is_err());
         assert!(picture("../../a.b.c").is_none());
         assert!(room().is_some());

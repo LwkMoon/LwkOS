@@ -67,7 +67,7 @@ export function createCheckup({ buddy, speech, talk, settings, menu, hands, choo
         ...(found?.length ? found : [{ text: 'Nothing is wrong', more: 'Memory, processor, heat, disk, battery and the internet all look fine.' }]).map((f) => el('div', { className: 'group' }, el('b', { className: 'found', textContent: f.text }), el('p', { textContent: f.more }), f.fix === 'disk' ? row('disk', 'Find what is eating it', act('disk')) : '')),
         group(row('spark', 'Make the glass solid', act('desk:glass solid'), { side: 'lighter' }), row('go', 'Look again', act('checkup'))),
         // Only with a brain that may look around, and only on your click.
-        !s.free && s.claude && settings.access && settings.access !== 'none' && found?.length ? group(row('talk', 'Let his brain work on it', () => {
+        s.mind === 'claude' && s.claude && settings.access && settings.access !== 'none' && found?.length ? group(row('talk', 'Let his brain work on it', () => {
           menu().close(true);
           talk.show('(asked you to fix the pc)', `your check of their pc found this: ${found.map((f) => `${f.text} (${f.more})`).join(' ; ')}. find out more if you are allowed to, say in plain words what the reason is, and offer the smallest fix. change nothing before they said yes.`, []);
         })) : null,

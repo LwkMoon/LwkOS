@@ -61,12 +61,19 @@ fn paths(list: &str) -> Vec<PathBuf> {
     list.lines().filter_map(|line| file(line.trim())).map(PathBuf::from).collect()
 }
 
-/// Waits for what another app dropped.
-pub fn receive(from: &mut UnixStream) -> io::Result<Vec<PathBuf>> {
+/// A link from a page. LwkGet knows what to do with it.
+fn links(list: &str) -> Vec<String> {
+    let web = |l: &&str| ["https://", "http://", "magnet:?"].iter().any(|s| l.starts_with(s)) && l.len() < 4096;
+    list.lines().map(str::trim).filter(web).map(str::to_string).collect()
+}
+
+/// Waits for what another app dropped: its files, and its links.
+pub fn receive(from: &mut UnixStream) -> io::Result<(Vec<PathBuf>, Vec<String>)> {
     from.set_read_timeout(Some(Duration::from_secs(5)))?;
     let mut list = Vec::new();
     from.take(1 << 20).read_to_end(&mut list)?;
-    Ok(paths(&String::from_utf8_lossy(&list)))
+    let list = String::from_utf8_lossy(&list);
+    Ok((paths(&list), links(&list)))
 }
 
 /// The new ones come first, and nothing is there twice.
@@ -118,6 +125,7 @@ mod tests {
         assert_eq!(one.address(), "file:///home/lwk/A%20b/50%25%20%C3%BC%23.png");
         let list = format!("# a list\r\n{}\r\nhttps://example.org/a.png\r\n{}\r\n", one.address(), held("/tmp/b").address());
         assert_eq!(paths(&list), [one.path, "/tmp/b".into()]);
+        assert_eq!(links(&list), ["https://example.org/a.png"]);
     }
 
     #[test]

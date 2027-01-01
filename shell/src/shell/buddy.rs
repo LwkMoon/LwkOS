@@ -100,21 +100,43 @@ impl Shell {
 
     /// Writes down where the dock, the bar and the notch are, if that has changed.
     pub(super) fn tell_buddy(&mut self) {
-        if !self.settings.buddy || !self.back.ready() || !self.bar.ready() {
+        // The guide needs it too, also when he is switched off.
+        if !self.back.ready() || !self.bar.ready() {
             return;
         }
         let info = self.main.as_ref().and_then(|o| self.outputs.info(o));
         let (x, y) = info.map_or((0, 0), |i| i.logical_position.unwrap_or(i.location));
         let (w, h) = (self.back.size.0 as i32, self.back.size.1 as i32);
         let here = |r: Rect, top: f32| [x + r.x.round() as i32, y + (r.y + top).round() as i32, r.w.round() as i32, r.h.round() as i32];
-        let dock = (self.slab.w > 1.0).then(|| here(self.slab, (h - BAR as i32) as f32));
+        let dock = (self.slab.w > 1.0 && !self.aside).then(|| here(self.slab, (h - BAR as i32) as f32));
         let notch = (self.settings.notch && !self.notch.away && self.island.is_some()).then(|| {
             // Its size at rest or open, not every step in between.
             let size = self.notch.goal(self.track.is_some());
             here(Rect::new((w as f32 - size.0) / 2.0, 0.0, size.0, size.1), 0.0)
         });
         let top = if self.settings.top_bar { top::HEIGHT as i32 } else { 0 };
-        let now = serde_json::json!({ "screen": [x, y, w, h], "top": top, "dock": dock, "notch": notch }).to_string();
+        // What is open, for the guide: it notices when you did what it asked for.
+        let open = match &self.popup {
+            _ if self.pick.is_some() => Some("shot"),
+            Some(p) => Some(match p.kind {
+                Kind::Launcher => "launcher",
+                Kind::Moon => "moon",
+                Kind::Center | Kind::Nets | Kind::Things => "center",
+                _ => "menu",
+            }),
+            None => None,
+        };
+        let up = self.sunk.to == 0.0;
+        // The window in front, without its title.
+        let front = self.windows.iter().find(|w| w.about.shown() && w.about.active()).map(|w| {
+            let (x, y, w, h, app) = (w.about.at.0, w.about.at.1, w.about.at.2, w.about.at.3, &w.about.app);
+            serde_json::json!({"app": app, "x": x, "y": y, "width": w, "height": h, "front": true})
+        });
+        let now = serde_json::json!({
+            "screen": [x, y, w, h], "top": top, "dock": dock, "notch": notch,
+            "open": open, "desk": self.desk, "wide": self.aside, "up": up, "front": front,
+        });
+        let now = now.to_string();
         if now == self.buddy.told {
             return;
         }

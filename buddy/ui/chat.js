@@ -19,36 +19,68 @@ export const FACES = {
 export const THINKING = { lookX: 0.6, lookY: -1, lid: 0.12, mouth: 'flat', lhx: -16, lhy: -52, tilt: 0.08 };
 
 const ACTIONS = new Set(['nap', 'home', 'come', 'hop', 'stay', 'wander', 'hearts', 'star', 'hide', 'breathe', 'dance', ...WARDROBE.map((w) => w.id).filter((id) => id !== 'stars'), 'starry']);
-const KINDS = ['mood', 'do', 'remember', 'remind', 'trip', 'focus', 'pc', 'show', 'quiz'];
-const TAG = /\[(?:(mood|do|remember|remind|trip|focus|pc|show|quiz)\s*:?\s+([^\]]*)|(quiz))\]/gi;
+const KINDS = ['mood', 'do', 'remember', 'forget', 'remind', 'trip', 'focus', 'pc', 'show', 'quiz', 'write', 'screen'];
+const TAG = /\[(?:(mood|do|remember|forget|remind|trip|focus|pc|show|quiz|write)\s*:?\s+([^\]]*)|(quiz|screen))\]/gi;
 
 /** Reads a reply, finished or still arriving. */
 export function read(raw) {
-  let mood = null, action = null, trip = null, focus = 0, pc = null, show = null, quiz = null;
-  const facts = [], reminders = [];
+  let mood = null, action = null, trip = null, focus = 0, pc = null, show = null, quiz = null, write = null, screen = false;
+  const facts = [], gone = [], reminders = [];
   let text = raw.replace(TAG, (_, some, value = '', bare) => {
     const kind = some ?? bare, v = value.trim(), word = v.toLowerCase(), k = kind.toLowerCase();
     if (k === 'mood' && FACES[word]) mood = word;
     if (k === 'do' && !action && ACTIONS.has(word)) action = word;
     if (k === 'remember' && v) facts.push(v);
+    if (k === 'forget' && v) gone.push(v);
     if (k === 'remind' && v && reminders.length < 3) reminders.push(v);
     if (k === 'trip' && v.length > 3) trip ??= v;
     if (k === 'pc' && v) pc ??= v.slice(0, 120);
     if (k === 'show' && v) show ??= v.slice(0, 400);
     if (k === 'focus') focus = parseInt(v, 10) || 0;
+    if (k === 'write' && v) write ??= v.slice(0, 2000);
+    if (k === 'screen') screen = true;
     if (k === 'quiz') quiz ??= v.slice(0, 120);
     return '';
   });
   // A tag that has only half arrived must not flash up on screen.
   text = text.replace(/\[([a-z]*)(\s*:?\s[^\]]*)?$/i, (all, k, rest) => (KINDS.some((x) => (rest ? x === k.toLowerCase() : x.startsWith(k.toLowerCase()))) ? '' : all));
   text = text.replace(/\s*\u2014\s*/g, ', ').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
-  return { text, mood, action, facts, reminders, trip, focus, pc, show, quiz };
+  return { text, mood, action, facts, gone, reminders, trip, focus, pc, show, quiz, write, screen };
+}
+
+const ASKS = {
+  skip: /\b(?:next|skip|another)\b/, pause: /\b(?:pause|stop|quiet|silence)\b/, play: /\b(?:play|music|song|resume)\b/,
+  volume: /\d|loud|quiet|volume|sound|mute/, brighter: /bright|light|dark|screen/, darker: /bright|light|dark|dim|screen/, screenshot: /screen|shot|picture|capture/,
+};
+const QUESTION = /^(?:what|why|who|whose|how|explain|when|which|is|are|does|do you|tell me)\b/;
+
+/**
+ * The small brain likes to do things nobody asked for. Here only those stay that you really
+ * spoke of.
+ */
+export function grounded(reply, asked) {
+  const you = asked.toLowerCase(), mine = (you.match(/[a-z0-9]{3,}/g) ?? []).filter((w) => !['the', 'and', 'for', 'you', 'please', 'turn', 'open'].includes(w));
+  const spoken = (what) => (what.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []).some((w) => mine.some((m) => m === w || (Math.min(m.length, w.length) > 3 && (m.startsWith(w.slice(0, 5)) || w.startsWith(m.slice(0, 5))))));
+  let pc = reply.pc;
+  if (pc) {
+    const [, verb, what = ''] = pc.toLowerCase().match(/^(turn on|turn off|\S+)\s*(.*)$/) ?? [];
+    if (/^(?:play|pause|skip)$/.test(verb) && /\b(?:next|skip)\b/.test(you)) pc = 'skip';
+    else if (ASKS[verb] ? !ASKS[verb].test(you) : !spoken(what) || (verb !== 'find' && QUESTION.test(you))) pc = null;
+  }
+  return {
+    ...reply, pc,
+    facts: QUESTION.test(you) ? [] : reply.facts.filter(spoken),
+    reminders: /remind|forget|alarm|wake|later|\bin \S+ (?:min|hour)/.test(you) ? reply.reminders : [],
+    focus: /focus|study|timer|minute|hour|work|concentrate/.test(you) ? reply.focus : 0,
+    write: /write|send|tell|text|mail|message|post|reply|answer|\bdm\b/.test(you) ? reply.write : null,
+  };
 }
 
 /** What went wrong, in his words. */
 export function trouble(message) {
   const m = message.toLowerCase();
   if (m.startsWith('free:')) return { out: 'freeOut', odd: 'freeOdd', place: 'freePlace', used: 'freeUsed', busy: 'freeBusy', refused: 'freeRefused', heavy: 'freeHeavy' }[m.slice(5)] ?? 'brainFog';
+  if (m.startsWith('other:')) return { out: 'otherOut', odd: 'otherOdd', gone: 'otherGone', used: 'otherUsed', busy: 'otherBusy', heavy: 'otherHeavy', eyes: 'otherEyes', small: 'otherSmall', address: 'otherAddress', name: 'otherName' }[m.slice(6)] ?? 'brainFog';
   if (/log ?in|logged|auth|oauth|credential|401/.test(m)) return 'signedOut';
   if (m === 'missing') return 'missing';
   if (m === 'stuck') return 'stuckBrain';

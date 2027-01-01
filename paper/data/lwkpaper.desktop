@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=LwkPaper
+GenericName=PDF editor
+Comment=Reads, marks, edits, fills in and signs PDFs
+Exec=/usr/bin/lwkpaper %F
+Icon=lwkpaper
+Categories=Office;Viewer;Graphics;
+MimeType=application/pdf;application/epub+zip;application/vnd.comicbook+zip;application/x-fictionbook+xml;application/x-mobipocket-ebook;application/oxps;
+Keywords=pdf;edit;sign;signature;merge;split;highlight;form;annotate;scan;ocr;watermark;pdfgear;acrobat;reader;
+StartupWMClass=lwkpaper

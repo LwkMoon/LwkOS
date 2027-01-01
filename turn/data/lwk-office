@@ -1,0 +1,6 @@
+#!/bin/sh
+# Fetches the parts of LibreOffice that turn papers into other papers, without its windows.
+set -eu
+export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
+apt-get update -qq || :
+exec apt-get install -y -qq --no-install-recommends libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui

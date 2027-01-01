@@ -125,7 +125,7 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
     if (on !== null) { b.append(el('i', { className: 'switch' })); b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(!!on)); }
     return b;
   };
-  const choice = (title, kind, now, options) => el('div', { className: 'choice' }, el('b', { textContent: title }),
+  const choice = (title, kind, now, options) => el('div', { className: title.length > 7 ? 'choice tall' : 'choice' }, el('b', { textContent: title }),
     el('div', {}, ...options.map(([id, label]) => el('button', { className: id === now ? 'on' : '', textContent: label, onclick: act(`${kind}:${id}`, true) }))));
   const note = (text) => el('p', { textContent: text });
   const group = (...rows) => el('div', { className: 'group' }, ...rows);
@@ -149,11 +149,13 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
         tile('drive', s.drive ? 'Let go' : 'Drive', act('drive'), 'Arrow keys, Esc to stop'),
         tile('clip', 'Clip', turn('clip'), 'Make a short video of him')),
       extras.player?.(tools),
+      group(row('mic', 'Live mode', s.live ? act('live') : () => { extras.seeWindows?.(); turn('live')(); }, { side: s.live ? 'on, click to end it' : '', more: !s.live })),
       group(
         row('focus', 'Focus time', turn('focus'), { side: s.focus && `until ${s.focus}`, more: true }),
         row('cap', 'Study buddy', turn('study'), { side: s.studying, more: true }),
         row('bell', 'Reminders', turn('reminders'), { side: count(s.reminders), more: true }),
         row('go', 'Shortcuts', turn('shortcuts'), { side: s.shortcuts ? String(s.shortcuts) : '', more: true }),
+        row('spark', 'Write for me', turn('write'), { side: s.draft ? 'a draft waits' : '', more: true }),
         row('book', 'Translate and dictate', turn('words'), { more: true }),
         row('pocket', 'Pockets', turn('pockets'), { side: count(s.pockets), more: true }),
         row('card', 'Postcards', turn('postcards'), { side: count(s.postcards), more: true })),
@@ -186,27 +188,33 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
     settings: (s) => ['Habits and settings', [
       group(
         row('', 'Stay put', act('stay', true), { on: s.stay }), row('', 'Quiet mode', act('quiet', true), { on: s.quiet }),
+        row('', 'Ask me in the notch', act('notch', true), { on: s.notch }),
         row('', 'Dance when music plays', act('dance', true), { on: s.music }), row('', 'Talk about my music', act('songs', true), { on: s.songs }),
         row('', 'Daily brief', act('brief', true), { on: s.brief }),
         row('', 'Mumble when he types', act('mumble', true), { on: s.mumble }),
         row('', 'Watch my Claude Code', act('watch', true), { on: s.watching })),
-      group(row('mic', 'Talk out loud', turn('voice'), { side: s.sharp === 'on' ? (s.wake ? `"${s.wakeWords}"` : 'ready') : s.sharp || 'off', more: true })),
+      group(row('mic', 'Talk out loud', turn('voice'), { side: s.ears ? (s.wake ? `"${s.wakeWords}"` : 'ready') : s.sharp || 'off', more: true })),
       choice('Size', 'size', s.size, [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']]),
-      group(row('spark', 'His brain', turn('mind'), { side: s.free ? 'Gemini' : 'Claude Code', more: true })),
-      s.free ? null : choice('Mode', 'brain', s.brain, [['haiku', 'Quick'], ['sonnet', 'Smart'], ['opus', 'Deep']]),
-      choice('PC', 'access', s.access, [['none', 'Off'], ['look', 'Look'], ['ask', 'Ask'], ['full', 'Full']]),
-      note({ none: 'He only sees what you hand him.', look: 'He can see your screen, find and read your files, and change nothing.', ask: 'He can use your apps and files for you, and asks before he starts and before anything he can\'t undo.', full: 'He can use, read and change anything you could. In apps he only asks before sending, paying or deleting.' }[s.access]),
-      s.free && s.access !== 'none' ? note('What he sees goes to Google. On a free key, people at Google may read it and Google may learn from it. Keep private things closed, or use Claude Code.') : null,
-      s.access === 'ask' || s.access === 'full' ? note('The edge of the screen glows while he uses it. Grab the mouse and he stops. Passwords he never types.') : null,
+      group(row('spark', 'His brain', turn('mind'), { side: s.lone ? 'no internet' : s.mindName, more: true })),
+      s.mind !== 'claude' ? null : choice('Mode', 'brain', s.brain, [['haiku', 'Quick'], ['sonnet', 'Smart'], ['opus', 'Deep']]),
+      group(row('look', 'What he may do', turn('rules'), { side: { none: 'off', look: 'look', use: 'use my apps' }[s.access], more: true })),
       note(s.sky), group(row('book', 'Open his memory', act('memory')), row('look', 'What he did on your PC', act('handslog')), row('come', 'Meet him again', act('meet'))),
       group(row('', 'Tell me about new versions', act('updates', true), { on: s.updates }), row('card', `Version ${s.version}`, act('version'), { side: 'look now' }))]],
-    mind: (s) => ['His brain', [
-      note('He needs one to chat. Reminders, music, files, games and everything else work without. You can switch whenever you like: he stays the same and remembers the same things.'),
-      s.freeKey ? group(row('spark', 'Gemini', act('free'), { side: s.free ? 'in use' : 'use it' })) : el('button', { className: 'next', textContent: 'Use Gemini, for free', onclick: turn('key') }),
-      note('Needs a free key from Google. On the free plan Google may read what you send and learn from it, so don\'t tell him secrets.'),
-      group(row('talk', 'My Claude Code', act('claude'), { side: !s.claude ? 'not here yet' : s.free ? 'use it' : s.signedOut ? 'sign in' : 'in use' })),
-      note(s.claude ? 'The smartest one. Only this one can go on research trips and run commands for you. It uses your own Claude plan.' : 'The smartest one. It needs a paid Claude plan. He can get it for you: a window opens and shows every step.'),
-      s.freeKey && group(row('bye', 'Forget my Gemini key', act('unfree')))]],
+    mind: (s) => {
+      const side = (id) => (s.mind === id ? (s.signedOut ? (id === 'claude' ? 'sign in' : 'set it up') : 'in use') : s.has[id] ? 'use it' : 'set it up');
+      const one = (icon, name, id, kind, page) => (s.has[id] || !page ? row(icon, name, act(kind), { side: side(id) }) : row(icon, name, turn(page), { side: 'set it up', more: true }));
+      return ['His brain', [
+        note('He needs one to chat. Reminders, music, files, games and everything else work without. You can switch whenever you like: he stays the same.'),
+        group(one('talk', 'My Claude Code', 'claude', 'claude')),
+        note(s.claude ? 'The smartest one. Only this one can look things up on the web and run commands for you. It uses your own Claude plan.' : 'The smartest one. It needs a paid Claude plan. He can get it for you: a window opens and shows every step.'),
+        group(one('spark', 'Gemini', 'free', 'free', 'key')),
+        note('Free, with a key from Google. On the free plan Google may read what you send and learn from it, so don\'t tell him secrets.'),
+        group(row('nap', 'Without the internet', turn('local'), { side: s.small ? `${s.small.percent}%` : side('local'), more: true })),
+        note('A small brain on this PC. Private, free, slower, and it takes over when the internet is gone.'),
+        group(one('gear', 'Another one', 'own', 'other:own', 'own')),
+        note('For a key or a server of your own: OpenRouter, Groq, OpenAI, Ollama and the like.'),
+        s.freeKey || s.has.own ? group(s.freeKey && row('bye', 'Forget my Gemini key', act('unfree')), s.has.own && row('bye', 'Forget my own brain', act('unother'))) : null]];
+    },
     outfits: (s) => ['Outfits and pets', [el('div', { className: 'wardrobe' }, ...s.outfits.map(([id, label, earned]) => {
       const c = el('canvas', { width: 144, height: 144 }), g = c.getContext('2d');
       g.translate(72, 138); g.scale(0.84, 0.84);
@@ -231,7 +239,7 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
     tidy?.(); tidy = null;
     const s = state(), build = PAGES[page] ?? extras[page];
     if (!build) return menu.close();
-    const tools = { row, group, note, el, icon, act, turn, menu, onTidy: (f) => { tidy = f; } };
+    const tools = { row, group, note, el, icon, act, turn, choice, menu, onTidy: (f) => { tidy = f; } };
     const [title, parts] = build(s, data, tools);
     menu.page = page; menu.data = data;
     const head = title

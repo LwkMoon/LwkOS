@@ -2,7 +2,7 @@
 import { invoke } from './host.js';
 import { FACES } from './chat.js';
 import { play, round, breath, Ears } from './games.js';
-import { Life, Stamina, WARDROBE, opens, readDream, special } from './life.js';
+import { day, Life, Stamina, WARDROBE, opens, readDream, special } from './life.js';
 import { line } from './lines.js';
 import { scrapbook } from './scrapbook.js';
 import { ask, dress, findCity, lookOutside, report } from './weather.js';
@@ -255,17 +255,19 @@ export function createSoul({ buddy, speech, talk, settings, effects, hands, side
   // ---- Dreams ----------------------------------------------------------------
 
   async function sleepDeep(now) {
-    if (dreaming || talk.signedOut || talk.waiting || !life.sleepy(now)) return;
+    if (dreaming || talk.signedOut || talk.mind === 'local' || talk.waiting || !life.sleepy(now)) return;
     life.tried = now;
     if (!talk.spend(DREAM_COST)) return;
     dreaming = true;
     try {
       const date = new Date(now - 5 * HOUR).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
       const notes = `Your notes about ${date}:${life.summary(now)}${hands().dayNote()}`;
-      const raw = await invoke('dream', { notes, chats: Math.min(40, Math.max(6, life.fresh)), model: talk.free ? 'free' : settings.brain === 'opus' ? 'sonnet' : settings.brain });
+      const raw = await invoke('dream', { notes, chats: Math.min(40, Math.max(6, life.fresh)), model: talk.mind !== 'claude' ? talk.mind : settings.brain === 'opus' ? 'sonnet' : settings.brain });
       const d = readDream(raw), page = life.dreamed(d, now);
       if (page) { diary = [...diary, page].slice(-400); invoke('store_save', { name: 'diary', value: diary }).catch(console.error); }
       if (d?.memory.length) await invoke('memory_tidy', { facts: d.memory });
+      // What slipped by while you were talking.
+      if (d?.learned.length) await invoke('memory_add', { facts: d.learned, day: day(now) });
       keep();
     } catch (e) { console.error(e); } // A dreamless night. He tries again later.
     dreaming = false;

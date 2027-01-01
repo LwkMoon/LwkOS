@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "LwkGet button",
+  "version": "0.1.0",
+  "description": "Hands downloads, videos and links over to LwkGet on this PC.",
+  "minimum_chrome_version": "121",
+  "permissions": ["contextMenus", "cookies", "downloads", "storage", "scripting", "activeTab"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "work.js", "scripts": ["work.js"] },
+  "content_scripts": [{ "matches": ["http://*/*", "https://*/*"], "js": ["page.js"], "run_at": "document_idle", "all_frames": true }],
+  "action": { "default_title": "LwkGet", "default_popup": "popup.html" },
+  "icons": { "128": "icon.png" },
+  "browser_specific_settings": { "gecko": { "id": "button@lwkget.lwkmoon", "strict_min_version": "121.0" } }
+}

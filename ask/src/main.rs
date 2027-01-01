@@ -5,6 +5,7 @@
 
 mod android;
 mod card;
+mod links;
 mod open;
 mod window;
 
@@ -148,6 +149,7 @@ fn main() {
     let mut words = std::env::args_os().skip(1);
     match words.next().as_deref().and_then(|w| w.to_str()) {
         Some("window") => window::run(),
+        Some("remove") => open::remove(),
         Some("open") => open::run(words.next().unwrap_or_default().as_ref()),
         _ => {}
     }

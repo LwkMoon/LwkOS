@@ -442,6 +442,40 @@ pub fn same_volume(a: &Path, b: &Path) -> bool {
 /// There is only one file manager here.
 pub fn show_in_explorer(_path: &Path) {}
 
+/// LwkTurn makes other files out of them.
+pub fn can_turn() -> bool {
+    Path::new("/usr/bin/lwkturn").exists()
+}
+
+pub fn turn(files: Vec<PathBuf>) {
+    super::apps::start(Command::new("lwkturn").args(files));
+}
+
+/// A phone that was linked at some time.
+pub fn has_phone() -> bool {
+    std::fs::read_to_string(home().join(".config/kdeconnect/trusted_devices")).is_ok_and(|t| t.contains('['))
+}
+
+pub fn to_phone(files: Vec<PathBuf>) {
+    super::apps::start(Command::new("lwk").args(["phone", "send"]).args(files));
+}
+
+/// Whether the desktop opens a ring for files that are dragged with Ctrl. It does, unless it was switched off.
+pub fn ring() -> bool {
+    let dir = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));
+    let said = dir.and_then(|d| std::fs::read_to_string(d.join("lwkos/settings.json")).ok()).unwrap_or_default();
+    Path::new("/usr/bin/lwkturn").exists() && !said.split_whitespace().collect::<String>().contains("\"ring\":false")
+}
+
+pub fn can_send() -> bool {
+    Path::new("/usr/libexec/lwk-near").exists()
+}
+
+/// To any device in the same Wi-Fi.
+pub fn send(files: Vec<PathBuf>) {
+    super::apps::start(Command::new("lwkget").arg("send").args(files));
+}
+
 /// LwkOS keeps how your files were, every few hours, if the disk can do that.
 pub fn has_older(path: &Path) -> bool {
     path.strip_prefix("/home").is_ok_and(|rest| rest.components().nth(1).is_some())

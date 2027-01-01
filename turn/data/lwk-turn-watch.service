@@ -1,0 +1,11 @@
+[Unit]
+Description=Turns what lands in the folders you picked
+PartOf=graphical-session.target
+ConditionPathExists=%E/lwkturn/folders.json
+
+[Service]
+ExecStart=/usr/bin/lwkturn watch
+Nice=10
+
+[Install]
+WantedBy=graphical-session.target

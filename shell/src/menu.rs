@@ -367,10 +367,12 @@ pub fn draw(c: &mut Canvas, font: &Type, rows: &[Row], slab: Rect, cursor: Optio
             c.fill(Rect::new(slab.x + 7.0, top + 1.0, slab.w - 14.0, row.height() - 2.0), 9.0, rgb(GOLD, 0.15));
         }
         let pill = |c: &mut Canvas, text: &str| {
-            let text = font.head(text, 13.0, 130.0);
+            // Gold is for what is on.
+            let (back, ink) = if text == "off" { (rgb(CREAM, 0.1), rgb(CREAM, 0.8)) } else { (rgb(GOLD, 1.0), rgb(ON_ACCENT, 1.0)) };
+            let text = font.head(&large(text), 13.0, 130.0);
             let w = font.width(&text, 13.0) + 22.0;
-            c.fill(Rect::new(r - w, y - 11.0, w, 22.0), 11.0, rgb(GOLD, 1.0));
-            c.text_mid(font, &text, r - w / 2.0, y, 13.0, rgb(ON_ACCENT, 1.0));
+            c.fill(Rect::new(r - w, y - 11.0, w, 22.0), 11.0, back);
+            c.text_mid(font, &text, r - w / 2.0, y, 13.0, ink);
         };
         match row {
             Row::Head(text) => {
@@ -509,6 +511,12 @@ pub fn socket() -> PathBuf {
 /// Tells the running shell a word.
 pub fn tell(word: &str) -> io::Result<()> {
     UnixStream::connect(socket())?.write_all(word.as_bytes())
+}
+
+/// "normal" becomes "Normal".
+fn large(text: &str) -> String {
+    let mut all = text.chars();
+    all.next().map_or_else(String::new, |c| c.to_uppercase().chain(all).collect())
 }
 
 #[cfg(test)]

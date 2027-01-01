@@ -18,6 +18,8 @@ function parts(text) {
 export function reach(text) {
   // From the maker, and not in a box.
   if (text === null) return [{ text: 'Not in a box: it can reach what you can reach', wide: true }, { text: 'Comes straight from its maker', wide: false }];
+  // It says so itself.
+  if (Array.isArray(text)) return text.map((t) => ({ text: t, wide: false }));
   const all = parts(text), has = (key, word) => (all[`Context/${key}`] ?? []).includes(word), list = [];
   const files = (all['Context/filesystems'] ?? []).filter((f) => !f.startsWith('!'));
   for (const file of files) {

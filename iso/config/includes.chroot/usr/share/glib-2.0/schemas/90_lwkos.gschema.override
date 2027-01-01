@@ -1,5 +1,6 @@
 [org.gnome.desktop.interface]
 color-scheme='prefer-dark'
+gtk-theme='LwkMoon'
 font-name='IBM Plex Sans 10'
 document-font-name='IBM Plex Sans 11'
 monospace-font-name='JetBrains Mono 10'

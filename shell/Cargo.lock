@@ -672,6 +672,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols-plasma",
  "wayland-protocols-wlr",
+ "xkbcommon",
  "zbus",
 ]
 

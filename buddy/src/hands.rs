@@ -108,7 +108,7 @@ fn hide(on: bool) {
 pub fn snap() -> bool {
     hide(true);
     thread::sleep(Duration::from_millis(120));
-    let still = capture(None);
+    let still = capture(Of::Screen);
     hide(false);
     let still = still.map_err(|e| eprintln!("lwkbuddy: cannot look at the screen: {e}")).ok();
     let seen = still.is_some();
@@ -123,7 +123,7 @@ pub fn picture(area: crate::senses::Rect) -> Result<(String, i32, i32, f64), Str
     use gtk::gdk_pixbuf::{Colorspace, InterpType, Pixbuf};
     hide(true);
     thread::sleep(Duration::from_millis(120));
-    let still = capture(Some(area));
+    let still = capture(Of::Area(area));
     hide(false);
     let still = still.map_err(|e| format!("The screen can't be seen: {e}"))?;
     let (w, h) = (still.w as i32, still.h as i32);
@@ -136,8 +136,33 @@ pub fn picture(area: crate::senses::Rect) -> Result<(String, i32, i32, f64), Str
     Ok((glib::base64_encode(&bytes).to_string(), w, h, small))
 }
 
+/// What a picture is taken of.
+enum Of<'a> {
+    Screen,
+    Area(crate::senses::Rect),
+    /// Only this window, also when something lies over it.
+    Window(&'a str),
+}
+
+/// For the live mode: a light jpeg as text, and a tiny gray one to tell whether something changed.
+pub fn glimpse(window: Option<&str>, widest: i32) -> Result<(String, Vec<u8>), String> {
+    use gtk::gdk_pixbuf::{Colorspace, InterpType, Pixbuf};
+    let still = capture(window.map_or(Of::Screen, Of::Window)).map_err(|e| e.to_string())?;
+    let (w, h) = (still.w as i32, still.h as i32);
+    let all = Pixbuf::from_bytes(&glib::Bytes::from_owned(still.data), Colorspace::Rgb, true, 8, w, h, w * 4);
+    let small = (f64::from(widest) / f64::from(w)).min(1.0);
+    let size = |v: i32| ((f64::from(v) * small).round() as i32).max(1);
+    let little = all.scale_simple(size(w), size(h), InterpType::Bilinear).ok_or("no room for a picture")?;
+    let bytes = little.save_to_bufferv("jpeg", &[("quality", "70")]).map_err(|e| e.to_string())?;
+    let tiny = little.scale_simple(96, 54, InterpType::Bilinear).ok_or("no room for a picture")?;
+    let (row, channels) = (tiny.rowstride() as usize, tiny.n_channels() as usize);
+    let data = tiny.read_pixel_bytes();
+    let gray = (0..54).flat_map(|y| (0..96).map(move |x| y * row + x * channels)).filter_map(|i| data.get(i + 1).copied()).collect();
+    Ok((glib::base64_encode(&bytes).to_string(), gray))
+}
+
 /// KWin only does this for programs whose desktop file asks for it.
-fn capture(area: Option<crate::senses::Rect>) -> Result<Still, Box<dyn Error>> {
+fn capture(of: Of) -> Result<Still, Box<dyn Error>> {
     const NAME: &str = "org.kde.KWin.ScreenShot2";
     let bus = Connection::session()?;
     let options = HashMap::from([("native-resolution", Any::from(true))]);
@@ -145,9 +170,10 @@ fn capture(area: Option<crate::senses::Rect>) -> Result<Still, Box<dyn Error>> {
     ours.set_read_timeout(Some(Duration::from_secs(5)))?;
     let pipe = Fd::from(theirs.as_fd());
     let path = "/org/kde/KWin/ScreenShot2";
-    let answer = match area {
-        None => bus.call_method(Some(NAME), path, Some(NAME), "CaptureActiveScreen", &(options, pipe))?,
-        Some(a) => {
+    let answer = match of {
+        Of::Screen => bus.call_method(Some(NAME), path, Some(NAME), "CaptureActiveScreen", &(options, pipe))?,
+        Of::Window(id) => bus.call_method(Some(NAME), path, Some(NAME), "CaptureWindow", &(id, options, pipe))?,
+        Of::Area(a) => {
             let size = (a.w.unsigned_abs(), a.h.unsigned_abs());
             bus.call_method(Some(NAME), path, Some(NAME), "CaptureArea", &(a.x, a.y, size.0, size.1, options, pipe))?
         }

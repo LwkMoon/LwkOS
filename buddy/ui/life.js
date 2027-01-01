@@ -300,6 +300,7 @@ export function readDream(raw) {
   const out = {
     diary: clean(d.diary, 1200), dream: clean(d.dream, 170), lines,
     pictures: list(d.pictures).filter((p) => PICTURES.includes(p)).slice(0, 3),
+    learned: list(d.learned).map((m) => clean(m, 200).replace(/\n/g, ' ').replace(/^-\s*/, '')).filter((m) => m.length > 5).slice(0, 5),
     memory: list(d.memory).map((m) => clean(m, 240).replace(/\n/g, ' ').replace(/^-\s*/, '')).filter(Boolean),
   };
   return out.diary || out.dream || lines.length ? out : null;

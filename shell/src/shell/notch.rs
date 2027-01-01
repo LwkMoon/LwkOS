@@ -2,11 +2,13 @@
 
 use super::*;
 use crate::air::{self, Air};
+use crate::frames::{Frames, LOOK, may_be_game};
 use crate::menu::Side;
 use crate::music;
-use crate::notch::{HEIGHT, Press, Shown, WIDTH};
+use crate::notch::{Ask, HEIGHT, Mind, Press, Shown, WIDTH};
 use crate::notices::{Notice, Said};
 use crate::settings::NOTCH_PAGE;
+use crate::settings::PLAYS;
 use crate::today::{self, Told, Wish};
 
 /// How long the cursor rests on it before it opens.
@@ -18,6 +20,9 @@ const LEAVE: Duration = Duration::from_millis(350);
 const WAVE: Duration = Duration::from_millis(40);
 /// The number of the message about the empty battery. No app gets that high.
 const EMPTY: u32 = u32::MAX;
+
+/// So long he is believed to be at something without saying so again.
+const BUSY: Duration = Duration::from_secs(100);
 
 /// What the notch waits for.
 #[derive(Default)]
@@ -34,7 +39,7 @@ impl Shell {
         if !self.settings.clipboard {
             self.notch.clips.clear();
         }
-        if !self.notch.tab.exists(self.settings.clipboard, self.settings.files, self.settings.today) {
+        if !self.notch.tab.exists(self.settings.clipboard, self.settings.files, self.settings.today, self.settings.phone) {
             self.notch.show(Tab::Home);
         }
         if self.island.is_none() {
@@ -96,7 +101,62 @@ impl Shell {
         self.settings.auto_hide && !self.settings.top_bar && self.windows.iter().any(|w| w.about.covers(mid - 150, mid + 150, 28))
     }
 
+    /// Over a game and under a question it lies over everything.
+    pub(super) fn level(&self) {
+        if let Some(sheet) = &self.island {
+            let over = self.notch.ask.is_some() || self.notch.typing.is_some() || self.frames.is_some() || self.notch.live();
+            sheet.layer.set_layer(if over { Layer::Overlay } else { Layer::Top });
+            sheet.layer.commit();
+        }
+    }
+
+    fn game(&self) -> bool {
+        self.windows.iter().any(|w| w.about.fills() && may_be_game(&w.about.app))
+    }
+
+    fn plays(&self) -> bool {
+        self.settings.fps && self.game()
+    }
+
+    /// Game mode: notifications wait, the screen stays on, and the PC gives what it has.
+    fn game_mode(&mut self) {
+        let on = self.settings.gaming && self.game();
+        if PLAYS.swap(on, Ordering::Relaxed) != on {
+            eprintln!("lwkshell: game mode {}", if on { "begins" } else { "ends" });
+            self.settings.apply_power();
+        }
+    }
+
+    /// Starts to count when a game fills the screen, and stops after it.
+    fn count(&mut self) {
+        if self.frames.is_some() || self.island.is_none() || !self.plays() {
+            return;
+        }
+        let set = self.handle.insert_source(Timer::from_duration(LOOK), |_, _, shell: &mut Shell| {
+            let plays = shell.plays();
+            let style = shell.settings.fps_style;
+            let meter = shell.frames.as_mut().filter(|_| plays).and_then(|f| f.look(style));
+            shell.notch.measure(&shell.font, meter);
+            if !plays {
+                shell.frames = None;
+                shell.level();
+            }
+            shell.dirty_notch();
+            shell.show();
+            if plays { TimeoutAction::ToDuration(LOOK) } else { TimeoutAction::Drop }
+        });
+        if set.is_ok() {
+            self.frames = Some(Frames::new());
+            self.level();
+        }
+    }
+
     pub(super) fn show_notch(&mut self) -> Fallible<()> {
+        self.game_mode();
+        self.count();
+        if self.notch.typing.is_some() && !matches!(self.notch.pop, Some(Pop::Notice(_))) {
+            self.stop_typing();
+        }
         let Some(mut sheet) = self.island.take() else { return Ok(()) };
         let result = self.draw_notch(&mut sheet);
         self.island = Some(sheet);
@@ -107,7 +167,12 @@ impl Shell {
         if !sheet.ready() || sheet.waiting {
             return Ok(());
         }
-        let busy = self.notch.open || self.notch.pop.is_some() || self.peek;
+        // His question comes back after whatever was in front of it.
+        if let (false, None, Some(ask)) = (self.notch.open, &self.notch.pop, &self.notch.ask) {
+            self.notch.pop = Some(Pop::Ask(ask.clone()));
+            sheet.dirty = true;
+        }
+        let busy = self.notch.open || self.notch.pop.is_some() || self.peek || self.notch.meter.is_some() || self.notch.live();
         let away = !busy && (!self.settings.notch || self.covered());
         sheet.dirty |= away != self.notch.away;
         self.notch.away = away;
@@ -135,6 +200,7 @@ impl Shell {
             github: &self.settings.github,
             builds: self.builds.as_deref(),
             city: self.settings.place.is_some(),
+            phones: self.settings.phone.then_some(&self.phone.all[..]),
         };
         let c = self.notch.draw(&shown, sheet.scale).ok_or("no room for the notch")?;
         // What was there has to go as well.
@@ -148,8 +214,9 @@ impl Shell {
 
     fn waves(&self) -> bool {
         self.settings.wave
-            && self.track.as_ref().is_some_and(|t| t.playing)
+            && (self.notch.mind.is_some() || self.track.as_ref().is_some_and(|t| t.playing))
             && !(self.notch.open || self.notch.away || self.notch.pop.is_some())
+            && (self.notch.meter.is_none() || self.notch.mind.is_some())
     }
 
     fn start_wave(&mut self) {
@@ -170,12 +237,69 @@ impl Shell {
 
     /// Once a second.
     pub(super) fn tick_notch(&mut self) {
+        let (came, left) = self.pads.news();
+        if self.settings.pads {
+            for (pad, on) in left.iter().map(|p| (p, false)).chain(came.iter().map(|p| (p, true))) {
+                self.pop(Pop::Pad(pad.name.clone(), on, pad.battery().filter(|_| on)));
+            }
+        }
         if let Some(pop) = self.notch.time_is_up() {
             self.pop(pop);
+        }
+        if self.notch.mind.as_ref().is_some_and(|m| m.2.elapsed() > BUSY) {
+            self.notch.mind = None;
+            self.level();
+            self.dirty_notch();
         }
         if self.notch.open || self.notch.timer.runs() {
             self.dirty_notch();
         }
+    }
+
+    /// The buddy has a question, or none any more. It lies over everything, a film as well.
+    pub(super) fn hear_ask(&mut self, told: &str) {
+        let v: serde_json::Value = serde_json::from_str(told).unwrap_or_default();
+        let text = |k: &str| v[k].as_str().unwrap_or("");
+        self.notch.ask =
+            (!text("id").is_empty()).then(|| Ask::new(&self.font, text("id"), text("title"), text("text"), v["later"] == true));
+        if let Some(ask) = &mut self.notch.ask {
+            ask.say = v["say"] == true;
+        }
+        if matches!(self.notch.pop, Some(Pop::Ask(_))) {
+            self.notch.pop = None;
+        }
+        self.level();
+        if self.notch.ask.is_some() {
+            (self.notch.open, self.notch.pop, self.dates) = (false, None, Dates::default());
+            self.sound(crate::sounds::Sound::Notice);
+            // Its buttons wake up a little later.
+            self.dates.ends = None;
+            self.dates.shuts = self.at(Ask::PAUSE);
+        }
+        self.dirty_notch();
+    }
+
+    /// What he is doing: listening, thinking, or working in an app.
+    pub(super) fn hear_mind(&mut self, told: &str) {
+        let (word, place) = told.split_once(' ').unwrap_or((told, ""));
+        self.notch.mind = Mind::parse(word).map(|m| (m, place.chars().take(40).collect(), Instant::now()));
+        self.level();
+        self.dirty_notch();
+    }
+
+    fn say(&mut self, yes: Option<bool>) {
+        if self.notch.ask.as_ref().is_none_or(|a| !a.ready()) {
+            return;
+        }
+        let Some(ask) = self.notch.ask.take() else { return };
+        self.notch.pop = None;
+        self.level();
+        let word = match yes {
+            Some(true) => "yes",
+            Some(false) => "no",
+            None => "later",
+        };
+        super::spawn(Command::new("lwkbuddy").arg(format!("card {word} {}", ask.id)));
     }
 
     pub(super) fn pop(&mut self, pop: Pop) {
@@ -183,15 +307,18 @@ impl Shell {
         if self.notch.open && self.notch.cursor.is_some() {
             return;
         }
+        let quiet = self.settings.quiet || PLAYS.load(Ordering::Relaxed);
         let allowed = match &pop {
             Pop::Notice(n) if n.id == EMPTY => true,
-            Pop::Notice(_) => self.settings.notices && !self.settings.quiet,
+            Pop::Notice(_) => self.settings.notices && !quiet,
             Pop::Battery(percent, false) if *percent <= 20 => self.settings.pops,
             Pop::Timer(_) => true,
-            p => self.settings.pops && (p.own() || !self.settings.quiet),
+            p => self.settings.pops && (p.own() || !quiet),
         };
         // The answer to a key does not push away a message.
-        let taken = matches!(&self.notch.pop, Some(Pop::Notice(n)) if n.urgent) && !matches!(pop, Pop::Notice(_));
+        let taken = self.notch.typing.is_some()
+            || self.notch.ask.is_some() && !matches!(&pop, Pop::Notice(n) if n.id == EMPTY)
+            || matches!(&self.notch.pop, Some(Pop::Notice(n)) if n.urgent) && !matches!(pop, Pop::Notice(_));
         if !allowed || taken {
             return;
         }
@@ -214,7 +341,7 @@ impl Shell {
                 self.dates.shuts = None;
                 if clickable {
                     self.dates.ends = None;
-                } else if !self.notch.open {
+                } else if !self.notch.open && !self.notch.live() {
                     self.dates.opens = self.at(if self.notch.away { DWELL } else { HOVER });
                 }
             }
@@ -223,7 +350,7 @@ impl Shell {
                 if self.notch.open || self.peek {
                     self.dates.shuts = self.at(LEAVE);
                 }
-                if clickable && self.notch.pop.as_ref().is_some_and(|p| p.stays().is_some()) {
+                if clickable && self.notch.typing.is_none() && self.notch.pop.as_ref().is_some_and(|p| p.stays().is_some()) {
                     self.dates.ends = self.at(Duration::from_secs(2));
                 }
             }
@@ -239,6 +366,14 @@ impl Shell {
         (self.notch.open, self.notch.pop) = (true, None);
         self.dates = Dates::default();
         self.dirty_notch();
+    }
+
+    /// A pop-up stays while somebody is at it, and leaves soon after.
+    pub(super) fn hold_pop(&mut self) {
+        self.dates = Dates::default();
+    }
+    pub(super) fn let_pop_go(&mut self) {
+        self.dates.ends = self.at(Duration::from_secs(4));
     }
 
     /// Closes it a little later.
@@ -263,6 +398,11 @@ impl Shell {
             self.notch.open = false;
             return self.toggle(Kind::Switches(NOTCH_PAGE));
         }
+        // While he listens all the time, one click is enough to end it.
+        if self.notch.live() && !self.notch.open && self.notch.pop.is_none() {
+            super::spawn(Command::new("lwkbuddy").arg("live:off"));
+            return;
+        }
         let Some(press) = self.notch.under(x, y).filter(|_| self.notch.open || self.notch.pop.is_some()) else {
             if !self.notch.open && self.settings.notch {
                 (self.notch.open, self.notch.pop) = (true, None);
@@ -275,6 +415,9 @@ impl Shell {
             let ids: Vec<u32> = self.notch.notices.iter().map(|n| n.id).collect();
             ids.into_iter().for_each(|id| self.answer(id, None));
         }
+        if press == Press::Tab(Tab::Phone) {
+            self.hear_phone_word("");
+        }
         if self.notch.press(&press) {
             if matches!(press, Press::Unshelve(_) | Press::UnshelveAll) {
                 crate::files::save(&self.notch.files);
@@ -282,6 +425,7 @@ impl Shell {
             return;
         }
         match press {
+            Press::Say(yes) if button == LEFT_BUTTON => self.say(yes),
             Press::Quiet => {
                 self.settings.quiet = !self.settings.quiet;
                 self.save();
@@ -299,6 +443,10 @@ impl Shell {
                     music::seek(track, to);
                 }
             }
+            Press::Write(id) => self.start_typing(id),
+            Press::Send(_) => self.send_answer(),
+            Press::Phone(deed) => self.with_phone(deed),
+            Press::Notice(id) if self.notch.can_answer(id) => self.start_typing(id),
             Press::Notice(id) => {
                 let notice = self.notch.notices.iter().find(|n| n.id == id).cloned();
                 let notice = notice.or(if let Some(Pop::Notice(n)) = &self.notch.pop { Some(n.clone()) } else { None });
@@ -340,7 +488,7 @@ impl Shell {
         }
     }
 
-    fn answer(&mut self, id: u32, action: Option<&str>) {
+    pub(super) fn answer(&mut self, id: u32, action: Option<&str>) {
         if let Some(voice) = &self.voice {
             if let Some(action) = action {
                 voice.clicked(id, action);
@@ -398,8 +546,8 @@ impl Shell {
         match said {
             Said::New(mut notice) => {
                 notice.time = settings::time(self.settings.twelve, false);
-                self.notch.keep(notice.clone());
-                self.pop(Pop::Notice(notice));
+                self.notch.keep((*notice).clone());
+                self.pop(Pop::Notice(*notice));
             }
             Said::Gone(id) => self.notch.drop(id),
         }
@@ -431,6 +579,7 @@ impl Shell {
                     stays: None,
                     brief: true,
                     time: settings::time(self.settings.twelve, false),
+                    ..Notice::default()
                 }));
             } else if plugs && matches!(&self.notch.pop, Some(Pop::Notice(n)) if n.id == EMPTY) {
                 self.notch.drop(EMPTY);

@@ -25,6 +25,10 @@ lwkmonitor
 lwkstore
 lwksettings
 lwkvault
+lwkget
+lwkturn
+lwkpaper
+lwkplay
 lwkexplorer
 lwkask
 kwin-wayland
@@ -78,8 +82,19 @@ xdg-desktop-portal-gtk
 power-profiles-daemon
 upower
 
+# Lets games and Steam use the controllers of all makers
+steam-devices
+
 # More room in the memory, by compressing what is not used right now
 systemd-zram-generator
+
+# The phone: messages, files and the battery, and then its screen in a window.
+# scrcpy is in the backports of Debian, which nothing else is taken from.
+kdeconnect
+scrcpy
+adb
+android-sdk-platform-tools-common
+avahi-utils
 
 # Printers, found by themselves
 cups

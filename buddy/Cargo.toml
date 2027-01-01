@@ -14,6 +14,7 @@ gtk-layer-shell = { version = "0.8", features = ["v0_6"] }
 javascriptcore-rs = "1.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+soup3 = "0.5"
 wayland-client = "0.31"
 wayland-protocols-plasma = { version = "0.3", features = ["client"] }
 webkit2gtk = { version = "2.0", features = ["v2_40"] }

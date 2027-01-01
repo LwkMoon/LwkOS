@@ -5,8 +5,6 @@
 
 const NAME = /^(picture[ -]in[ -]picture|video pop-?out)$/i;
 const GAP = 16;
-// The dock with the air around it.
-const DOCK = 76;
 
 // What a small window was like before.
 const before = new Map();
@@ -56,6 +54,18 @@ function isSmall(window) {
     return before.has(window.internalId.toString());
 }
 
+// A window that fills the screen is told to make room for the dock while you are on another desktop. It only
+// does so once it is seen again, and by then the dock is gone. Then it would stay too short.
+function stretch(window) {
+    if (!window.normalWindow || !window.resizeable || window.fullScreen || window.minimized || window.move || window.resize || isSmall(window)) {
+        return;
+    }
+    const all = room(window), at = window.frameGeometry;
+    if (at.x === all.x && at.y === all.y && at.width === all.width && at.height < all.height && at.height > all.height - 100) {
+        put(window, all.x, all.y, all.width, all.height);
+    }
+}
+
 function watch(window) {
     if (!window.normalWindow && !NAME.test(window.caption)) {
         return;
@@ -72,6 +82,7 @@ function watch(window) {
         if (isSmall(window) && !window.move && !window.resize && (now.width !== old.width || now.height !== old.height)) {
             settle(window);
         }
+        stretch(window);
     });
     window.interactiveMoveResizeFinished.connect(() => {
         if (isSmall(window)) {
@@ -87,7 +98,8 @@ function clearDock(window) {
     if (!window.normalWindow || !window.moveable || window.transient || window.fullScreen || window.output !== first || isSmall(window)) {
         return;
     }
-    const all = room(window), at = window.frameGeometry, free = all.height - DOCK;
+    // The room is without the dock already, because the dock keeps its space free.
+    const all = room(window), at = window.frameGeometry, free = all.height;
     // One that is as wide as the screen wants all of it.
     if (at.width >= all.width - 20 || at.y + at.height <= all.y + free) {
         return;
@@ -95,6 +107,35 @@ function clearDock(window) {
     const height = window.resizeable ? Math.min(at.height, Math.max(free, 400)) : at.height;
     put(window, at.x, all.y + Math.max(0, (free - height) / 2), at.width, height);
 }
+
+// The screen has less room than before: everything got larger, or another screen was unplugged.
+// What sticks out comes back in.
+function fit(window) {
+    if (!window.normalWindow || !window.moveable || !window.resizeable || window.fullScreen || window.minimized || isSmall(window)) {
+        return;
+    }
+    const all = room(window), at = window.frameGeometry;
+    const width = Math.min(at.width, all.width), height = Math.min(at.height, all.height);
+    const x = Math.min(Math.max(at.x, all.x), all.x + all.width - width), y = Math.min(Math.max(at.y, all.y), all.y + all.height - height);
+    // One that fills the screen is taken care of already.
+    if ((x !== at.x || y !== at.y || width !== at.width || height !== at.height) && at.width < all.width + 400) {
+        put(window, x, y, width, height);
+    }
+}
+
+// The bar and the dock take their places a moment later.
+const later = new QTimer();
+later.singleShot = true;
+later.interval = 700;
+later.timeout.connect(() => workspace.windowList().forEach(fit));
+workspace.virtualScreenSizeChanged.connect(() => later.start());
+
+// The same once more when everything has come to rest.
+const back = new QTimer();
+back.singleShot = true;
+back.interval = 400;
+back.timeout.connect(() => workspace.windowList().forEach(stretch));
+workspace.currentDesktopChanged.connect(() => back.start());
 
 workspace.windowList().forEach(watch);
 workspace.windowAdded.connect(window => {
