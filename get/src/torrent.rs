@@ -46,8 +46,16 @@ pub fn get(job: &Job, rules: &Rules, live: &Live) -> Result<End, String> {
         });
     }
     let mut why = String::new();
+    let mut all = false;
     loop {
         match lines.recv_timeout(Duration::from_millis(200)) {
+            // It has everything, and would go on giving for ever.
+            Ok(line) if line.trim().starts_with("[#") && line.contains(" SEED(") => {
+                live.got.store(live.size.load(Relaxed), Relaxed);
+                end(&mut child);
+                all = true;
+                break;
+            }
             Ok(line) => hear(&line, live, &mut why),
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(_) => break,
@@ -57,7 +65,7 @@ pub fn get(job: &Job, rules: &Rules, live: &Live) -> Result<End, String> {
             return Ok(End::Stopped);
         }
     }
-    let good = child.wait().is_ok_and(|s| s.success());
+    let good = all || child.wait().is_ok_and(|s| s.success());
     put(&live.word, "");
     if good {
         // The first file in it. What belongs to the torrent is the folder below ours.

@@ -271,6 +271,9 @@ impl Hub {
                     return;
                 }
                 (job.state, job.why, job.ended) = (State::Failed, why, now());
+                if job.got == 0 && job.kind == Kind::File {
+                    let _ = fs::remove_file(part(job));
+                }
             }
         }
         let job = job.clone();
@@ -609,12 +612,13 @@ fn see(url: &str) -> Result<Value, String> {
         v["picture"] = json!(picture);
         return Ok(with_url(v));
     }
+    media?;
     // No video. Perhaps there are files on it.
-    match (grab::page(&url), media) {
-        (Ok(v), _) if v["list"].as_array().is_some_and(|l| !l.is_empty()) => Ok(with_url(v)),
-        (_, Err(why)) => Err(why),
-        (Err(why), _) => Err(why),
-        _ => Err("There is nothing to download on this page.".into()),
+    let v = grab::page(&url)?;
+    if v["list"].as_array().is_some_and(|l| !l.is_empty()) {
+        Ok(with_url(v))
+    } else {
+        Err("There is nothing to download on this page.".into())
     }
 }
 

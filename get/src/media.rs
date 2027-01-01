@@ -120,7 +120,8 @@ pub fn on(url: &str, rules: &Rules) -> Result<Option<Value>, String> {
     if out.0 {
         return Ok(serde_json::from_str::<Value>(&out.1).ok().and_then(|v| sheet(&v)));
     }
-    if out.2.contains("Unsupported URL") || out.2.contains("is not a valid URL") {
+    // It only looked at the page like at any other. A site it knows says why it does not work.
+    if out.2.contains("Unsupported URL") || out.2.contains("is not a valid URL") || out.2.contains("ERROR: [generic]") {
         return Ok(None);
     }
     Err(people(&out.2))
