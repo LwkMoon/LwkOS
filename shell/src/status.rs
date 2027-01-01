@@ -77,7 +77,11 @@ pub fn battery(dir: &Path) -> Option<(u8, bool)> {
         word(d.join("type")).as_deref() == Some("Battery") && word(d.join("scope")).as_deref() != Some("Device")
     })?;
     let percent = number(own.join("capacity"))?.clamp(0.0, 100.0) as u8;
-    Some((percent, matches!(word(own.join("status")).as_deref(), Some("Charging" | "Full" | "Not charging"))))
+    // One that is full enough may say it is used, although the cable is in.
+    let cable = folders(dir)
+        .into_iter()
+        .any(|d| word(d.join("type")).as_deref() == Some("Mains") && number(d.join("online")).is_some_and(|n| n > 0.0));
+    Some((percent, cable || matches!(word(own.join("status")).as_deref(), Some("Charging" | "Full" | "Not charging"))))
 }
 
 fn sound() -> Option<(f32, bool)> {
@@ -179,6 +183,8 @@ mod tests {
             ],
         );
         assert_eq!(battery(&dir), Some((81, false)));
+        fs::write(dir.join("AC/online"), "1\n").unwrap();
+        assert_eq!(battery(&dir), Some((81, true)));
         fs::remove_dir_all(&dir).unwrap();
         assert_eq!(battery(&dir), None);
     }
