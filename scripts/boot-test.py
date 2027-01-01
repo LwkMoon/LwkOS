@@ -692,7 +692,7 @@ def looks():
     """Colors, icons, and a wallpaper that lives."""
     def busy(seconds=8):
         """How much of one processor the desktop takes."""
-        ticks = lambda: int(inside("awk '{print $14 + $15 + $16 + $17}' /proc/$(pgrep -x lwkshell)/stat") or 0)
+        ticks = lambda: int(inside("awk '{print $14 + $15 + $16 + $17}' /proc/$(pgrep -o -x lwkshell)/stat") or 0)
         before = ticks()
         time.sleep(seconds)
         return (ticks() - before) / seconds
@@ -2727,6 +2727,11 @@ lwkturn to pdf ~/Papers/letter.md
         time.sleep(0.2)
         move(702, 400)
         time.sleep(1)
+        # No hand is ever quite still, and only that tells the ring what hangs over it.
+        for x, y in ((703, 401), (704, 400), (702, 400)):
+            move(x, y)
+            time.sleep(0.1)
+        time.sleep(0.5)
         open_ring = shot(f"{name}-ring")
         for i in range(1, 6):
             move(702 + spot[0] * i / 5, 400 + spot[1] * i / 5)
