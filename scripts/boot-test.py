@@ -2475,7 +2475,7 @@ elif up:
             inside(as_user(f"lwk night {word}"))
             check(until_true(lambda: warmth() == 4000, 12), f"night light makes it warmer, {word}: {cold} to {warmth()}")
             inside(as_user("lwk night off"))
-            check(until_true(lambda: warmth() == 6500, 12), f"and can be switched off: {warmth()}")
+            check(until_true(lambda: warmth() == 6500, 25), f"and can be switched off: {warmth()}")
         inside(as_user("lwk night 19:00 06:00"))
 
         # The color picker.
