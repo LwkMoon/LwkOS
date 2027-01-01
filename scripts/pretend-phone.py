@@ -72,8 +72,21 @@ def talk(plain):
     def send(data):
         with lock:
             line.sendall(data)
+    def heard_lines():
+        # With a time limit, because some versions of Python let nobody send while somebody waits to hear.
+        rest = b""
+        while True:
+            try:
+                part = line.recv(65536)
+            except TimeoutError:
+                continue
+            if not part:
+                return
+            *whole, rest = (rest + part).split(b"\n")
+            yield from (w.decode() for w in whole)
     # Since version 8 both say who they are once more, where nobody can listen.
     send(identity())
+    line.settimeout(0.2)
     note("linked up")
     def speak():
         done = 0
@@ -88,7 +101,7 @@ def talk(plain):
             done = len(lines)
             time.sleep(0.2)
     threading.Thread(target=speak, daemon=True).start()
-    for text in line.makefile("r"):
+    for text in heard_lines():
         note(text.strip())
         heard = json.loads(text)
         body = heard.get("body", {})
