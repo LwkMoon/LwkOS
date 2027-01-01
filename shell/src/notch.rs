@@ -3,6 +3,7 @@
 
 use crate::clips::Clip;
 use crate::files::Held;
+use crate::frames::{Meter, POINTS, Style};
 use crate::icons::Shelf;
 use crate::launcher::icon_on_tile;
 use crate::menu::Wanted;
@@ -36,6 +37,10 @@ const BODY: f32 = 38.0;
 const KEPT: usize = 40;
 const ROWS: usize = 4;
 const ROW: f32 = 48.0;
+/// How smooth a game runs: the line, and the room around it and between the parts.
+const GRAPH: (f32, f32) = (84.0, 14.0);
+const ROOM: f32 = 15.0;
+const BETWEEN: f32 = 13.0;
 /// The shelf: files in a line, lines, and the room for one.
 const COLUMNS: usize = 5;
 const LINES: usize = 2;
@@ -340,6 +345,8 @@ pub struct Notch {
     pub ask: Option<Ask>,
     /// What he is doing, in which app, and when he last said so.
     pub mind: Option<(Mind, String, Instant)>,
+    /// How smooth the game in front runs, and how much room that takes.
+    pub meter: Option<(Meter, f32)>,
     /// The newest first.
     pub notices: Vec<Notice>,
     /// How many came since somebody looked.
@@ -369,6 +376,7 @@ impl Default for Notch {
             pop: None,
             ask: None,
             mind: None,
+            meter: None,
             notices: Vec::new(),
             unread: 0,
             clips: Vec::new(),
@@ -381,6 +389,50 @@ impl Default for Notch {
             born: Instant::now(),
         }
     }
+}
+
+/// A piece of what it shows over a game, with the room it needs.
+enum Piece {
+    Fps(String, f32, f32),
+    Line,
+    Word(&'static str, String, f32, f32),
+}
+
+impl Piece {
+    fn wide(&self) -> f32 {
+        match self {
+            Piece::Fps(_, number, name) => number + 5.0 + name,
+            Piece::Line => GRAPH.0,
+            Piece::Word(_, _, name, value) => name + 5.0 + value,
+        }
+    }
+}
+
+fn pieces(font: &Type, meter: &Meter) -> Vec<Piece> {
+    // As wide as the widest of its length, so that nothing trembles while it counts.
+    let room = |text: &str, size: f32| font.width(&text.replace(|c: char| c.is_ascii_digit(), "0"), size);
+    let fps = meter.fps.to_string();
+    let mut all = vec![Piece::Fps(fps.clone(), room(&format!("{fps:0>2}"), 15.0), font.width("FPS", 9.5))];
+    if meter.style != Style::Number {
+        all.push(Piece::Line);
+    }
+    if let (Style::All, Some((cpu, ram))) = (meter.style, meter.pc) {
+        for (name, value) in [("CPU", format!("{cpu}%")), ("RAM", format!("{ram:.1} GB"))] {
+            let wide = room(&format!("{value:0>3}"), 12.5);
+            all.push(Piece::Word(name, value, font.width(name, 9.5), wide));
+        }
+    }
+    all
+}
+
+/// The line, from left to right. It starts at the right end and moves on from there.
+fn graph(line: &[f32], r: Rect) -> Vec<(f32, f32)> {
+    let high = line.iter().copied().fold(30.0, f32::max);
+    // Small changes stay small, and a dip is one.
+    let low = line.iter().copied().fold(high * 0.5, f32::min);
+    let step = r.w / (POINTS - 1) as f32;
+    let from = r.x + r.w - step * line.len().saturating_sub(1) as f32;
+    line.iter().enumerate().map(|(i, v)| (from + step * i as f32, r.y + r.h * (1.0 - (v - low) / (high - low)))).collect()
 }
 
 /// Flush with the edge of the screen: round at the bottom, with small ears
@@ -422,8 +474,22 @@ impl Notch {
         match &self.pop {
             _ if self.open => (WIDE, self.tab.height()),
             Some(p) => p.size(),
+            None if self.counts() => (self.meter.as_ref().map_or(SMALL.0, |m| m.1), SMALL.1),
             None => (SMALL.0 + if track || self.timer.runs() || self.mind.is_some() { MORE } else { 0.0 }, SMALL.1),
         }
+    }
+
+    /// It shows a game how smooth it runs, and nothing else.
+    fn counts(&self) -> bool {
+        self.meter.is_some() && self.mind.is_none() && self.pop.is_none() && !self.open
+    }
+
+    pub fn measure(&mut self, font: &Type, meter: Option<Meter>) {
+        self.meter = meter.map(|m| {
+            let parts = pieces(font, &m);
+            let wide = parts.iter().map(Piece::wide).sum::<f32>() + BETWEEN * (parts.len() - 1) as f32 + 2.0 * ROOM;
+            (m, wide.ceil())
+        });
     }
 
     /// One step of the springs. True while it moves.
@@ -442,6 +508,10 @@ impl Notch {
         let mid = WIDTH as f32 / 2.0;
         if self.away {
             return Rect::new(mid - 150.0, 0.0, 300.0, 2.0);
+        }
+        // Every click belongs to the game.
+        if self.counts() {
+            return Rect::default();
         }
         Rect::new(mid - self.w.x / 2.0, 0.0, self.w.x, (self.top.x + self.h.x).max(2.0))
     }
@@ -606,7 +676,32 @@ impl Notch {
         Some(c)
     }
 
+    fn meter(&self, c: &mut Canvas, shown: &Shown, meter: &Meter, r: Rect) {
+        let y = r.cy();
+        let parts = pieces(shown.font, meter);
+        let all = parts.iter().map(Piece::wide).sum::<f32>() + BETWEEN * (parts.len() - 1) as f32;
+        let mut x = r.cx() - all / 2.0;
+        for part in &parts {
+            match part {
+                Piece::Fps(number, room, _) => {
+                    let wide = shown.font.width(number, 15.0);
+                    c.text(shown.font, number, x + room - wide, y, 15.0, rgb(CREAM, 1.0));
+                    c.text(shown.font, "FPS", x + room + 5.0, y + 1.0, 9.5, rgb(AMBER, 1.0));
+                }
+                Piece::Line => c.line(&graph(&meter.line, Rect::new(x, y - GRAPH.1 / 2.0, GRAPH.0, GRAPH.1)), 1.6, rgb(GOLD, 1.0)),
+                Piece::Word(name, value, room, _) => {
+                    c.text(shown.font, name, x, y + 1.0, 9.5, rgb(AMBER, 1.0));
+                    c.text(shown.font, value, x + room + 5.0, y, 12.5, rgb(CREAM, 1.0));
+                }
+            }
+            x += part.wide() + BETWEEN;
+        }
+    }
+
     fn small(&self, c: &mut Canvas, shown: &Shown, r: Rect) {
+        if let (Some((meter, _)), true) = (&self.meter, self.counts()) {
+            return self.meter(c, shown, meter, r);
+        }
         let mut right = r.x + r.w - 10.0;
         let mut dot = |on: bool, ink: u32| {
             if on {
@@ -1486,6 +1581,35 @@ mod tests {
             }
         });
         assert_eq!(Mind::parse("off"), None);
+    }
+
+    #[test]
+    fn counts_over_a_game() {
+        with(None, |shown| {
+            let mut wide = Vec::new();
+            for style in [Style::Number, Style::Line, Style::All] {
+                let mut n = Notch::default();
+                let meter = Meter { style, fps: 58, line: vec![58.0, 20.0, 60.0], pc: (style == Style::All).then_some((41, 3.1)) };
+                n.measure(shown.font, Some(meter));
+                settled(&mut n, true);
+                assert!(n.draw(shown, 1).is_some() && !n.touch().has(WIDTH as f32 / 2.0, 1.0));
+                wide.push(n.w.x);
+                // His question and what he does are more important.
+                n.mind = Some((Mind::Thinks, String::new(), Instant::now()));
+                settled(&mut n, true);
+                assert!(n.touch().has(WIDTH as f32 / 2.0, 1.0));
+            }
+            assert!(wide[0] < wide[1] && wide[1] < wide[2] && wide[2] < WIDTH as f32, "{wide:?}");
+        });
+    }
+
+    #[test]
+    fn a_stutter_is_a_dip() {
+        let r = Rect::new(0.0, 0.0, 84.0, 14.0);
+        let line = graph(&[60.0, 58.0, 20.0, 60.0], r);
+        assert!(line.iter().all(|p| (0.0..=84.0).contains(&p.0) && (0.0..=14.0).contains(&p.1)));
+        assert!(line[1].1 < 2.0 && line[2].1 == 14.0 && line[3] == (84.0, 0.0), "{line:?}");
+        assert!(graph(&[], r).is_empty());
     }
 
     #[test]

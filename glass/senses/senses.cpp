@@ -9,6 +9,7 @@
 
 #include <QFile>
 #include <QStandardPaths>
+#include <algorithm>
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -71,6 +72,7 @@ void SensesEffect::watch(EffectWindow *w)
     connect(w, &EffectWindow::minimizedChanged, this, &SensesEffect::lookAround);
     connect(w, &EffectWindow::windowFullScreenChanged, this, &SensesEffect::lookAround);
     connect(w, &EffectWindow::windowDesktopsChanged, this, &SensesEffect::lookAround);
+    connect(w, &EffectWindow::windowDamaged, this, &SensesEffect::frame);
 }
 
 void SensesEffect::move(const QPointF &to, Qt::MouseButtons buttons)
@@ -92,7 +94,7 @@ void SensesEffect::lookAround()
     }
     m_sheet->turn.fetch_add(1);
     int count = 0;
-    bool full = false;
+    const void *front = nullptr;
     const auto all = effects->stackingOrder();
     for (auto it = all.crbegin(); it != all.crend() && count < Most; ++it) {
         const EffectWindow *w = *it;
@@ -102,12 +104,36 @@ void SensesEffect::lookAround()
         }
         const QRectF at = w->frameGeometry();
         // Only the one on top counts, whatever plays behind it.
-        full = full || (count == 0 && w->isFullScreen());
+        if (count == 0 && w->isFullScreen()) {
+            front = w;
+        }
         m_sheet->windows[count++] = Place{*name, qRound(at.x()), qRound(at.y()), qRound(at.width()), qRound(at.height())};
     }
     m_sheet->count = count;
-    m_sheet->full = full;
+    m_sheet->full = front != nullptr;
     m_sheet->turn.fetch_add(1);
+    if (front != m_front) {
+        m_front = front;
+        m_last = {};
+    }
+}
+
+void SensesEffect::frame(const EffectWindow *w)
+{
+    if (!m_sheet || w != m_front) {
+        return;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    const bool first = m_last == std::chrono::steady_clock::time_point{};
+    const auto gap = std::chrono::duration_cast<std::chrono::microseconds>(now - m_last).count();
+    // A window can be made of several parts, which all tell on their own.
+    if (!first && gap < 1000) {
+        return;
+    }
+    m_last = now;
+    const uint32_t n = m_sheet->frames.load(std::memory_order_relaxed);
+    m_sheet->gaps[n % Gaps] = first ? 0 : uint32_t(std::min<long long>(gap, 10'000'000));
+    m_sheet->frames.store(n + 1, std::memory_order_release);
 }
 
 KWIN_EFFECT_FACTORY(SensesEffect, "metadata.json")

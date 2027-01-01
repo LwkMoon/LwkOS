@@ -135,7 +135,7 @@ fn fitting(words: &[&str]) -> bool {
         ["on" | "off" | "glass" | "power" | "rest" | "github" | "wallpaper", _]
         | ["night", _]
         | ["night", _, _]
-        | ["color" | "icons", _]
+        | ["color" | "icons" | "fps" | "fps_style", _]
         | ["reset"] => true,
         ["look", "save" | "use" | "forget", rest @ ..] => !rest.is_empty(),
         ["weather" | "projects", rest @ ..] => !rest.is_empty(),

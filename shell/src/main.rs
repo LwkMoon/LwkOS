@@ -12,6 +12,7 @@ mod emoji;
 mod files;
 mod film;
 mod find;
+mod frames;
 mod icons;
 mod launcher;
 mod look;

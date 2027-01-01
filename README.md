@@ -30,6 +30,7 @@ LwkOS is built on Debian 13. The kernel, the drivers and the packages come from 
 - **Dock and menu bar**: apps, open windows, your downloads sorted by kind, the icons of apps, Wi-Fi, Bluetooth, the volume of each app, night light, and a gold light while something uses the camera or the microphone
 - **Notch**: music with covers, notifications, a calendar, a focus timer, what you copied, a shelf for files, the weather, your builds on GitHub, and pop-ups for sound, light and battery
 - **All windows at a glance**: three fingers up, or Control and the up arrow. Three fingers sideways change the desktop
+- **FPS in games**: the notch shows how many pictures a second a game really shows, with a line that dips when it stutters. KWin counts them, so nothing is put into the game
 - **Windows**: halves and quarters at the edges, picture in picture, and Stage Manager, which keeps one app in the middle
 - **From the screen**: screenshots, recordings with sound, the text in any picture without the internet, and colors
 - **On the desktop**: a clock with the weather, a calendar, the music and the battery
@@ -97,6 +98,7 @@ lwk color #6fa8ff   # everything in another color, or moon
 lwk icons theme     # theme or original
 lwk look save Work  # keeps how it looks. Use or forget it the same way
 lwk on stage        # one app in the middle
+lwk fps line        # how smooth a game runs: number, line or all
 lwk power quiet     # quiet, normal or fast
 lwk store discord   # looks for it in LwkStore
 lwk rest 10         # dark after 10 minutes without you, or never

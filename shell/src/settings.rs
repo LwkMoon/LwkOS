@@ -1,6 +1,7 @@
 //! What is switched on. Kept in `~/.config/lwkos/settings.json`.
 
 use crate::apps;
+use crate::frames;
 use crate::icons;
 use crate::look;
 use crate::motion::CALM;
@@ -212,6 +213,9 @@ pub struct Settings {
     pub stage: bool,
     /// Lwk, who lives on the desktop.
     pub buddy: bool,
+    /// How smooth a game runs, in the notch.
+    pub fps: bool,
+    pub fps_style: frames::Style,
     /// Picture in picture goes into a corner and stays over everything.
     pub pip: bool,
     /// The cards on the desktop.
@@ -313,6 +317,8 @@ impl Default for Settings {
             snap: true,
             stage: false,
             buddy: true,
+            fps: false,
+            fps_style: frames::Style::Line,
             pip: true,
             covers: true,
             clipboard: true,
@@ -340,7 +346,7 @@ pub const NOTCH_PAGE: usize = 3;
 pub const MORE_PAGE: usize = 4;
 
 /// Every switch: its name in the file, what the panel calls it, and its page.
-pub const SWITCHES: [(&str, &str, usize); 48] = [
+pub const SWITCHES: [(&str, &str, usize); 49] = [
     ("cursor_light", "Light under the cursor", 0),
     ("halo", "Gold halo", 0),
     ("stars", "Stars around the eclipse", 0),
@@ -375,6 +381,7 @@ pub const SWITCHES: [(&str, &str, usize); 48] = [
     ("notices", "Pop-ups for notifications", NOTCH_PAGE),
     ("quiet", "Do not disturb", NOTCH_PAGE),
     ("auto_hide", "Hide it behind windows", NOTCH_PAGE),
+    ("fps", "FPS in games", NOTCH_PAGE),
     ("buddy", "Lwk, the buddy", MORE_PAGE),
     ("day", "Clock and weather on the desktop", MORE_PAGE),
     ("calendar", "Calendar on the desktop", MORE_PAGE),
@@ -473,6 +480,7 @@ impl Settings {
             "stage" => &mut self.stage,
             "buddy" => &mut self.buddy,
             "pip" => &mut self.pip,
+            "fps" => &mut self.fps,
             "pops" => &mut self.pops,
             "notices" => &mut self.notices,
             "quiet" => &mut self.quiet,
@@ -778,6 +786,7 @@ pub fn command(args: &[String]) -> i32 {
             println!("{:<14} {}, {} to {}, {}", "night", s.night.name(), s.night_from, s.night_to, s.night_warmth);
             println!("{:<14} {}", "power", s.power.name());
             println!("{:<14} {}", "rest", s.rest);
+            println!("{:<14} {}", "fps style", s.fps_style.name());
             for (name, ..) in SWITCHES {
                 println!("{name:<14} {}", if s.switch(name).is_some_and(|on| *on) { "on" } else { "off" });
             }
@@ -802,6 +811,13 @@ pub fn command(args: &[String]) -> i32 {
             Some(c) => s.accent = format!("#{}", tint::hex(c)),
             None => {
                 eprintln!("Say a color like #6fa8ff, or moon for the gold of LwkOS.");
+                return 2;
+            }
+        },
+        [what @ ("fps" | "fps_style"), word] => match frames::Style::parse(word) {
+            Some(style) => (s.fps, s.fps_style) = (s.fps || what == "fps", style),
+            None => {
+                eprintln!("FPS can be shown as number, line or all. `lwk off fps` hides it.");
                 return 2;
             }
         },
@@ -931,7 +947,7 @@ pub fn command(args: &[String]) -> i32 {
         ["reset"] => s = Settings::default(),
         _ => {
             eprintln!(
-                "lwk list\nlwk json\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk color <#6fa8ff>|moon\nlwk icons original|theme\nlwk look save|use|forget <name>\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk power quiet|normal|fast\nlwk rest <minutes>|never\nlwk weather <city>|off\nlwk github <name>|off\nlwk projects <folder> ...\nlwk screens beside|same|other|own\nlwk size <100 to 200>\nlwk store <what to look for>\nlwk settings <what to look for>\nlwk stage\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
+                "lwk list\nlwk json\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk color <#6fa8ff>|moon\nlwk icons original|theme\nlwk fps number|line|all\nlwk look save|use|forget <name>\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk power quiet|normal|fast\nlwk rest <minutes>|never\nlwk weather <city>|off\nlwk github <name>|off\nlwk projects <folder> ...\nlwk screens beside|same|other|own\nlwk size <100 to 200>\nlwk store <what to look for>\nlwk settings <what to look for>\nlwk stage\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
                 WORDS.join("|")
             );
             return 2;

@@ -46,6 +46,10 @@ export const PLACES = [
       on('notices'),
       on('quiet', 'Nothing pops up. It is all in the list later.'),
     ]],
+    ['In games', [
+      on('fps', 'How many pictures a second a game really shows, over games that fill the screen. Nothing is put into the game.'),
+      one('fps_style', 'What it shows', [['number', 'The number'], ['line', 'With a line'], ['all', 'Everything']], 'The line dips when a game stutters. Everything adds the processor and the memory.'),
+    ]],
     ['What it keeps', [on('clipboard', 'The last things you copied. Passwords from a vault are left out.'), on('files', 'Drop files on the notch, and drag them out somewhere else.')]],
     ['Weather and builds', [
       on('today'),

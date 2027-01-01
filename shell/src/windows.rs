@@ -11,6 +11,7 @@ use wayland_protocols_plasma::plasma_window_management::client::org_kde_plasma_w
 
 pub const ACTIVE: u32 = 1;
 pub const MINIMIZED: u32 = 1 << 1;
+const FULL: u32 = 1 << 3;
 /// Panels and menus: they do not belong in a dock.
 const HIDDEN: u32 = 1 << 12;
 
@@ -55,6 +56,10 @@ impl About {
         let (x, y, w, h) = self.at;
         let hidden = self.flags & MINIMIZED != 0;
         json!({"id": uuid, "app": self.app, "title": self.title, "x": x, "y": y, "width": w, "height": h, "front": self.active(), "hidden": hidden})
+    }
+    /// It fills the whole screen, and the keyboard is its own.
+    pub fn fills(&self) -> bool {
+        self.shown() && self.active() && self.flags & FULL != 0
     }
     pub fn active(&self) -> bool {
         self.flags & ACTIVE != 0 && self.flags & MINIMIZED == 0

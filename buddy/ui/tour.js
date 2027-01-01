@@ -36,6 +36,7 @@ export const CHAPTERS = [
   ] },
   { id: 'notch', name: 'Notch', icon: 'week', stops: [
     stop('notch', 'notch', 'my favorite spot. put the mouse on the notch up there and it opens.', { quick: true, about: ['notch', 'island'], switches: ['notch'], until: 'notch' }),
+    stop('fps', null, 'gaming? turn on fps in games, and the notch shows how smooth it runs. the line dips when it stutters. it\'s off at first, and it never touches the game.', { about: ['fps', 'frames per second', 'frame rate', 'game is laggy', 'stutter'], switches: ['fps'] }),
     stop('music', 'notch', 'it shows what\'s playing, with the cover and moving bars. covers come from the internet, and there\'s a switch if you don\'t want that.', { about: ['cover', 'album', 'music in the notch'], switches: ['wave', 'covers'] }),
     stop('notices', 'notch', 'notifications drop out of it and wait in their tab. with do not disturb they wait quietly.', { about: ['notification', 'do not disturb', 'dnd', 'quiet'], switches: ['notices', 'quiet', 'pops'] }),
     stop('timer', 'notch', 'there\'s a calendar in there, and a timer for when you should be working.', { about: ['calendar in the notch', 'timer', 'pomodoro'] }),

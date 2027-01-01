@@ -662,6 +662,30 @@ def looks():
     inside("pkill -x foot")
     time.sleep(2)
 
+    # A game that fills the screen and draws about 25 pictures a second. It is only called one.
+    TOP = (400, 0, 966, 32)
+    counted = lambda: int(inside("od -An -tu4 -j1308 -N4 /run/user/1000/lwkos-senses") or 0)
+    game = "env WAYLAND_DISPLAY=wayland-0 foot --fullscreen -a testgame sh -c 'while :; do date +%N; sleep 0.04; done'"
+    inside(as_user(game) + " > /dev/null 2>&1 &")
+    time.sleep(5)
+    without = gold(shot("3-game-off"), TOP)
+    inside(as_user("lwk on fps"))
+    time.sleep(5)
+    before, since = counted(), time.time()
+    time.sleep(4)
+    rate = (counted() - before) / (time.time() - since)
+    check(8 < rate < 40, f"the pictures of a game are counted: {rate:.1f} a second")
+    for style in ("line", "number", "all"):
+        inside(as_user(f"lwk fps {style}"))
+        time.sleep(3)
+        with_it = gold(shot(f"3-game-{style}"), TOP)
+        check(with_it > without + 20, f"the notch shows it over the game, {style}: {without} to {with_it}")
+    inside(as_user("lwk off fps"))
+    time.sleep(3)
+    check(abs(gold(shot("3-game-off-again"), TOP) - without) < 20, "and it goes away again")
+    inside("pkill -x foot")
+    time.sleep(2)
+
     # A video of your own.
     walls = "/home/lwk/Pictures/Wallpapers"
     inside(as_user(f"mkdir -p {walls}"))

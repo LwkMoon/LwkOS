@@ -20,6 +20,7 @@ use crate::clips::{Clip, keep as keep_clip};
 use crate::emoji::{self, Picker};
 use crate::files::{self as shelf_files, Held};
 use crate::find::{Act, Hit, Used};
+use crate::frames::Frames;
 use crate::icons::{self, Shelf};
 use crate::launcher::leave_tiles;
 use crate::launcher::{self, Launcher, Step, icon_on_tile};
@@ -329,6 +330,7 @@ pub fn run(drive: bool) -> Fallible<()> {
         glided: Instant::now(),
         area: Rect::default(),
         waving: false,
+        frames: None,
         track: None,
         cover: (String::new(), None),
         ears: clips::Ears::new(&globals, &qh),
@@ -597,6 +599,8 @@ struct Shell {
     /// What its last picture covered.
     area: Rect,
     waving: bool,
+    /// Counts while a game fills the screen.
+    frames: Option<Frames>,
     track: Option<Track>,
     /// The address of the last cover from the net, and what was there.
     cover: (String, Option<Arc<Pixmap>>),

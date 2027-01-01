@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::air::{self, Air};
+use crate::frames::{Frames, LOOK, may_be_game};
 use crate::menu::Side;
 use crate::music;
 use crate::notch::{Ask, HEIGHT, Mind, Press, Shown, WIDTH};
@@ -99,7 +100,45 @@ impl Shell {
         self.settings.auto_hide && !self.settings.top_bar && self.windows.iter().any(|w| w.about.covers(mid - 150, mid + 150, 28))
     }
 
+    /// Over a game and under a question it lies over everything.
+    fn level(&self) {
+        if let Some(sheet) = &self.island {
+            let over = self.notch.ask.is_some() || self.frames.is_some();
+            sheet.layer.set_layer(if over { Layer::Overlay } else { Layer::Top });
+            sheet.layer.commit();
+        }
+    }
+
+    fn plays(&self) -> bool {
+        self.settings.fps && self.windows.iter().any(|w| w.about.fills() && may_be_game(&w.about.app))
+    }
+
+    /// Starts to count when a game fills the screen, and stops after it.
+    fn count(&mut self) {
+        if self.frames.is_some() || self.island.is_none() || !self.plays() {
+            return;
+        }
+        let set = self.handle.insert_source(Timer::from_duration(LOOK), |_, _, shell: &mut Shell| {
+            let plays = shell.plays();
+            let style = shell.settings.fps_style;
+            let meter = shell.frames.as_mut().filter(|_| plays).and_then(|f| f.look(style));
+            shell.notch.measure(&shell.font, meter);
+            if !plays {
+                shell.frames = None;
+                shell.level();
+            }
+            shell.dirty_notch();
+            shell.show();
+            if plays { TimeoutAction::ToDuration(LOOK) } else { TimeoutAction::Drop }
+        });
+        if set.is_ok() {
+            self.frames = Some(Frames::new());
+            self.level();
+        }
+    }
+
     pub(super) fn show_notch(&mut self) -> Fallible<()> {
+        self.count();
         let Some(mut sheet) = self.island.take() else { return Ok(()) };
         let result = self.draw_notch(&mut sheet);
         self.island = Some(sheet);
@@ -115,7 +154,7 @@ impl Shell {
             self.notch.pop = Some(Pop::Ask(ask.clone()));
             sheet.dirty = true;
         }
-        let busy = self.notch.open || self.notch.pop.is_some() || self.peek;
+        let busy = self.notch.open || self.notch.pop.is_some() || self.peek || self.notch.meter.is_some();
         let away = !busy && (!self.settings.notch || self.covered());
         sheet.dirty |= away != self.notch.away;
         self.notch.away = away;
@@ -158,6 +197,7 @@ impl Shell {
         self.settings.wave
             && (self.notch.mind.is_some() || self.track.as_ref().is_some_and(|t| t.playing))
             && !(self.notch.open || self.notch.away || self.notch.pop.is_some())
+            && (self.notch.meter.is_none() || self.notch.mind.is_some())
     }
 
     fn start_wave(&mut self) {
@@ -202,10 +242,7 @@ impl Shell {
         if matches!(self.notch.pop, Some(Pop::Ask(_))) {
             self.notch.pop = None;
         }
-        if let Some(sheet) = &self.island {
-            sheet.layer.set_layer(if self.notch.ask.is_some() { Layer::Overlay } else { Layer::Top });
-            sheet.layer.commit();
-        }
+        self.level();
         if self.notch.ask.is_some() {
             (self.notch.open, self.notch.pop, self.dates) = (false, None, Dates::default());
             self.sound(crate::sounds::Sound::Notice);
@@ -229,10 +266,7 @@ impl Shell {
         }
         let Some(ask) = self.notch.ask.take() else { return };
         self.notch.pop = None;
-        if let Some(sheet) = &self.island {
-            sheet.layer.set_layer(Layer::Top);
-            sheet.layer.commit();
-        }
+        self.level();
         let word = match yes {
             Some(true) => "yes",
             Some(false) => "no",
