@@ -2173,6 +2173,38 @@ def phone():
     shot("14-call")
     say("kdeconnect.telephony", event="ringing", contactName="Mom", phoneNumber="+10000", isCancel=True)
 
+    # The phone is the touchpad and the keyboard, if the switch for it is on.
+    told = lambda: inside("journalctl -b --no-pager | grep -iE 'lwkshell touch|RemoteDesktop|mousepad' | tail -12")
+    inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot sh -c 'cat > /tmp/phone/typed'") + " > /dev/null 2>&1 &")
+    time.sleep(3)
+    for letter in "no":
+        say("kdeconnect.mousepad.request", key=letter)
+    time.sleep(3)
+    check(inside(f"cat {home}/typed") == "", "switched off, the phone types nothing")
+    inside(as_user("lwk on phone_pad"))
+    time.sleep(3)
+    # The first touch only opens the door.
+    say("kdeconnect.mousepad.request", dx=1, dy=1)
+    time.sleep(4)
+    for letter in "moon?":
+        say("kdeconnect.mousepad.request", key=letter)
+    say("kdeconnect.mousepad.request", specialKey=12)
+    check(until_true(lambda: inside(f"cat {home}/typed") == "moon?", 10), f"the phone types: {inside(f'cat {home}/typed')!r} {told()}")
+    for _ in range(30):
+        say("kdeconnect.mousepad.request", dx=-80, dy=-60)
+    say("kdeconnect.mousepad.request", dx=24, dy=12)
+    time.sleep(1)
+    say("kdeconnect.mousepad.request", singleclick=True)
+    time.sleep(1.5)
+    shot("14-touchpad")
+    keys("esc")
+    inside(as_user("lwk off phone_pad"))
+    time.sleep(3)
+    say("kdeconnect.mousepad.request", key="x")
+    time.sleep(3)
+    check("x" not in inside(f"cat {home}/typed"), "and it stops with the switch")
+    inside("pkill -x foot")
+
     # There is one way to all of this, and it is ours.
     chord("meta_l", "spc")
     write("kde")

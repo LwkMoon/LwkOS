@@ -47,6 +47,7 @@ mod theme;
 mod tint;
 mod today;
 mod top;
+mod touch;
 mod tray;
 mod wallpaper;
 mod widgets;
@@ -60,6 +61,13 @@ fn main() {
     let args: Vec<String> = args.collect();
     if name.rsplit('/').next() == Some("lwk") {
         exit(settings::command(&args));
+    }
+    if args.first().is_some_and(|a| a == "touch") {
+        if let Err(e) = touch::run() {
+            eprintln!("lwkshell touch: {e}");
+            exit(1);
+        }
+        return;
     }
     let drive = args.iter().any(|a| a == "--test-drive");
     if let Err(e) = shell::run(drive) {

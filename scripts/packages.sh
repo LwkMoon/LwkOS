@@ -39,7 +39,7 @@ if [ -n "$deps" ]; then
     apt-get update -qq
     apt-get install -y -qq --no-install-recommends ca-certificates fonts-ibm-plex >/dev/null
     [ -z "$shell" ] || apt-get install -y -qq --no-install-recommends \
-        build-essential cargo libxkbcommon-dev pkg-config rust-clippy rustc unicode-cldr-core unicode-data >/dev/null
+        build-essential cargo libxkbcommon-dev pkg-config rust-clippy rustc unicode-cldr-core unicode-data xkb-data >/dev/null
     [ -z "$glass" ] || apt-get install -y -qq --no-install-recommends \
         build-essential cmake extra-cmake-modules kwin-dev libdrm-dev libepoxy-dev libkdecorations3-dev \
         libwayland-dev ninja-build pkg-config qt6-base-private-dev >/dev/null
@@ -110,6 +110,9 @@ if [ -n "$shell" ]; then
     ln -s lwkshell out/pack/lwkshell/usr/bin/lwk
     install -Dm644 shell/data/lwkshell.desktop out/pack/lwkshell/usr/share/applications/lwkshell.desktop
     install -Dm644 shell/data/lwkphone.desktop out/pack/lwkshell/usr/share/applications/lwkphone.desktop
+    install -Dm644 shell/data/lwk.portal out/pack/lwkshell/usr/share/xdg-desktop-portal/portals/lwk.portal
+    install -Dm644 shell/data/lwkos-portals.conf out/pack/lwkshell/usr/share/xdg-desktop-portal/lwkos-portals.conf
+    install -Dm644 shell/data/org.freedesktop.impl.portal.desktop.lwk.service out/pack/lwkshell/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.lwk.service
     for keys in launcher keys; do
         install -Dm644 shell/data/lwk-$keys.desktop out/pack/lwkshell/usr/share/kglobalaccel/lwk-$keys.desktop
     done
