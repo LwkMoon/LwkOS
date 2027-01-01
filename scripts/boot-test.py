@@ -2717,7 +2717,21 @@ def light():
     said = inside("python3 /run/share/light.py rest 30", 75)
     print("      " + said.replace("\n", "\n      "), flush=True)
     now = json.loads(said.split("\n")[-1])
-    check(now["memory_mb"] < 900, f"memory with the desktop, the buddy and nothing open: {now['memory_mb']} MB")
+    # Without a graphics chip, like here, the processor draws everything and keeps its pictures in memory too.
+    check(now["memory_mb"] < 960, f"memory with the desktop, the buddy and nothing open: {now['memory_mb']} MB")
+    # Once he knows you and nothing goes on, he has to be next to nothing.
+    inside(as_user("lwk off buddy"))
+    until_true(lambda: inside("pgrep -c -x lwkbuddy || true") == "0", 12)
+    with open(f"{share}/settings.json", "w") as f:
+        json.dump({"met": True, "stay": True, "tourAsked": "tourAsk", "brief": False}, f)
+    inside("install -o lwk -g lwk -m600 /run/share/settings.json /home/lwk/.lwkbuddy/settings.json")
+    inside(as_user("lwk on buddy"))
+    time.sleep(40)
+    said = inside("python3 /run/share/light.py rest 20", 60)
+    print("      when he knows you:\n      " + said.replace("\n", "\n      "), flush=True)
+    now = json.loads(said.split("\n")[-1])
+    check(now["cpu_percent"] < 5, f"the processor while he only sits there: {now['cpu_percent']}%")
+    shot("1-he-sits")
     inside(as_user("lwk off buddy"))
     time.sleep(8)
     print("      without the buddy:")
