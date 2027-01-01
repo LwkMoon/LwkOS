@@ -3,6 +3,6 @@ Description=Older versions of your files
 
 [Service]
 Type=oneshot
-ExecStart=/usr/libexec/lwk-history keep
+ExecStart=/usr/libexec/lwk-history maybe
 Nice=15
 IOSchedulingClass=idle

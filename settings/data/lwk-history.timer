@@ -1,5 +1,5 @@
 [Unit]
-Description=Keeps older versions of your files, once an hour
+Description=Looks every hour if it is time to keep how your files are
 ConditionKernelCommandLine=!boot=live
 
 [Timer]

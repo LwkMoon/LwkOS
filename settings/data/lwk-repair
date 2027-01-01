@@ -61,7 +61,7 @@ room() {
     title="Make room"
     free() { df --output=avail -h / | tail -1 | tr -d ' '; }
     before=$(free)
-    ask "A full disk can keep the desktop from starting. Free now: $before\n\nThis deletes downloaded packages that are installed already, old logs, and the hourly older versions of files. Your files stay." "Make room" || return
+    ask "A full disk can keep the desktop from starting. Free now: $before\n\nThis deletes downloaded packages that are installed already, old logs, and the older versions of files. Your files stay." "Make room" || return
     busy "One moment."
     do_it apt-get clean
     do_it journalctl --vacuum-size=50M

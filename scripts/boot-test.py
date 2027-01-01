@@ -768,7 +768,7 @@ def install():
     check(inside("runuser -u moon -- sudo -n true 2>&1 | grep -c password") == "1", "being admin needs the password")
 
     # Older versions of a file, and one that was deleted.
-    inside("systemctl start lwk-history.service; runuser -u moon -- env HOME=/home/moon sh -c 'mkdir -p ~/Notes; echo one > ~/Notes/plan.txt; echo x > ~/Notes/lost.txt'; sleep 61; systemctl start lwk-history.service", 90)
+    inside("/usr/libexec/lwk-history keep; runuser -u moon -- env HOME=/home/moon sh -c 'mkdir -p ~/Notes; echo one > ~/Notes/plan.txt; echo x > ~/Notes/lost.txt'; sleep 61; /usr/libexec/lwk-history keep", 90)
     inside("runuser -u moon -- env HOME=/home/moon sh -c 'echo two > ~/Notes/plan.txt; rm ~/Notes/lost.txt'")
     said = inside("""runuser -u moon -- env HOME=/home/moon sh -c 'cd "$(/usr/libexec/lwk-history show ~/Notes/plan.txt)" && pwd && ls && cat *; cd "$(/usr/libexec/lwk-history show ~/Notes)" && ls && ls */'; ls -ld /.snapshots/home /.snapshots/home/*""")
     print("      " + said.replace("\n", "\n      "))
@@ -776,6 +776,19 @@ def install():
     theirs = inside("cd /; for d in /.snapshots/home/*; do cat $d/moon/Notes/plan.txt; runuser -u nobody -- cat $d/moon/Notes/plan.txt; done 2>&1; stat -c '%a %n' /home/moon /.snapshots/home/*/moon")
     print("      " + theirs.replace("\n", "\n      "))
     check(theirs.split("\n").count("one") == 1 and "denied" in theirs, "and nobody else can read them")
+
+    # How often is yours to pick. Nothing is kept twice in that time.
+    many = lambda: int(inside("ls /.snapshots/home | wc -l") or 0)
+    were = many()
+    inside("sleep 61; systemctl start lwk-history.service", 90)
+    check(many() == were, f"none is kept before its time: {were}")
+    picks = lambda hours: inside(as_user(f"systemd-run --user --quiet --pipe --wait systemctl --no-ask-password start 'lwk-update@every:{hours}.service'") + " 2>&1", 60)
+    print("      " + picks(24) + inside("cat /var/lib/lwk-update/history-every; cd /.snapshots/home && for d in *; do touch /tmp/x; mv $d 2026-01-01_00-0$(ls | grep -c ^2026-01-01) 2>&1; done; systemctl start lwk-history.service; sleep 2; ls").replace("\n", " "))
+    check(many() == 1, "and one is kept when it is time, and the very old ones go")
+    picks(0)
+    check(many() == 0 and inside("systemctl is-enabled lwk-history.timer") == "disabled", "without them nothing stays")
+    picks(6)
+    check(until_true(lambda: many() == 1, 10) and inside("cat /var/lib/lwk-update/history-every") == "6", "and they can come back")
 
     # An update, and back again. One small package says that it is older than it is.
     start_unit = lambda word, wait=60: inside(as_user(f"systemd-run --user --quiet --pipe --wait systemctl --no-ask-password start 'lwk-update@{word}.service'") + " 2>&1", wait)
@@ -962,6 +975,18 @@ def backups():
     time.sleep(61)
     again = tool("now")
     check("code 0" in again, f"and a second time: {again}")
+    # How often is yours to pick.
+    said = tool("every 168") + tool("every 7") + inside("cat /home/lwk/.config/lwkos/backup-every; " + as_user("systemctl --user is-enabled lwk-backup.timer"))
+    check("code 2" in said and "168" in said and "enabled" in said, f"once a week is fine, every 7 hours is not: {said}".replace("\n", " "))
+    last = inside("cat /home/lwk/.local/state/lwkos/backup-last")
+    tool("maybe")
+    check(inside("cat /home/lwk/.local/state/lwkos/backup-last") == last, "it does not copy before its time")
+    inside("date -d '8 days ago' +%s > /home/lwk/.local/state/lwkos/backup-last")
+    tool("maybe")
+    check(int(inside("cat /home/lwk/.local/state/lwkos/backup-last") or 0) >= int(last or 0) > 0, "and does when it is time")
+    tool("every 0")
+    check(inside(as_user("systemctl --user is-enabled lwk-backup.timer") + " 2>&1") == "disabled", "or only when asked")
+    tool("every 24")
     opened = tool("open")
     found = inside(as_user("sh -c 'cd /run/user/1000/lwk-backup/copies/days && ls && cat */home/lwk/Documents/story.txt && ls */home/lwk/Documents'"))
     print("      " + found.replace("\n", " | ")[:300])

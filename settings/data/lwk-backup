@@ -4,7 +4,8 @@
 #
 #   use <uuid>    this disk from now on
 #   now           copies
-#   maybe         copies if the disk is there and the last copy is a day old
+#   every <hours> how often it does that by itself: 6, 24 or 168. With 0 only when you say so
+#   maybe         copies if the disk is there and the last copy is that old
 #   open          shows all copies as folders
 #   close         puts that away again
 set -u
@@ -24,6 +25,7 @@ stop() {
     over
     exit 1
 }
+every() { head -1 "$settings/backup-every" 2> /dev/null | grep -xE '6|24|168' || echo 24; }
 disk() { head -1 "$settings/backup" 2> /dev/null | grep -xE '[A-Za-z0-9-]{4,40}'; }
 # Where the disk is, and it is made ready if it is only plugged in.
 place() {
@@ -95,10 +97,14 @@ maybe() {
     disk > /dev/null || exit 0
     last=$(cat "$mine/backup-last" 2> /dev/null || echo 0)
     age=$(($(date +%s) - last))
-    [ "$age" -gt 72000 ] || exit 0
+    hours=$(every)
+    # A little early, so that it does not move to a later hour every time.
+    [ "$age" -gt $((hours * 3000)) ] || exit 0
     if [ ! -e "/dev/disk/by-uuid/$(disk)" ]; then
-        # A week is long. It says so once a day, not every hour.
-        if [ "$last" != 0 ] && [ "$age" -gt 604800 ] && [ -z "$(find "$mine/backup-told" -mmin -1200 2> /dev/null)" ]; then
+        # A week is long, or two if it only happens once a week. It says so once a day, not every hour.
+        late=604800
+        [ "$hours" != 168 ] || late=1209600
+        if [ "$last" != 0 ] && [ "$age" -gt "$late" ] && [ -z "$(find "$mine/backup-told" -mmin -1200 2> /dev/null)" ]; then
             touch "$mine/backup-told"
             notify-send -a LwkSettings -i lwksettings "No copy of your files for $((age / 86400)) days" "Plug in the disk for them, and it happens by itself."
         fi
@@ -123,6 +129,13 @@ case ${1:-} in
         rm -f "$mine/backup-problem" "$mine/backup-last" "$mine/backups"
         at=$(place) && [ -e "$at/$name/config" ] && list "$at"
         exit 0
+        ;;
+    every)
+        case ${2:-} in
+            0) systemctl --user disable --now -q lwk-backup.timer ;;
+            6 | 24 | 168) echo "$2" > "$settings/backup-every" && systemctl --user enable --now -q lwk-backup.timer ;;
+            *) exit 2 ;;
+        esac
         ;;
     now) now ;;
     maybe) maybe ;;

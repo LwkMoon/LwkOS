@@ -40,7 +40,12 @@ pub fn state() -> Value {
         "problem": read(mine.join("backup-problem")),
         "doing": job.next(),
         "part": job.next().and_then(|p| p.parse::<u8>().ok()),
-        "daily": run(Command::new("systemctl").args(["--user", "is-enabled", "lwk-backup.timer"])).is_ok(),
+        // Hours between two copies, or 0 when only you start them.
+        "every": if run(Command::new("systemctl").args(["--user", "is-enabled", "lwk-backup.timer"])).is_ok() {
+            read(folder("XDG_CONFIG_HOME", ".config").join("backup-every")).parse::<u32>().unwrap_or(24)
+        } else {
+            0
+        },
     })
 }
 
@@ -89,10 +94,7 @@ pub fn act(what: &str, id: &str) -> Result<(), String> {
                 },
             )
         }
-        "daily" | "never" => {
-            let word = if what == "daily" { "enable" } else { "disable" };
-            run(Command::new("systemctl").args(["--user", word, "--now", "lwk-backup.timer"])).map(drop)
-        }
+        "every" if matches!(id, "0" | "6" | "24" | "168") => run(Command::new(TOOL).args(["every", id])).map(drop).map_err(short),
         _ => Err("no such thing".into()),
     }
 }

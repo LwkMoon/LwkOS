@@ -32,7 +32,12 @@ pub fn state() -> Value {
         "part": job.next().and_then(|p| p.parse::<u8>().ok()),
         "restart": Path::new(NOW).join("restart").exists(),
         "daily": run(Command::new("systemctl").args(["is-enabled", "lwk-update.timer"])).is_ok(),
-        "hourly": run(Command::new("systemctl").args(["is-enabled", "lwk-history.timer"])).is_ok(),
+        // Hours between two older versions of your files, or 0 for none.
+        "every": if run(Command::new("systemctl").args(["is-enabled", "lwk-history.timer"])).is_ok() {
+            read(&format!("{STORE}/history-every")).parse::<u32>().unwrap_or(6)
+        } else {
+            0
+        },
         "pictures": fs::read_dir("/.snapshots/home").map(|all| all.count()).unwrap_or(0),
     })
 }
@@ -57,7 +62,8 @@ fn is_copy(name: &str) -> bool {
 pub fn start(word: &str) -> Result<(), String> {
     let quick = match word.split_once(':') {
         Some(("back" | "forget", id)) if is_copy(id) => true,
-        None if matches!(word, "daily" | "never" | "hourly" | "no-hourly") => true,
+        Some(("every", "0" | "1" | "6" | "24")) => true,
+        None if matches!(word, "daily" | "never") => true,
         None if matches!(word, "check" | "install" | "keep") => false,
         _ => return Err("no such thing".into()),
     };

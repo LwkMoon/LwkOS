@@ -48,7 +48,7 @@ function once(name) {
 // ---- Rows --------------------------------------------------------------------
 
 const line = (row, control, tall = false) => el('div', { cls: tall ? 'line tall' : 'line' },
-  el('div', {}, el('b', {}, label(row)), row.more && !['walls', 'about', 'news', 'older', 'backup', 'copies', 'hourly', 'printers', 'used', 'tidy', 'large', 'hours', 'warmth', 'zone', 'size', 'layouts', 'projects', 'touchpad', 'mouse'].includes(row.kind) ? el('p', {}, row.more) : ''), control ?? '');
+  el('div', {}, el('b', {}, label(row)), row.more && !['walls', 'about', 'news', 'older', 'backup', 'copies', 'versions', 'printers', 'used', 'tidy', 'large', 'hours', 'warmth', 'zone', 'size', 'layouts', 'projects', 'touchpad', 'mouse'].includes(row.kind) ? el('p', {}, row.more) : ''), control ?? '');
 const toggle = (name, on, change) => el('button', { cls: 'toggle', role: 'switch', 'aria-checked': String(!!on), 'aria-label': name, 'data-key': name, onclick: () => change(!on) });
 const choose = (name, options, now, change) => el('div', { cls: 'pickone', role: 'radiogroup', 'aria-label': name },
   options.map(([value, word]) => el('button', { role: 'radio', 'aria-checked': String(value === now), 'data-key': `${name} ${value}`, onclick: () => value !== now && change(value) }, word)));
@@ -188,16 +188,16 @@ const ROWS = {
       line({ label: it.last ? `Last copy ${ago(it.last, Date.now() / 1000)}` : 'No copy yet', more: it.problem || (it.here ? 'Only what changed is written, so most copies are quick.' : 'The disk is not plugged in.') },
         it.here ? el('button', { cls: 'act', 'data-key': 'copy now', onclick: () => does('now') }, 'Copy now') : ''),
       ...disks,
-      line({ label: 'By itself, once a day', more: 'When the disk is plugged in. After a week without one it reminds you.' }, toggle('By itself, once a day', it.daily, (on) => does(on ? 'daily' : 'never'))),
+      line({ label: 'By itself, every', more: it.every ? 'When the disk is plugged in. If that has been too long ago, it reminds you.' : 'Only when you press Copy now.' }, choose('By itself, every', [[6, '6 hours'], [24, 'Day'], [168, 'Week'], [0, 'Never']], it.every, (v) => does('every', String(v)))),
     ];
   },
-  hourly: () => {
-    const it = once('updates'), name = 'Every hour, on this PC';
+  versions: () => {
+    const it = once('updates'), name = 'Keep one every';
     if (!it) return line({ label: 'Looking' });
     if (it.stick) return line({ label: name, more: 'Not on a stick. Once LwkOS is on a disk, it does this by itself.' });
-    const does = (what) => learn('updates', 'update', { what });
-    return line({ label: name, more: `${it.pictures ? `${it.pictures} are there. ` : ''}Right click a file or folder in LwkExplorer and pick Older versions. All of the last day stay, then one a day for a week. What you delete takes its room until then.` },
-      toggle(name, it.hourly, (on) => (on ? does('hourly') : ask('Without older versions?', 'Those that are there now are deleted. Your files stay.', 'Turn off', () => does('no-hourly')))));
+    const does = (v) => learn('updates', 'update', { what: `every:${v}` });
+    return line({ label: name, more: `${it.pictures ? `${it.pictures} are there. ` : ''}On this PC. Right click a file or folder in LwkExplorer and pick Older versions. All of the last day stay, then one a day for a week. What you delete takes its room until then.` },
+      choose(name, [[1, 'Hour'], [6, '6 hours'], [24, 'Day'], [0, 'Never']], it.every, (v) => (v ? does(v) : ask('Without older versions?', 'Those that are there now are deleted. Your files stay.', 'Turn off', () => does(0)))));
   },
   copies: () => {
     const it = once('backups');

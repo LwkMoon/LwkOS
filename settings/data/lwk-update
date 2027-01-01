@@ -8,7 +8,7 @@
 #   keep           the copy that runs now becomes the system
 #   forget:<copy>  deletes a copy
 #   daily | never  looks once a day, or only when asked
-#   hourly | no-hourly  older versions of your files, see lwk-history. Without them, those that are there go
+#   every:<hours>  how often older versions of your files are kept, see lwk-history. With 0, those that are there go
 #
 # A copy has the system and the apps of Debian. Your files and the logs are not in it, so they never go back.
 set -u
@@ -176,7 +176,17 @@ case $word in
         ;;
     daily) systemctl enable --now -q lwk-update.timer; done_well ;;
     never) systemctl disable --now -q lwk-update.timer; done_well ;;
-    hourly) systemctl enable --now -q lwk-history.timer; systemctl start --no-block lwk-history.service; done_well ;;
-    no-hourly) systemctl disable --now -q lwk-history.timer; /usr/libexec/lwk-history clear; done_well ;;
+    every)
+        case $id in
+            0) systemctl disable --now -q lwk-history.timer; /usr/libexec/lwk-history clear ;;
+            1 | 6 | 24)
+                echo "$id" > "$store/history-every"
+                systemctl enable --now -q lwk-history.timer
+                systemctl start --no-block lwk-history.service
+                ;;
+            *) exit 2 ;;
+        esac
+        done_well
+        ;;
     *) echo "lwk-update: unknown: $1" >&2; exit 2 ;;
 esac

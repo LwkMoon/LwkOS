@@ -442,7 +442,7 @@ pub fn same_volume(a: &Path, b: &Path) -> bool {
 /// There is only one file manager here.
 pub fn show_in_explorer(_path: &Path) {}
 
-/// LwkOS keeps how your files were, once an hour, if the disk can do that.
+/// LwkOS keeps how your files were, every few hours, if the disk can do that.
 pub fn has_older(path: &Path) -> bool {
     path.strip_prefix("/home").is_ok_and(|rest| rest.components().nth(1).is_some())
         && !in_bin(path)
