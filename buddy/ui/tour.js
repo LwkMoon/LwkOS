@@ -59,7 +59,7 @@ export const CHAPTERS = [
   ] },
   { id: 'fingers', name: 'Three fingers', icon: 'pocket', stops: [
     stop('glance', null, 'put three fingers on the touchpad and push up. all your windows at once. push down and it\'s only the ones of this app.', { quick: true, about: ['three fingers', 'gesture', 'touchpad', 'trackpad', 'all windows', 'all my windows', 'mission control', 'overview'], gestures: ['up', 'down'] }),
-    stop('desktops', null, 'three fingers sideways goes to the next desktop. control and the arrow keys do the same.', { quick: true, about: ['desktop', 'space', 'workspace', 'virtual'], gestures: ['left', 'right'] }),
+    stop('desktops', null, 'three fingers sideways goes to the next desktop. control, the windows key and an arrow do the same.', { quick: true, about: ['desktop', 'space', 'workspace', 'virtual'], gestures: ['left', 'right'], keys: ['Control + Windows + left, right'] }),
     stop('corners', null, 'if you like, the lower corners of the screen show all windows too. that one is off at first.', { about: ['corner'], switches: ['corners'] }),
   ] },
   { id: 'windows', name: 'Windows', icon: 'card', stops: [

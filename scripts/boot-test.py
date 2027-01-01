@@ -1219,9 +1219,9 @@ def welcome():
     chord("ctrl", "up")
     did("glance")
     at("desktops")
-    chord("ctrl", "right")
+    chord("ctrl", "meta_l", "right")
     time.sleep(1.5)
-    chord("ctrl", "left")
+    chord("ctrl", "meta_l", "left")
     did("desktops")
     check(at("switching"), "and the keys between the apps")
     following()
@@ -1239,7 +1239,7 @@ def welcome():
     at("moon")
     click(22, 15)
     did("moon")
-    keys("esc")
+    move(683, 400)
     check(until_true(lambda: sky(shot("8-done")) > 40000, 14), "and then it is done")
     time.sleep(2)
     shot("8-done")
@@ -1292,7 +1292,14 @@ def install():
         step[0] += 1
         time.sleep(1.5)
         return shot(f"{step[0]:02}-{name}")
-    on = lambda: chord("alt", "n")
+    def on():
+        """To the next page. A key that got lost is no reason to type into the wrong one."""
+        steps = (172, 170, 362, 470)
+        old = shot("step")
+        chord("alt", "n")
+        if not until_true(lambda: differs(old, shot("step"), steps) > 1000, 6):
+            print("      the key did nothing, so Next is clicked")
+            click(1068, 652)
     for name in ("day", "music", "battery", "buddy"):
         inside(as_user(f"lwk off {name}"))
     inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwk-install") + " > /run/share/installer.log 2>&1 &")
@@ -2842,6 +2849,7 @@ def live():
     click(WIDTH / 2, 12)
     closed = told()["closed"]
     check(until_true(lambda: inside("pgrep -c -x pw-record || true") == "0", 8), "one click on the notch, and the microphone is off")
+    print("      " + inside("ps -eo pid,ppid,stat,etimes,args | grep -E 'pw-|[l]wkbuddy'; pgrep -a -x pw-record").replace("\n", "\n      "))
     time.sleep(3)
     check(not red("6-ended"), "the light is off")
     count = told()["sounds"]
@@ -2871,12 +2879,13 @@ def voice():
     home = "/home/lwk/.lwkbuddy"
     size = lambda file: inside(f"stat -c %s {home}/{file} 2> /dev/null")
     def wake(**more):
-        inside(as_user("lwk off buddy"))
+        inside(as_user("lwk off buddy") + "; pkill -x lwkbuddy")
         until_true(lambda: inside("pgrep -c -x lwkbuddy || true") == "0", 12)
         with open(f"{share}/settings.json", "w") as f:
             json.dump({"met": True, "stay": True, "tourAsked": "tourAsk", "mind": "claude", "access": "none", "askedBrain": True, "brief": False, **more}, f)
         inside(f"install -d -o lwk -g lwk -m700 {home}; install -o lwk -g lwk -m600 /run/share/settings.json {home}/settings.json")
-        inside(as_user("lwk on buddy"))
+        # He writes down what he hears, for the one sentence that matters here.
+        inside(f"{as_user('env LWK_TALK=1 lwkbuddy call')} >> /run/buddy.log 2>&1 &")
         until_true(lambda: inside("pgrep -c -x lwkbuddy || true") == "1", 12)
         time.sleep(6)
     wake()
@@ -2947,7 +2956,7 @@ def voice():
     begun = time.time()
     speak("wake")
     check(until_true(seconds, 20), f"but to you he does: {time.time() - begun:.1f} s with playing it")
-    print("      " + inside("journalctl -b --no-pager -o cat | grep 'your voice' | tail -8").replace("\n", "\n      "))
+    print("      " + inside("grep -E 'your voice|heard ' /run/buddy.log | tail -12").replace("\n", "\n      "))
     shot("5-you")
     time.sleep(4)
 

@@ -78,6 +78,7 @@ The Windows key is Command, like on a Mac. Nothing needs Alt.
 | Control + Windows + = | The magnifier, around the cursor |
 | Control + Windows + -, 0 | Less of it, and back to normal |
 | Control + Windows + Space | Emoji and symbols |
+| Control + Windows + left, right | The next desktop |
 | Control + Shift + Windows + arrows | Half of the screen. Two arrows: a quarter |
 | Control + Windows + F | Fill the screen |
 | Control + Windows + B | Lwk, the buddy, comes to you |
