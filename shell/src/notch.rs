@@ -412,6 +412,7 @@ impl Default for Notch {
             tab: Tab::Home,
             open: false,
             away: false,
+            tucked: false,
             pop: None,
             ask: None,
             typing: None,
