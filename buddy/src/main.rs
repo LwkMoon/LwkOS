@@ -11,6 +11,7 @@ mod fingers;
 mod gemini;
 mod hands;
 mod hello;
+mod live;
 mod load;
 mod mail;
 mod mouth;
@@ -57,7 +58,7 @@ macro_rules! page {
 }
 
 /// He carries his page with him.
-static PAGE: [(&str, &[u8]); 53] = page![
+static PAGE: [(&str, &[u8]); 54] = page![
     "aloud.js",
     "apps.js",
     "brain.js",
@@ -83,6 +84,7 @@ static PAGE: [(&str, &[u8]); 53] = page![
     "index.html",
     "life.js",
     "lines.js",
+    "live.js",
     "main.js",
     "meet.js",
     "menu.css",

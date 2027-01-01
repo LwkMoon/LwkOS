@@ -143,6 +143,8 @@ pub enum Mind {
     Listens,
     Thinks,
     Works,
+    /// He hears everything, and maybe sees it, until it is ended.
+    Live,
 }
 
 impl Mind {
@@ -151,6 +153,7 @@ impl Mind {
             "listening" => Mind::Listens,
             "thinking" => Mind::Thinks,
             "working" => Mind::Works,
+            "live" => Mind::Live,
             _ => return None,
         })
     }
@@ -520,6 +523,11 @@ impl Notch {
         }
     }
 
+    /// He listens all the time. That has to be seen, whatever else is on the screen.
+    pub fn live(&self) -> bool {
+        self.mind.as_ref().is_some_and(|m| m.0 == Mind::Live)
+    }
+
     /// It shows a game how smooth it runs, and nothing else.
     fn counts(&self) -> bool {
         self.meter.is_some() && self.mind.is_none() && self.pop.is_none() && !self.open
@@ -829,6 +837,15 @@ impl Notch {
                 let from = (t * 260.0) % 360.0;
                 c.arc((end + 11.0, r.cy()), 7.0, from, from + 250.0, 2.0, gold);
                 if place.is_empty() { "Working".into() } else { format!("Working in {place}") }
+            }
+            Mind::Live => {
+                // Red, like every light that says somebody is listening.
+                let red = 0.55 + 0.45 * (t * 2.6).sin().abs();
+                c.dot(x, r.cy(), 5.0, rgb(RED, if shown.wave { red } else { 1.0 }));
+                let (mid, half) = ((end + 11.0, r.cy()), 4.0);
+                c.line(&[(mid.0 - half, mid.1 - half), (mid.0 + half, mid.1 + half)], 1.8, rgb(CREAM, 0.8));
+                c.line(&[(mid.0 - half, mid.1 + half), (mid.0 + half, mid.1 - half)], 1.8, rgb(CREAM, 0.8));
+                if place.is_empty() { "Live".into() } else { format!("Live: {place}") }
             }
         };
         let (from, to) = (x + 15.0, end - 8.0);
@@ -1845,11 +1862,12 @@ mod tests {
     #[test]
     fn shows_what_he_does() {
         with(None, |shown| {
-            for word in ["listening", "thinking", "working"] {
+            for word in ["listening", "thinking", "working", "live"] {
                 let mut n =
                     Notch { mind: Some((Mind::parse(word).unwrap(), "A long name of an app".into(), Instant::now())), ..Notch::default() };
                 settled(&mut n, false);
                 assert!(n.w.x > SMALL.0 && n.draw(shown, 1).is_some());
+                assert_eq!(n.live(), word == "live");
             }
         });
         assert_eq!(Mind::parse("off"), None);

@@ -149,6 +149,7 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
         tile('drive', s.drive ? 'Let go' : 'Drive', act('drive'), 'Arrow keys, Esc to stop'),
         tile('clip', 'Clip', turn('clip'), 'Make a short video of him')),
       extras.player?.(tools),
+      group(row('mic', 'Live mode', s.live ? act('live') : () => { extras.seeWindows?.(); turn('live')(); }, { side: s.live ? 'on, click to end it' : '', more: !s.live })),
       group(
         row('focus', 'Focus time', turn('focus'), { side: s.focus && `until ${s.focus}`, more: true }),
         row('cap', 'Study buddy', turn('study'), { side: s.studying, more: true }),

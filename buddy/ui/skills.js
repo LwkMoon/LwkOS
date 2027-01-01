@@ -17,7 +17,7 @@ const CLUE = { lid: 0.02, wide: 0.5, mouth: 'o', sleuth: 1, rhx: 44, rhy: -44, g
 export const DONE = Symbol('done');
 
 /** The others are functions, because they are all made at the same time. */
-export function createSkills({ buddy, speech, talk, settings, effects, menu, soul, hands, sidekick, save }) {
+export function createSkills({ buddy, speech, talk, settings, effects, menu, soul, hands, sidekick, save, live = () => ({ busy: false }) }) {
   let taste = new Taste(null), names = null, namesAt = 0, tuneAt = 0, saidAt = 0, volume = null, asked = 0;
   let files = [], found = '', scan = null, looking = false, filming = false, scene = 'dance', film_ = null, ears = false, sharp = '', urdu = '', wakeWhy = '';
   const say = (text) => { speech.say(text, talk.open); speech.slow = true; };
@@ -39,6 +39,7 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
     menu() { return { songs: settings.songs !== false, sharp, ears, urdu, urduOn: !!settings.urdu, access: settings[talk.purse] ?? 'none', free_brain: talk.free, wake: !!settings.wake, wakeWords: settings.wakeWords, wakeBattery: !!settings.wakeBattery, wakeWhy }; },
 
     /** Talking to him without the key: he works out for himself when you are done if `alone`. */
+    listenFor,
     ear(alone = false) { invoke('ears_open', { alone }); },
     unear(forget = false) { invoke('ears_close', { forget }); },
 
@@ -355,7 +356,7 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
 
   /** Tells his program which words wake him. Hears back if they are a bad idea. */
   async function listenFor() {
-    const r = await invoke('wake', { on: !!settings.wake && ears, words: settings.wakeWords, battery: !!settings.wakeBattery });
+    const r = await invoke('wake', { on: !!settings.wake && ears && !live().busy, words: settings.wakeWords, battery: !!settings.wakeBattery });
     wakeWhy = r?.why ?? '';
   }
   listen('called', ({ payload: text }) => {
@@ -406,6 +407,8 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
 
   const bars = document.querySelectorAll('#bars i');
   async function hear() {
+    // The same keys end the live mode.
+    if (live().busy) { skills.unear(true); return live().stop(); }
     if (buddy.listening) return;
     if (hands().looking || buddy.state === 'held' || sidekick().asking) return skills.unear(true);
     menu().close(true);

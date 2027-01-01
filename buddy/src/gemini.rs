@@ -416,7 +416,7 @@ pub fn send(text: &str, extras: &[Value], level: Access) -> Result<u64, String> 
 }
 
 /// The hands, the way Google wants to hear about them.
-fn declared(level: Access) -> Vec<Value> {
+pub fn declared(level: Access) -> Vec<Value> {
     let one = |t: Value| {
         let mut d = json!({ "name": t["name"], "description": t["description"] });
         // Something that takes nothing may not say that it takes an empty thing.

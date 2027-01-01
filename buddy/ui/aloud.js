@@ -31,12 +31,15 @@ export function createAloud({ buddy, speech, talk, settings, menu, save }) {
 
   const voice = () => voices.find((v) => v.id === settings.voice) ?? voices[0];
   const how = () => ({ voice: settings.voice, pitch: Number(settings.pitch), soft: !!settings.soft, loud: Number(settings.loud) });
-  const ready = () => settings.speak && !buddy.quiet && !!voice()?.there;
+  const ready = () => (settings.speak || aloud.forced) && !buddy.quiet && !!voice()?.there;
   const out = (text) => { if (text.trim()) invoke('voice_say', { text, ...how() }).catch(console.error); };
   /** You are talking with him, or were a moment ago. */
   const close = () => talk().open || mine || Date.now() - near < 15_000;
 
   const aloud = {
+    /** In live mode he talks, whatever the switch says. */
+    forced: false,
+    get there() { return !!voice()?.there; },
     async start() {
       voices = await invoke('voice_state') ?? [];
       me = await invoke('who_state');
@@ -65,7 +68,7 @@ export function createAloud({ buddy, speech, talk, settings, menu, save }) {
       if (ready() && text.length > at) out(text.slice(at));
       at = 0;
     },
-    hush() { at = 0; if (settings.speak) invoke('voice_stop'); },
+    hush() { at = 0; if (settings.speak || aloud.forced) invoke('voice_stop'); },
     /** Gets the voice out of bed while he still thinks. */
     warm() { if (ready()) invoke('voice_warm', how()); },
 

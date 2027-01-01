@@ -11,7 +11,7 @@ export const NAMES = {
   command: 'The Windows key is Command', switching: 'From app to app', closing: 'Close, quit, hide', emoji: 'Emoji', glance: 'All windows at once', desktops: 'More than one desktop',
   corners: 'Hot corners', halves: 'Side by side', full: 'Fill the screen', pip: 'A small window in the corner', stage: 'Stage Manager', buttons: 'The three round buttons',
   shots: 'Screenshots', film: 'Record the screen', color: 'A color from the screen', text: 'Text from a picture', cards: 'Cards on the wallpaper', glass: 'Glass', wallpaper: 'Your wallpaper',
-  alive: 'A wallpaper that lives', colors: 'Your color', icons: 'Icons that match', sounds: 'Little sounds', me: 'Me', brain: 'My brain', offline: 'Without internet', voice: 'Talk to me',
+  alive: 'A wallpaper that lives', colors: 'Your color', icons: 'Icons that match', sounds: 'Little sounds', me: 'Me', brain: 'My brain', offline: 'Without internet', voice: 'Talk to me', live: 'Live mode',
   mine: 'I know your voice', aloud: 'My voice', hands: 'What I do without a brain', access: 'What I may do', grab: 'When I use your apps', asks: 'Yes or no', see: 'I can look at it',
   write: 'I write it for you', prompts: 'Prompts for Claude', web: 'I look it up', files: 'Your files', peek: 'A quick look at a file', inside: 'Find words inside files', store: 'Get apps',
   tools: 'Tools for writing software', monitor: 'What the PC is doing', past: 'Battery and internet over time', outfits: 'Dress me up', shortcuts: 'Shortcuts', translate: 'Translate',

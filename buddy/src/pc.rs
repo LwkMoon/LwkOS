@@ -152,6 +152,16 @@ pub fn call(name: &str, args: &Value) -> Answer {
         "peek" => peek()?,
         "front" => crate::reach::in_front(),
         "card" => json!(crate::reach::card(args)),
+        "live_start" => return crate::live::start(args),
+        "live_stop" => {
+            crate::live::stop("bye");
+            Value::Null
+        }
+        "live_say" => {
+            crate::live::say(text("text").chars().take(4000).collect());
+            Value::Null
+        }
+        "windows" => crate::reach::all_windows(),
         "notch_mind" => json!(said("lwk", &["mind", text("state")]).is_some()),
         "errand" => return crate::reach::errand(args),
         "rules" => {

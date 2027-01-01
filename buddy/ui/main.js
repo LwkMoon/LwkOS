@@ -18,6 +18,7 @@ import { createSkills } from './skills.js';
 import { createStudy } from './study.js';
 import { createNews } from './news.js';
 import { createMeet } from './meet.js';
+import { createLive } from './live.js';
 import { createTour, find } from './tour.js';
 import { createCheckup } from './checkup.js';
 import { createShortcuts } from './shortcuts.js';
@@ -207,7 +208,7 @@ function wear(outfit) {
 aloud = createAloud({ buddy, speech, settings, talk: () => talk, menu: () => menu, save: () => { lastMenu = ''; syncMenu(); } });
 
 const talk = createTalk({
-  buddy, speech, settings, aloud: () => aloud,
+  buddy, speech, settings, aloud: () => aloud, live: () => live,
   relayout: fit,
   act: (name) => {
     const outfit = name === 'starry' ? 'stars' : name;
@@ -217,7 +218,7 @@ const talk = createTalk({
   save: () => { lastMenu = ''; syncMenu(); },
   news: () => sidekick.work.summary() + hands.summary() + soul.summary() + skills.summary() + study.summary(),
   secret: (text) => soul.secret(text),
-  local: (text) => shortcuts.local(text) ?? translate.local(text) ?? tour.local(text) ?? checkup.local(text) ?? (wantsBrief(text) ? today() : null) ?? errands.local(text) ?? soul.local(text) ?? study.local(text) ?? hands.local(text) ?? skills.local(text) ?? errands.look(text),
+  local: (text) => shortcuts.local(text) ?? live.local(text) ?? translate.local(text) ?? tour.local(text) ?? checkup.local(text) ?? (wantsBrief(text) ? today() : null) ?? errands.local(text) ?? soul.local(text) ?? study.local(text) ?? hands.local(text) ?? skills.local(text) ?? errands.look(text),
   told: () => soul.chatted(),
   asking: () => sidekick.asking,
   tagged: (reply, asked) => {
@@ -248,7 +249,7 @@ const soul = createSoul({
 });
 
 const skills = createSkills({
-  buddy, speech, talk, settings, effects,
+  buddy, speech, talk, settings, effects, live: () => live,
   menu: () => menu, soul: () => soul, hands: () => hands, sidekick: () => sidekick,
   save: () => { lastMenu = ''; syncMenu(); },
 });
@@ -272,6 +273,7 @@ const translate = createTranslate({ buddy, speech, talk, settings, menu: () => m
 const checkup = createCheckup({ buddy, speech, talk, settings, menu: () => menu, hands: () => hands });
 const today = () => brief({ ...soul.outside, health: soul.health, reminders: hands.reminders });
 const week = createWeek({ buddy, speech, talk, settings, menu: () => menu, soul: () => soul, hands: () => hands, skills: () => skills });
+const live = createLive({ buddy, speech, talk, settings, wake: () => skills.listenFor(), aloud: () => aloud, menu: () => menu, save: () => { lastMenu = ''; syncMenu(); } });
 const errands = createErrands({ buddy, speech, talk, settings, aloud: () => aloud, menu: () => menu, save: () => { lastMenu = ''; syncMenu(); } });
 listen('free', ({ payload }) => errands.free(payload));
 const tell = createTell({ speech, talk, menu: () => menu });
@@ -281,7 +283,7 @@ const menuState = () => ({
     asleep: buddy.state === 'sleep', home: buddy.state === 'home', stay: buddy.stay,
     drive: buddy.drive, quiet: buddy.quiet, outfit: settings.outfit, pet: settings.pet, size: settings.size,
     talking: talk.open, ...talk.menu(), brain: settings.brain, watching: sidekick.watching,
-    ...hands.menu(), ...soul.menu(), ...skills.menu(), ...aloud.menu(), ...study.menu(), ...news.menu(), ...errands.menu(), fresh: tour.fresh, brief: settings.brief !== false, shortcuts: shortcuts.count,
+    ...hands.menu(), ...soul.menu(), ...skills.menu(), ...aloud.menu(), ...study.menu(), ...news.menu(), ...errands.menu(), ...live.menu(), fresh: tour.fresh, brief: settings.brief !== false, shortcuts: shortcuts.count,
 });
 
 function syncMenu() {
@@ -301,7 +303,7 @@ function syncMenu() {
 function choose(payload) {
   wake();
   const at = payload.indexOf(':'), kind = at < 0 ? payload : payload.slice(0, at), value = payload.slice(at + 1);
-  if (aloud.chose(kind, value) || errands.chose(kind, value) || hands.chose(kind, value) || soul.chose(kind, value) || skills.chose(kind, value) || study.chose(kind) || news.chose(kind) || meet.chose(kind) || tour.chose(kind, value) || checkup.chose(kind) || shortcuts.chose(kind, value) || translate.chose(kind, value) || week.chose(kind) || tell.chose(kind)) return;
+  if (aloud.chose(kind, value) || errands.chose(kind, value) || hands.chose(kind, value) || soul.chose(kind, value) || skills.chose(kind, value) || study.chose(kind) || news.chose(kind) || live.chose(kind, value) || meet.chose(kind) || tour.chose(kind, value) || checkup.chose(kind) || shortcuts.chose(kind, value) || translate.chose(kind, value) || week.chose(kind) || tell.chose(kind)) return;
   if (kind === 'outfit') {
     wear(value);
     react({ type: 'say', key: value, force: true });
@@ -343,7 +345,7 @@ function see(ids) {
 listen('seen', ({ payload }) => { see(payload); syncMenu(); });
 listen('menu', ({ payload }) => { menu.close(true); choose(payload); });
 
-const menu = createMenu({ buddy, state: menuState, choose, relayout: fit, about: () => soul.about(), feet: () => feet, extras: { ...errands.pages, ...aloud.pages, ...skills.pages, ...study.pages, ...news.pages, ...week.pages, ...tell.pages, ...talk.pages, ...tour.pages, ...checkup.pages, ...shortcuts.pages, ...translate.pages, opened: () => { skills.opened(); menu.refresh(); } } });
+const menu = createMenu({ buddy, state: menuState, choose, relayout: fit, about: () => soul.about(), feet: () => feet, extras: { ...live.pages, seeWindows: () => live.look(), ...errands.pages, ...aloud.pages, ...skills.pages, ...study.pages, ...news.pages, ...week.pages, ...tell.pages, ...talk.pages, ...tour.pages, ...checkup.pages, ...shortcuts.pages, ...translate.pages, opened: () => { skills.opened(); menu.refresh(); } } });
 
 // ---- Input ----------------------------------------------------------------
 
@@ -442,8 +444,9 @@ function pause() {
 /** The small notch shows what he is doing, wherever he stands. */
 let shown = 'off', shownAt = 0;
 function tellNotch() {
-  if (settings.notch === false) { shown = 'off'; return; }
-  const now = buddy.listening ? 'listening' : errands.working ? `working ${errands.working}` : talk.working ? 'working' : talk.waiting || errands.thinking ? 'thinking' : 'off';
+  // That he listens all the time is always shown.
+  if (settings.notch === false && !live.sign && !shown.startsWith('live')) { shown = 'off'; return; }
+  const now = live.sign ? live.sign : buddy.listening ? 'listening' : errands.working ? `working ${errands.working}` : talk.working ? 'working' : talk.waiting || errands.thinking ? 'thinking' : 'off';
   // Said again now and then, because the notch forgets him when he falls over.
   if (now === shown && (now === 'off' || performance.now() - shownAt < 45_000)) return;
   shown = now; shownAt = performance.now();

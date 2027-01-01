@@ -12,7 +12,7 @@ const PURSE = { claude: 'access', free: 'freeAccess', own: 'ownAccess' };
 
 const HINTS = ['say something...', 'what\'s up?', 'tell me things', 'i\'m listening. kind of.'];
 
-export function createTalk({ buddy, speech, settings, relayout, act, save, news, secret, local, tagged, told, asking, offer, aloud }) {
+export function createTalk({ buddy, speech, settings, relayout, act, save, news, secret, local, tagged, told, asking, offer, aloud, live = () => ({ on: false }) }) {
   const form = document.querySelector('#chat');
   const input = form.querySelector('input');
   const past = [];
@@ -459,6 +459,7 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
   }
 
   async function send(text, prompt = text, blocks = []) {
+    if (live().on && !blocks.length && !secret(text)) return live().type(text);
     if (!blocks.length && !out.has(text) && await quickly(text)) return;
     out.delete(text);
     if (waiting) return;

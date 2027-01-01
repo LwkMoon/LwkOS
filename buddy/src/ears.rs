@@ -394,7 +394,7 @@ pub fn answer(on: bool) {
 }
 
 /// Stops the program when this is left, however that happens.
-struct Mic(Child, ChildStdout);
+pub struct Mic(Child, ChildStdout);
 
 impl Drop for Mic {
     fn drop(&mut self) {
@@ -404,7 +404,7 @@ impl Drop for Mic {
 }
 
 impl Mic {
-    fn new() -> Option<Self> {
+    pub fn new() -> Option<Self> {
         let mut child = Command::new("pw-record")
             .args(["--raw", "--rate", "16000", "--channels", "1", "--format", "s16", "-P"])
             .args(["{ node.name = \"lwkbuddy\", application.name = \"Lwk, the buddy\", media.role = \"Communication\" }", "-"])
@@ -415,6 +415,11 @@ impl Mic {
             .ok()?;
         let out = child.stdout.take()?;
         Some(Mic(child, out))
+    }
+
+    /// A tenth of a second.
+    pub fn tenth(&mut self) -> Option<Vec<u8>> {
+        self.bit()
     }
 
     fn bit(&mut self) -> Option<Vec<u8>> {

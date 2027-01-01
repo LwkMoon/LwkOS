@@ -406,6 +406,24 @@ fn rest() {
     }
 }
 
+/// The next wish in a live talk: the steps count from the start, and a yes was for the last one.
+pub fn next() {
+    let mut now = hold(&NOW);
+    (now.steps, now.allowed) = (0, false);
+}
+
+/// Nothing to do for a moment: the edge of the screen stops glowing, and the mouse is yours.
+pub fn pause() {
+    if !asking() && std::mem::take(&mut hold(&NOW).busy) {
+        crate::edge_later(false);
+    }
+}
+
+/// Does he have something to do, or was he stopped?
+pub fn working() -> bool {
+    hold(&NOW).turn.is_some()
+}
+
 /// Is he using something right now?
 pub fn busy() -> bool {
     let now = hold(&NOW);
@@ -559,6 +577,30 @@ fn front() -> Front {
     let word = |w: &Value, k: &str| w[k].as_str().unwrap_or("").to_string();
     let found = windows().into_iter().find(|w| w["front"] == true);
     found.map_or(Front { app: String::new(), title: String::new() }, |w| Front { app: word(&w, "app"), title: word(&w, "title") })
+}
+
+/// For the page: all windows you could let him see.
+pub fn all_windows() -> Value {
+    let out = hold(&RULES).out.clone();
+    let word = |w: &Value, k: &str| w[k].as_str().unwrap_or("").to_string();
+    json!(windows().into_iter().filter(|w| !holds_passwords(w) && !on_list(&out, &word(w, "app"), &word(w, "title"))).collect::<Vec<_>>())
+}
+
+/// Whether the live mode may send a picture now: of one window, or of everything.
+pub fn may_watch(window: Option<&str>) -> Result<(), &'static str> {
+    let (all, out) = (windows(), hold(&RULES).out.clone());
+    let word = |w: &Value, k: &str| w[k].as_str().unwrap_or("").to_string();
+    let barred = |w: &Value| holds_passwords(w) || w["hidden"] != true && on_list(&out, &word(w, "app"), &word(w, "title"));
+    match window {
+        Some(id) => match all.iter().find(|w| w["id"] == id) {
+            None => Err("closed"),
+            Some(w) if w["hidden"] == true => Err("away"),
+            Some(w) if barred(w) => Err("barred"),
+            Some(_) => Ok(()),
+        },
+        None if all.iter().any(barred) => Err("barred"),
+        None => Ok(()),
+    }
 }
 
 /// For the page: which window you were in when you asked.

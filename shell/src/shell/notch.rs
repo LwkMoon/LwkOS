@@ -104,7 +104,7 @@ impl Shell {
     /// Over a game and under a question it lies over everything.
     pub(super) fn level(&self) {
         if let Some(sheet) = &self.island {
-            let over = self.notch.ask.is_some() || self.notch.typing.is_some() || self.frames.is_some();
+            let over = self.notch.ask.is_some() || self.notch.typing.is_some() || self.frames.is_some() || self.notch.live();
             sheet.layer.set_layer(if over { Layer::Overlay } else { Layer::Top });
             sheet.layer.commit();
         }
@@ -172,7 +172,7 @@ impl Shell {
             self.notch.pop = Some(Pop::Ask(ask.clone()));
             sheet.dirty = true;
         }
-        let busy = self.notch.open || self.notch.pop.is_some() || self.peek || self.notch.meter.is_some();
+        let busy = self.notch.open || self.notch.pop.is_some() || self.peek || self.notch.meter.is_some() || self.notch.live();
         let away = !busy && (!self.settings.notch || self.covered());
         sheet.dirty |= away != self.notch.away;
         self.notch.away = away;
@@ -248,6 +248,7 @@ impl Shell {
         }
         if self.notch.mind.as_ref().is_some_and(|m| m.2.elapsed() > BUSY) {
             self.notch.mind = None;
+            self.level();
             self.dirty_notch();
         }
         if self.notch.open || self.notch.timer.runs() {
@@ -282,6 +283,7 @@ impl Shell {
     pub(super) fn hear_mind(&mut self, told: &str) {
         let (word, place) = told.split_once(' ').unwrap_or((told, ""));
         self.notch.mind = Mind::parse(word).map(|m| (m, place.chars().take(40).collect(), Instant::now()));
+        self.level();
         self.dirty_notch();
     }
 
@@ -339,7 +341,7 @@ impl Shell {
                 self.dates.shuts = None;
                 if clickable {
                     self.dates.ends = None;
-                } else if !self.notch.open {
+                } else if !self.notch.open && !self.notch.live() {
                     self.dates.opens = self.at(if self.notch.away { DWELL } else { HOVER });
                 }
             }
@@ -395,6 +397,11 @@ impl Shell {
         if button == RIGHT_BUTTON {
             self.notch.open = false;
             return self.toggle(Kind::Switches(NOTCH_PAGE));
+        }
+        // While he listens all the time, one click is enough to end it.
+        if self.notch.live() && !self.notch.open && self.notch.pop.is_none() {
+            super::spawn(Command::new("lwkbuddy").arg("live:off"));
+            return;
         }
         let Some(press) = self.notch.under(x, y).filter(|_| self.notch.open || self.notch.pop.is_some()) else {
             if !self.notch.open && self.settings.notch {

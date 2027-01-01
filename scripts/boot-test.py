@@ -13,7 +13,7 @@ from PIL import Image, ImageChops
 iso, mode, out = sys.argv[1:4]
 os.makedirs(out, exist_ok=True)
 # These boot without the start menu and can be asked from inside.
-INNER = mode in ("direct", "welcome", "screens", "buddy", "voice", "hands", "errands", "phone", "monitor", "store", "windows", "files", "make", "light", "android", "looks", "sleep", "repair", "install", "install-bios")
+INNER = mode in ("direct", "welcome", "screens", "buddy", "voice", "live", "hands", "errands", "phone", "monitor", "store", "windows", "files", "make", "light", "android", "looks", "sleep", "repair", "install", "install-bios")
 out = os.path.abspath(out)
 # The plain graphics card that can sleep only knows widths of whole eights.
 WIDTH, HEIGHT = 1360 if mode == "sleep" else 1366, 768
@@ -2700,6 +2700,166 @@ def hands():
     print("      " + inside("journalctl -b --no-pager | grep -iE 'lwkbuddy|fake|a11y|at-spi' | tail -25").replace("\n", "\n      "))
     check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
 
+LINE = r'''
+import base64, hashlib, json, socketserver, struct, time
+told = {"setups": [], "sounds": 0, "pictures": 0, "sizes": [], "tools": [], "typed": [], "closed": 0}
+def note():
+    with open("/tmp/live.new", "w") as f:
+        json.dump(told, f)
+    import os; os.chmod("/tmp/live.new", 0o644); os.rename("/tmp/live.new", "/tmp/live.json")
+class One(socketserver.StreamRequestHandler):
+    def get(self):
+        a, b = self.rfile.read(2)
+        size = b & 127
+        if size == 126: size = struct.unpack(">H", self.rfile.read(2))[0]
+        elif size == 127: size = struct.unpack(">Q", self.rfile.read(8))[0]
+        mask = self.rfile.read(4) if b & 128 else bytes(4)
+        data = self.rfile.read(size)
+        full = (mask * (size // 4 + 1))[:size]
+        return a & 15, (int.from_bytes(data, "big") ^ int.from_bytes(full, "big")).to_bytes(size, "big")
+    def say(self, what, kind=2):
+        data = json.dumps(what).encode() if kind == 2 else what
+        size = len(data)
+        head = bytes([128 | kind]) + (bytes([size]) if size < 126 else b"\x7e" + struct.pack(">H", size) if size < 65536 else b"\x7f" + struct.pack(">Q", size))
+        self.wfile.write(head + data); self.wfile.flush()
+    def handle(self):
+        key = ""
+        while (line := self.rfile.readline().strip()):
+            if line.lower().startswith(b"sec-websocket-key:"): key = line.split(b":", 1)[1].strip().decode()
+        accept = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
+        self.wfile.write(f"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n".encode())
+        mine = 0; turn = len(told["setups"])
+        while True:
+            try: kind, data = self.get()
+            except (ValueError, OSError): break
+            if kind == 8: break
+            if kind == 9: self.say(data, 10); continue
+            if kind != 1: continue
+            v = json.loads(data)
+            if "setup" in v:
+                told["setups"].append(v["setup"]); self.say({"setupComplete": {}})
+            elif "audio" in v.get("realtimeInput", {}):
+                told["sounds"] += 1; mine += 1
+                if turn == 0 and mine == 25:
+                    self.say({"serverContent": {"inputTranscription": {"text": "open the calculator"}}})
+                    self.say({"toolCall": {"functionCalls": [{"id": "one", "name": "open", "args": {"what": "mousepad"}}]}})
+            elif "video" in v.get("realtimeInput", {}):
+                told["pictures"] += 1; told["sizes"].append(len(v["realtimeInput"]["video"]["data"]))
+                with open("/tmp/live.jpg", "wb") as f: f.write(base64.b64decode(v["realtimeInput"]["video"]["data"]))
+            elif "toolResponse" in v:
+                told["tools"].append(v["toolResponse"]["functionResponses"][0])
+                self.say({"serverContent": {"modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm;rate=24000", "data": base64.b64encode(bytes(48000)).decode()}}]}}})
+                self.say({"serverContent": {"outputTranscription": {"text": "theek hai, it is open. "}}})
+                self.say({"serverContent": {"outputTranscription": {"text": "और क्या?"}, "turnComplete": True}})
+                self.say({"sessionResumptionUpdate": {"newHandle": "where-we-were", "resumable": True}})
+            elif "clientContent" in v:
+                told["typed"].append(v["clientContent"]["turns"][0]["parts"][0]["text"])
+                if "new line" in told["typed"][-1]: self.say({"goAway": {"timeLeft": "5s"}})
+                if "bye" in told["typed"][-1]: self.say({"toolCall": {"functionCalls": [{"id": "two", "name": "end_live", "args": {}}]}})
+            note()
+        told["closed"] += 1; note()
+class Many(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True; daemon_threads = True
+Many(("127.0.0.1", 2626), One).serve_forever()
+'''
+
+def live():
+    """Live mode with a stand-in for Google: he hears, sees one window, works meanwhile, and one click ends it."""
+    with open(f"{share}/line.py", "w") as f:
+        f.write(LINE)
+    inside("systemd-run --quiet --unit=line python3 /run/share/line.py; install -d -o lwk -g lwk -m700 /home/lwk/.lwkbuddy /home/lwk/.lwkbuddy/keys")
+    for name in ("day", "music", "battery"):
+        inside(as_user(f"lwk off {name}"))
+    def wake(**more):
+        inside(as_user("lwk off buddy") + "; pkill -x lwkbuddy")
+        until_true(lambda: inside("pgrep -c -x lwkbuddy || true") == "0", 12)
+        with open(f"{share}/settings.json", "w") as f:
+            json.dump({"met": True, "stay": True, "tourAsked": "tourAsk", "mind": "free", "freeAccess": "use", "asks": "never", "askedBrain": True, "brief": False, **more}, f)
+        inside("install -o lwk -g lwk -m600 /run/share/settings.json /home/lwk/.lwkbuddy/settings.json; "
+            "echo only-for-the-test-only-for-the-test > /home/lwk/.lwkbuddy/keys/gemini; chown lwk: /home/lwk/.lwkbuddy/keys/gemini; chmod 600 /home/lwk/.lwkbuddy/keys/gemini")
+        inside(f"{as_user('env LWK_LIVE=ws://127.0.0.1:2626/ lwkbuddy call')} > /run/buddy.log 2>&1 &")
+        until_true(lambda: inside("pgrep -c -x lwkbuddy || true") == "1", 12)
+        time.sleep(7)
+    def told():
+        try:
+            return json.loads(inside("cat /tmp/live.json 2> /dev/null"))
+        except ValueError:
+            return {"setups": [], "sounds": 0, "pictures": 0, "sizes": [], "tools": [], "typed": [], "closed": 0}
+    def red(name):
+        """The red light in the notch."""
+        px = shot(name).load()
+        reds = [1 for y in range(2, 34) for x in range(WIDTH // 2 - 130, WIDTH // 2 + 130) if px[x, y][0] > 130 and px[x, y][1] < 110 and px[x, y][2] < 100]
+        return len(reds) > 12
+
+    inside("echo 'the cake is not done' > /home/lwk/note.txt; chown lwk: /home/lwk/note.txt")
+    inside_soon(as_user("sh -c 'foot -T kitchen cat /home/lwk/note.txt - > /dev/null 2>&1 &'"))
+    time.sleep(4)
+    wake()
+    inside(as_user("lwkbuddy live"))
+    time.sleep(4)
+    page = shot("1-before")
+    check(not told()["setups"], "nothing goes out before you have read what goes out, and said yes")
+    check(find_gold(page) is not None, "the page shows its button")
+    if find_gold(page):
+        click(*find_gold(page))
+    check(until_true(lambda: len(told()["setups"]) == 1, 15), "a yes, and he is live")
+    time.sleep(3)
+    check(red("2-live"), "the notch shows a red light")
+    first = (told()["setups"] or [{}])[0]
+    names = [f["name"] for t in first.get("tools", []) for f in t.get("functionDeclarations", [])]
+    print(f"      {first.get('model')}, {len(names)} tools, search: {any('googleSearch' in t for t in first.get('tools', []))}, {len(json.dumps(first))} letters")
+    check("open" in names and "end_live" in names, "he may use his hands")
+    check(until_true(lambda: told()["sounds"] > 30, 12), f"he hears all the time: {told()['sounds']} tenths of a second")
+    check(until_true(lambda: told()["pictures"] >= 1, 10), f"he sees the window: {told()['sizes']}")
+    inside("cp /tmp/live.jpg /run/share/live.jpg; chmod 644 /run/share/live.jpg")
+    if os.path.exists(f"{share}/live.jpg"):
+        shutil.copy(f"{share}/live.jpg", f"{out}/what-he-sees.jpg")
+    check(until_true(lambda: told()["tools"], 30), "he works while he goes on listening")
+    print(f"      {str(told()['tools'])[:400]}")
+    check("error" not in str(told()["tools"])[:200], "and it works")
+    shot("3-answers")
+    before = told()["pictures"]
+    time.sleep(6)
+    check(told()["pictures"] <= before + 1, f"a window that stays the same is not sent again and again: {told()['pictures'] - before} in 6 s")
+
+    # The line lasts only so long. He goes on where he was.
+    inside(as_user("lwkbuddy talk"))
+    time.sleep(2)
+    write("new line please")
+    keys("ret")
+    check(until_true(lambda: "new line please" in told()["typed"], 10), "what you type goes to the same talk")
+    check(until_true(lambda: len(told()["setups"]) == 2, 12), "when Google cuts the line he takes a new one")
+    check((told()["setups"] + [{}, {}])[1].get("sessionResumption", {}).get("handle") == "where-we-were", "and goes on where he was")
+    time.sleep(2)
+    check(red("4-goes-on"), "the light is still on")
+    # A film over everything does not hide that he listens.
+    inside_soon(as_user("sh -c 'foot --fullscreen > /dev/null 2>&1 &'"))
+    time.sleep(4)
+    check(red("5-over-a-film"), "the light stays over a window that fills the screen")
+    inside("pkill -n -x foot")
+    time.sleep(2)
+    click(WIDTH / 2, 12)
+    closed = told()["closed"]
+    check(until_true(lambda: inside("pgrep -c -x pw-record || true") == "0", 8), "one click on the notch, and the microphone is off")
+    time.sleep(3)
+    check(not red("6-ended"), "the light is off")
+    count = told()["sounds"]
+    time.sleep(3)
+    check(told()["sounds"] == count, "and nothing is sent any more")
+
+    # The second time he only has to be told. "Bye" ends it too.
+    inside(as_user("lwkbuddy live"))
+    check(until_true(lambda: len(told()["setups"]) == 3, 15), "the second time he starts right away")
+    time.sleep(3)
+    inside(as_user("lwkbuddy talk"))
+    time.sleep(2)
+    write("bye")
+    keys("ret")
+    check(until_true(lambda: inside("pgrep -c -x pw-record || true") == "0", 12), "bye ends it")
+    shot("7-bye")
+    print("      " + inside("tail -20 /run/buddy.log").replace("\n", "\n      "))
+    check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
+
 def voice():
     """He learns a voice and reacts to no other, takes a yes that is said, talks himself, and thinks without the internet."""
     with open(f"{share}/claude", "w") as f:
@@ -3029,7 +3189,7 @@ printf '"AppState" { "appid" "620" "name" "Portal 2" }' > $s/steamapps/appmanife
     keys("esc")
     check(inside("coredumpctl list --no-pager 2> /dev/null | grep -ci lwk || true") in ("0", ""), "nothing crashed")
 
-if up and INNER and mode not in ("buddy", "welcome", "hands", "errands", "voice", "light"):
+if up and INNER and mode not in ("buddy", "welcome", "hands", "errands", "voice", "live", "light"):
     # He walks through every picture.
     inside(as_user("lwk off buddy"))
     time.sleep(3)
@@ -3043,6 +3203,8 @@ elif up and mode == "hands":
     hands()
 elif up and mode == "errands":
     errands()
+elif up and mode == "live":
+    live()
 elif up and mode == "phone":
     phone()
 elif up and mode == "screens":
