@@ -16,4 +16,4 @@ jobs:
           - unsloth/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_K_M.gguf
     steps:
       - uses: actions/checkout@v7
-      - run: sh lab/mind.sh "${{ matrix.model }}" bea78fd38b70c714edfe5ab838f9d9dd771ac14f
+      - run: sh lab/mind.sh "${{ matrix.model }}" f1abd29bce8675f9c57a8d970e8a520b37f87b2a
