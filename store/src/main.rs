@@ -126,6 +126,12 @@ fn updates() -> Result<Value, String> {
     Ok(json!(rows.map(row).collect::<Vec<_>>()))
 }
 
+/// What comes with LwkOS and is on the front page too.
+fn own(id: &str) -> Option<&'static str> {
+    let name = id.strip_prefix("lwk.own.")?;
+    ["lwkvault", "lwkmonitor", "lwkexplorer", "lwksettings"].into_iter().find(|o| *o == name)
+}
+
 fn call(name: &str, args: &Value) -> Result<Value, String> {
     let text = |key: &str| args[key].as_str().unwrap_or("");
     let liked = names(&args["liked"]);
@@ -163,6 +169,7 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
             Ok(Value::Null)
         }
         "jobs" => Ok(json!({ "busy": work::busy(), "jobs": work::jobs() })),
+        "open" if own(text("id")).is_some() => Ok(json!(own(text("id")).is_some_and(|name| apps::run(&mut Command::new(name))))),
         "open" if makers::package(text("id")).is_some() => Ok(json!(makers::command(text("id")).is_some_and(|mut c| apps::run(&mut c)))),
         "open" if work::is_id(text("id")) => Ok(json!(apps::run(&mut work::flatpak(&["run", "--user", text("id")])))),
         "link" if text("url").starts_with("https://") => Ok(json!(apps::run(Command::new("xdg-open").arg(text("url"))))),
@@ -189,6 +196,13 @@ mod tests {
         assert!(call("nonsense", &Value::Null).is_err());
         assert!(call("link", &json!({ "url": "file:///etc/passwd" })).is_err());
         assert!(call("open", &json!({ "id": "--help" })).is_err());
+        assert!(own("lwk.own.lwkvault") == Some("lwkvault") && own("lwk.own.bash").is_none() && own("lwkvault").is_none());
+        // The page offers the same ones.
+        let list = include_str!("../ui/lists.js");
+        assert!(
+            list.matches("['lwk.own.").count() == 4
+                && list.split("['").filter_map(|p| p.split('\'').next()).all(|id| !id.starts_with("lwk.own.") || own(id).is_some())
+        );
         assert!(call("cost", &json!({ "id": "../a.b.c" })).is_err());
         assert!(picture("../../a.b.c").is_none());
         assert!(room().is_some());

@@ -1,7 +1,7 @@
 // The page of one app.
 import { invoke } from './host.js';
 import { act, checked, doer, drawn, el, goBack, icon, state } from './main.js';
-import { bytes, size } from './lists.js';
+import { bytes, GOOD, size } from './lists.js';
 import { reach } from './reach.js';
 
 const LINKS = { homepage: 'Website', bugtracker: 'Report a problem', help: 'Help', donation: 'Support them', 'vcs-browser': 'Its code' };
@@ -33,7 +33,7 @@ export async function showApp(id, fill) {
     el('button', { className: 'back', onclick: goBack }, drawn('M14 6l-6 6 6 6'), 'Back'),
     el('div', { className: 'top' }, icon(id, a.name), el('div', {}, el('h1', {}, a.name), el('p', {}, a.maker || id, a.checked ? checked() : null), el('p', { className: 'sum' }, a.summary)),
       el('div', { className: 'does' }, doer(id, a.name), remove, going)),
-    shots,
+    shots ?? (GOOD[id] ? el('div', { className: 'good' }, GOOD[id].map(([name, words]) => el('div', {}, el('b', {}, name), el('p', {}, words)))) : null),
     el('div', { className: 'two' }, about, el('div', {}, facts, el('h3', {}, 'What it may do'), may, links.length ? el('div', { className: 'links' }, links) : null)));
   refresh();
   document.addEventListener('jobs', refresh);
