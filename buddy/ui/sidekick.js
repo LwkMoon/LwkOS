@@ -10,17 +10,18 @@ import { Work, plain, took } from './work.js';
 const NOTE = { prop: 'note', eyes: 'happy', mouth: 'cat', blush: 0.9, lhx: -14, rhx: 14, lhy: -34, rhy: -34, glow: 1 };
 
 /** `hands` is a function, because the two of them are made at the same time. */
-export function createSidekick({ buddy, speech, talk, relayout, save, hands }) {
+export function createSidekick({ buddy, speech, talk, relayout, save, hands, settings }) {
   const work = new Work();
   const card = document.querySelector('#ask');
   const [who, detail] = ['#who', 'pre'].map((q) => card.querySelector(q));
   const [yes, no, later] = ['#yes', '#no', '#later'].map((q) => card.querySelector(q));
-  let showing = null;
+  // Which question is open, and whether it hangs in the notch instead of over his head.
+  let showing = null, up = false;
 
   const side = {
     work, card,
     watching: false,
-    get asking() { return showing !== null; },
+    get asking() { return showing !== null && !up; },
 
     async start() { side.watching = await invoke('work_watching'); save(); },
 
@@ -95,11 +96,28 @@ export function createSidekick({ buddy, speech, talk, relayout, save, hands }) {
     const next = work.asks[0] ?? null;
     if (next?.id === showing) return;
     showing = next?.id ?? null;
-    buddy.holdUp(showing !== null);
-    card.classList.toggle('on', showing !== null);
+    if (up) { up = false; if (!next) invoke('card', {}); }
+    if (!next || settings.notch === false) return hold(next);
+    // The notch is always in the same place, wherever he is. Without one he holds it up himself.
+    up = true;
+    hold(null);
+    invoke('card', { id: next.id, title: title(next), text: next.detail, later: !next.mine }).catch(() => false).then((there) => {
+      if (showing !== next.id) return;
+      if (there) return buddy.feel(FACES.surprised, 2);
+      up = false;
+      hold(next);
+    });
+  }
+
+  const title = (next) => (next.mine ? `can i do this? (${next.tool})` : `${next.project} wants to use ${next.tool}${work.asks.length > 1 ? ` (+${work.asks.length - 1} more)` : ''}`);
+
+  /** His own card, over his head. */
+  function hold(next) {
+    buddy.holdUp(!!next);
+    card.classList.toggle('on', !!next);
     if (next) {
       later.hidden = !!next.mine;
-      who.textContent = next.mine ? `can i do this? (${next.tool})` : `${next.project} wants to use ${next.tool}${work.asks.length > 1 ? ` (+${work.asks.length - 1} more)` : ''}`;
+      who.textContent = title(next);
       detail.textContent = next.detail;
       detail.scrollTop = 0;
       // A short pause, so a click meant for something else can't answer by accident.
@@ -110,8 +128,10 @@ export function createSidekick({ buddy, speech, talk, relayout, save, hands }) {
     relayout();
   }
 
-  function answer(allow) {
+  async function answer(allow) {
     if (showing === null) return;
+    // First the card goes, so that his hands are free again.
+    if (up) { up = false; await invoke('card', {}); if (showing === null) return; }
     if (work.asks.find((a) => a.id === showing)?.mine) invoke('mind_permit', { id: Number(showing.slice(5)), allow });
     else invoke('work_answer', { id: showing, allow });
     work.answered(showing);
@@ -125,7 +145,10 @@ export function createSidekick({ buddy, speech, talk, relayout, save, hands }) {
   yes.addEventListener('click', (e) => { if (e.isTrusted) answer(true); });
   no.addEventListener('click', (e) => { if (e.isTrusted) answer(false); });
   // Closes his side, so Claude Code asks in its own way.
-  later.addEventListener('click', () => { invoke('work_answer', { id: showing, allow: null }); work.answered(showing); refresh(); });
+  const leave = () => { invoke('work_answer', { id: showing, allow: null }); work.answered(showing); refresh(); };
+  later.addEventListener('click', leave);
+  // You answered in the notch.
+  listen('card', ({ payload: p }) => { if (up && p.id === showing) p.how === 'later' ? leave() : answer(p.how === 'yes'); });
 
   listen('work', ({ payload }) => { const r = work.hear(payload); refresh(); react(r); });
   // His own brain, when you let him do things here but want to be asked.

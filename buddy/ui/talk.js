@@ -115,6 +115,8 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
     },
 
     get waiting() { return waiting; },
+    /** He uses something on this PC right now. */
+    get working() { return waiting && tool; },
 
     /** `shown` can carry a hint for the text box, and a picture you just showed him: { hint, block }. */
     async start(shown = null, quietly = false) {

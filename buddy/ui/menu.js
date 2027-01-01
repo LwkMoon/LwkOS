@@ -187,6 +187,7 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
     settings: (s) => ['Habits and settings', [
       group(
         row('', 'Stay put', act('stay', true), { on: s.stay }), row('', 'Quiet mode', act('quiet', true), { on: s.quiet }),
+        row('', 'Ask me in the notch', act('notch', true), { on: s.notch }),
         row('', 'Dance when music plays', act('dance', true), { on: s.music }), row('', 'Talk about my music', act('songs', true), { on: s.songs }),
         row('', 'Daily brief', act('brief', true), { on: s.brief }),
         row('', 'Mumble when he types', act('mumble', true), { on: s.mumble }),

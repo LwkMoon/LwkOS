@@ -560,7 +560,6 @@ impl Settings {
         }
         self.apply_calm();
         self.apply_night();
-        self.apply_power();
         self.apply_lock();
         set("Effect-lwkglass", "Level", &(self.glass as i32).to_string());
         set("Effect-lwkglass", "CursorLight", if self.cursor_light { "true" } else { "false" });
@@ -593,7 +592,8 @@ impl Settings {
         }
     }
 
-    /// Also when the cable comes or goes. In the background, as it asks two others.
+    /// Also when the cable comes or goes. In the background, as it asks two others. Only the desktop does
+    /// this: `lwk` is gone too soon, and two at once would undo each other.
     pub fn apply_power(&self) {
         static WANTED: Mutex<Option<Option<Power>>> = Mutex::new(None);
         static WORK: Mutex<()> = Mutex::new(());
@@ -897,6 +897,10 @@ pub fn command(args: &[String]) -> i32 {
         }
         // For apps that are opened a second time.
         ["front", id] => return said(&format!("front {id}")),
+        // From the buddy. Without a notch he holds up his card himself.
+        ["ask"] => return said("ask"),
+        ["ask", what] => return if s.notch { said(&format!("ask {}", what.replace(['\n', '\r'], " "))) } else { 1 },
+        ["mind", ref what @ ..] => return said(&format!("mind {}", what.join(" "))),
         ["screens"] => return said("screens"),
         ["stage"] => return said("stage"),
         ["screens", way] if Way::parse(way).is_some() => return said(&format!("screens {way}")),

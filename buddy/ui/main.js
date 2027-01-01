@@ -43,7 +43,7 @@ const effects = new Effects();
 const settings = { outfit: 'special', size: 'medium', stay: false, quiet: false, met: false, mind: 'claude', brain: 'sonnet', dailyLimit: 100, day: '', count: 0,
   access: 'none', freeAccess: 'none', wake: false, wakeWords: 'hey buddy', wakeBattery: false, into: 'English', second: 'Urdu', pet: 'none', music: true, songs: true, mumble: false, city: null, diskTold: 0,
   copies: false, updates: true, quizDay: '', morning: '', evening: '',
-  peek: null, asks: 'while', minutes: 5, keepOut: [], careful: [], capped: true, second: true,
+  peek: null, asks: 'while', minutes: 5, keepOut: [], careful: [], capped: true, second: true, notch: true,
   distractions: ['youtube', 'netflix', 'tiktok', 'instagram', 'facebook', 'x', 'twitter', 'reddit', 'twitch', 'prime video', 'disney+', 'steam'] };
 
 let scale = 1, width = 0, height = 0, dpr = 0;
@@ -222,7 +222,7 @@ const talk = createTalk({
 });
 
 const sidekick = createSidekick({
-  buddy, speech, talk,
+  buddy, speech, talk, settings,
   relayout: fit,
   save: () => { lastMenu = ''; syncMenu(); },
   hands: () => hands,
@@ -419,6 +419,17 @@ function pause() {
   });
 }
 
+/** The small notch shows what he is doing, wherever he stands. */
+let shown = 'off', shownAt = 0;
+function tellNotch() {
+  if (settings.notch === false) { shown = 'off'; return; }
+  const now = buddy.listening ? 'listening' : errands.working ? `working ${errands.working}` : talk.working ? 'working' : talk.waiting || errands.thinking ? 'thinking' : 'off';
+  // Said again now and then, because the notch forgets him when he falls over.
+  if (now === shown && (now === 'off' || performance.now() - shownAt < 45_000)) return;
+  shown = now; shownAt = performance.now();
+  invoke('notch_mind', { state: now }).catch(console.error);
+}
+
 async function watchDesktop() {
   for (;;) {
     try { sense.world = await invoke('world'); } catch (e) { console.error(e); }
@@ -436,6 +447,7 @@ async function watchDesktop() {
     morning();
     shortcuts.tick();
     syncMenu();
+    tellNotch();
     // While nothing is going on there is little to look out for.
     await sleep(buddy.calm === 2 ? 800 : buddy.calm && !buddy.music && !buddy.emote && !speech.active && !talk.open && performance.now() - movedAt > 1000 ? 600 : 300);
   }
@@ -525,6 +537,7 @@ async function start() {
   hands.start();
   soul.start();
   skills.start();
+  invoke('card', {}); invoke('notch_mind', { state: 'off' });
   errands.start().catch(console.error);
   study.start();
   news.start();

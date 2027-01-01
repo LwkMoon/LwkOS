@@ -198,6 +198,11 @@ fn hear(word: &str) {
             ears::open(true, false)
         }
         "dictate" => ears::open(true, true),
+        // You answered in the notch: "card yes mine-3".
+        word if word.starts_with("card ") => {
+            let (how, id) = word[5..].split_once(' ').unwrap_or_default();
+            tell("card", &json!({ "how": how, "id": id }));
+        }
         word => tell("menu", &json!(word)),
     }
 }

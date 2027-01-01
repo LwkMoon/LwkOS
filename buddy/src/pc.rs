@@ -103,6 +103,8 @@ pub fn call(name: &str, args: &Value) -> Answer {
         }
         "peek" => peek()?,
         "front" => crate::reach::in_front(),
+        "card" => json!(crate::reach::card(args)),
+        "notch_mind" => json!(said("lwk", &["mind", text("state")]).is_some()),
         "errand" => return crate::reach::errand(args),
         "rules" => {
             crate::reach::rules(args);

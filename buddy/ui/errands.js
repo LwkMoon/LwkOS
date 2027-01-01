@@ -44,7 +44,11 @@ export function createErrands({ buddy, speech, talk, settings, menu, save }) {
       box = await invoke('mail_state');
     },
 
-    menu() { return { draft: draft ? TITLE[draft.kind] : '', peek: settings.peek, asks: settings.asks, minutes: settings.minutes, keepOut: settings.keepOut, careful: settings.careful, free: Math.max(0, Math.ceil((freeTill - Date.now()) / 60_000)) }; },
+    /** Which app he is busy in, or null. */
+    working: null,
+    get thinking() { return busy && !errands.working; },
+
+    menu() { return { notch: settings.notch !== false, draft: draft ? TITLE[draft.kind] : '', peek: settings.peek, asks: settings.asks, minutes: settings.minutes, keepOut: settings.keepOut, careful: settings.careful, free: Math.max(0, Math.ceil((freeTill - Date.now()) / 60_000)) }; },
 
     /** His program told how many seconds he may still go on without asking. */
     free(seconds) { freeTill = Date.now() + seconds * 1000; save(); },
@@ -89,6 +93,7 @@ export function createErrands({ buddy, speech, talk, settings, menu, save }) {
       else if (kind === 'asks') settings.asks = value;
       else if (kind === 'minutes') settings.minutes = Number(value);
       else if (kind === 'capped') settings.capped = settings.capped === false;
+      else if (kind === 'notch') { settings.notch = settings.notch === false; if (settings.notch === false) invoke('notch_mind', { state: 'off' }); }
       else if (kind === 'second') settings.second = settings.second === false;
       else if (kind === 'askagain') { invoke('rules_end'); freeTill = 0; }
       else if (kind === 'mine') {
@@ -252,10 +257,11 @@ export function createErrands({ buddy, speech, talk, settings, menu, save }) {
     await invoke('take_focus', { on: false });
     say(away ? 'errAway' : mine === 'him' ? 'errGoing' : 'errOpening', { x: a.name });
     busy = true;
+    if (mine === 'him') errands.working = a.name;
     try {
       if (copy) await invoke('copy_back', { text: d.text });
       const r = await invoke('errand', { steps: list, access: talk.access, yes, away, app: a.says[0] ?? '', about: `${TITLE[d.kind].toLowerCase()} in ${a.name}${d.to ? ` for ${d.to}` : ''}: ${d.text}` });
-      busy = false;
+      busy = false; errands.working = null;
       if (r?.ask) return false;
       if (d.app !== 'here' || mine === 'him') { if (draft === d) draft = null; }
       buddy.feel(FACES.proud, 5);
@@ -269,6 +275,7 @@ export function createErrands({ buddy, speech, talk, settings, menu, save }) {
       buddy.feel(FACES.worried, 6);
       say({ sees: 'errUnseen', title: 'errOther', vault: 'peekVault', barred: 'errBarred', stopped: 'errStopped', code: 'errNoCode', password: 'errTurn', terminal: 'errTerminal' }[why] ?? 'errStuck', { x: a.name });
     }
+    errands.working = null;
     save();
     return true;
   }

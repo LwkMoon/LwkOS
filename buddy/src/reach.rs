@@ -16,6 +16,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -312,6 +313,37 @@ pub fn said_yes() {
         drop(rules);
         crate::tell_later("free", json!(left()));
     }
+}
+
+/// A question hangs in the notch, and only you may click there.
+static CARD: AtomicBool = AtomicBool::new(false);
+
+/// Holds a question up in the notch. False if there is no notch, then the page does it itself.
+pub fn card(args: &Value) -> bool {
+    let there = !args["id"].as_str().unwrap_or("").is_empty();
+    CARD.store(there, Ordering::Relaxed);
+    if there {
+        let text = args["text"].as_str().unwrap_or("");
+        let (short, all) = (crate::brain::clip(text, 4000), text.chars().count());
+        let mut card = args.clone();
+        if short.len() < text.len() {
+            card["text"] = json!(format!("{short}\n... and {} more letters.", all - 4000));
+        }
+        pc::said("lwk", &["ask", &card.to_string()]).is_some()
+    } else {
+        pc::said("lwk", &["ask"]).is_some()
+    }
+}
+
+/// His own hands stay away from a card that waits for you.
+fn no_card() -> Result<(), String> {
+    for _ in 0..15 {
+        if !CARD.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    Err("A question to them is still open on the screen. Wait until they have answered it.".into())
 }
 
 /// From now on he asks again.
@@ -714,6 +746,7 @@ fn attempt(name: &str, args: &Value, files: bool, what: &mut String) -> Result<V
     if tool.kind == Kind::Change {
         return change(name, args).map(words);
     }
+    no_card()?;
     ready()?;
     // Only these move the mouse, and that is not somebody grabbing it.
     let moves = matches!(name, "click" | "scroll");
@@ -1100,7 +1133,7 @@ fn one(verb: &str, what: &str, step: &Value, apart: bool) -> Result<(), String> 
                 return Err("terminal".into());
             }
             check("keys", &front, None, &json!({ "keys": if verb == "keys" { what } else { "a" } })).map_err(|_| "password")?;
-            ready().map_err(|_| "busy")?;
+            no_card().and_then(|()| ready()).map_err(|_| "busy")?;
         }
     }
     let fine = match verb {

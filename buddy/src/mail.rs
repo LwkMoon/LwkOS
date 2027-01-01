@@ -117,9 +117,9 @@ fn sixty_four(bytes: &[u8]) -> String {
     const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
     for three in bytes.chunks(3) {
-        let n = three.iter().fold(0u32, |n, b| n << 8 | u32::from(*b)) << (8 * (3 - three.len()));
+        let n = three.iter().fold(0u32, |n, b| (n << 8) | u32::from(*b)) << (8 * (3 - three.len()));
         for i in 0..4 {
-            out.push(if i <= three.len() { char::from(ABC[(n >> (18 - 6 * i) & 63) as usize]) } else { '=' });
+            out.push(if i <= three.len() { char::from(ABC[((n >> (18 - 6 * i)) & 63) as usize]) } else { '=' });
         }
     }
     out

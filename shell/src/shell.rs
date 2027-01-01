@@ -272,6 +272,7 @@ pub fn run(drive: bool) -> Fallible<()> {
     let pool = SlotPool::new(1920 * 1080 * 4, &shm)?;
     let settings = Settings::load();
     settings.apply();
+    settings.apply_power();
     let again = again::Again::new(settings.again);
     let mut shell = Shell {
         registry: RegistryState::new(&globals),
@@ -407,7 +408,7 @@ fn listen(to: &Sender<News>) -> std::io::Result<()> {
     for caller in UnixListener::bind(&path)?.incoming().flatten() {
         let mut word = String::new();
         let _ = caller.set_read_timeout(Some(Duration::from_secs(1)));
-        if caller.take(5000).read_to_string(&mut word).is_ok() && to.send(News::Word(word.trim().into())).is_err() {
+        if caller.take(20_000).read_to_string(&mut word).is_ok() && to.send(News::Word(word.trim().into())).is_err() {
             break;
         }
     }
@@ -711,6 +712,9 @@ impl Shell {
                     let window = self.windows_of(id).last().map(|w| w.0);
                     window.into_iter().for_each(|i| self.windows[i].handle.set_state(ACTIVE | MINIMIZED, ACTIVE));
                 }
+                "ask" => self.hear_ask(""),
+                w if w.starts_with("ask ") => self.hear_ask(&w[4..]),
+                w if w.starts_with("mind ") => self.hear_mind(&w[5..]),
                 w if w.starts_with("screens ") => self.arrange(Way::parse(&w[8..])),
                 "windows" => {
                     if let Err(e) = windows::write(&self.windows) {
@@ -979,6 +983,7 @@ impl Shell {
         if now != self.read_at {
             self.read_at = now;
             self.settings = Settings::load();
+            self.settings.apply_power();
             self.follow_look();
             self.fit_rest();
             self.dress_track();
@@ -1010,6 +1015,7 @@ impl Shell {
             eprintln!("could not save the settings: {e}");
         }
         self.settings.apply();
+        self.settings.apply_power();
         self.follow_look();
         self.fit_keys();
         self.fit_rest();
@@ -2063,7 +2069,7 @@ impl PointerHandler for Shell {
                 PointerEventKind::Axis { vertical, .. } => {
                     let turned = if vertical.discrete != 0 { vertical.discrete as f32 } else { vertical.absolute as f32 / 15.0 };
                     if turned != 0.0 {
-                        if notch && self.notch.open {
+                        if notch && (self.notch.open || matches!(self.notch.pop, Some(Pop::Ask(_)))) {
                             self.notch.turn(turned > 0.0);
                             self.dirty_notch();
                         } else if notch {

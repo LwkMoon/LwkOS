@@ -311,7 +311,7 @@ mod tests {
 
     #[test]
     fn keeps_the_first_and_the_newest_in_mind() {
-        let all: String = (0..900).map(|i| format!("- a small fact with the number {i}\n")).collect();
+        let all: String = (0..900).flat_map(|i| ["- a small fact with the number ".to_string(), i.to_string(), "\n".into()]).collect();
         let k = known(&all, 9000);
         assert!(k.len() <= 9000 && k.contains("number 0\n") && k.ends_with("number 899") && !k.contains("number 300\n"));
         assert_eq!(known("- one\n", 9000), "- one\n");

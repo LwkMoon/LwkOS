@@ -90,6 +90,58 @@ impl Tab {
     }
 }
 
+/// Something the buddy may only do after a yes. It stays until somebody answers.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ask {
+    pub id: String,
+    pub title: String,
+    /// All of it, in lines that fit. The wheel moves through them.
+    pub lines: Vec<String>,
+    from: usize,
+    /// Somebody else can ask in their own way instead.
+    pub later: bool,
+    pub since: Instant,
+}
+
+/// Lines of an [`Ask`] that are seen at once.
+const ASKED: usize = 7;
+const STEP: f32 = 17.0;
+
+impl Ask {
+    pub fn new(font: &Type, id: &str, title: &str, text: &str, later: bool) -> Self {
+        let lines = broken(font, text.trim(), 12.5, WIDE - 2.0 * PAD - 24.0);
+        Self { id: id.into(), title: title.into(), lines, from: 0, later, since: Instant::now() }
+    }
+    fn size(&self) -> (f32, f32) {
+        let box_ = if self.lines.is_empty() { 0.0 } else { self.lines.len().min(ASKED) as f32 * STEP + 22.0 };
+        (WIDE, 46.0 + box_ + 46.0)
+    }
+    /// A short pause, so that a click meant for something else can't answer by accident.
+    pub fn ready(&self) -> bool {
+        self.since.elapsed() >= Ask::PAUSE
+    }
+    pub const PAUSE: Duration = Duration::from_millis(700);
+}
+
+/// What the buddy is doing, for the small notch.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Mind {
+    Listens,
+    Thinks,
+    Works,
+}
+
+impl Mind {
+    pub fn parse(word: &str) -> Option<Self> {
+        Some(match word {
+            "listening" => Mind::Listens,
+            "thinking" => Mind::Thinks,
+            "working" => Mind::Works,
+            _ => return None,
+        })
+    }
+}
+
 /// Short news that drop out of the notch.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pop {
@@ -118,6 +170,7 @@ pub enum Pop {
     /// A build on GitHub is through.
     Build(Build),
     Notice(Notice),
+    Ask(Ask),
 }
 
 impl Pop {
@@ -125,6 +178,7 @@ impl Pop {
         match self {
             Pop::Notice(n) if n.buttons().next().is_some() => (420.0, 112.0),
             Pop::Notice(_) => (420.0, 74.0),
+            Pop::Ask(a) => a.size(),
             Pop::Timer(_) => (340.0, 44.0),
             Pop::Shot(Some(_), _) => (340.0, 80.0),
             Pop::Film(Some(_)) => (340.0, 80.0),
@@ -137,6 +191,7 @@ impl Pop {
     pub fn stays(&self) -> Option<Duration> {
         match self {
             Pop::Notice(n) => n.stays,
+            Pop::Ask(_) => None,
             Pop::Timer(_) => Some(Duration::from_secs(10)),
             Pop::Shot(..) | Pop::Build(_) | Pop::Film(_) => Some(Duration::from_secs(4)),
             Pop::Sound(..) | Pop::Light(_) => Some(Duration::from_millis(1600)),
@@ -149,6 +204,7 @@ impl Pop {
         matches!(
             self,
             Pop::Sound(..)
+                | Pop::Ask(_)
                 | Pop::Light(_)
                 | Pop::Mic(_)
                 | Pop::Timer(_)
@@ -162,7 +218,7 @@ impl Pop {
 
     /// Hovering keeps it open instead of opening the notch.
     pub fn clickable(&self) -> bool {
-        matches!(self, Pop::Notice(_) | Pop::Timer(_) | Pop::Build(_) | Pop::Film(Some(_)))
+        matches!(self, Pop::Notice(_) | Pop::Ask(_) | Pop::Timer(_) | Pop::Build(_) | Pop::Film(Some(_)))
     }
 }
 
@@ -207,6 +263,10 @@ pub enum Press {
     Show(PathBuf),
     /// A page in the browser.
     Web(String),
+    /// The answer to the buddy. None leaves it to whoever wanted to know.
+    Say(Option<bool>),
+    /// The rest of the card, which answers nothing.
+    Nothing,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -274,6 +334,10 @@ pub struct Notch {
     /// A window is in the way.
     pub away: bool,
     pub pop: Option<Pop>,
+    /// What the buddy waits for. It comes back when something else was in the notch.
+    pub ask: Option<Ask>,
+    /// What he is doing, in which app, and when he last said so.
+    pub mind: Option<(Mind, String, Instant)>,
     /// The newest first.
     pub notices: Vec<Notice>,
     /// How many came since somebody looked.
@@ -301,6 +365,8 @@ impl Default for Notch {
             open: false,
             away: false,
             pop: None,
+            ask: None,
+            mind: None,
             notices: Vec::new(),
             unread: 0,
             clips: Vec::new(),
@@ -354,7 +420,7 @@ impl Notch {
         match &self.pop {
             _ if self.open => (WIDE, self.tab.height()),
             Some(p) => p.size(),
-            None => (SMALL.0 + if track || self.timer.runs() { MORE } else { 0.0 }, SMALL.1),
+            None => (SMALL.0 + if track || self.timer.runs() || self.mind.is_some() { MORE } else { 0.0 }, SMALL.1),
         }
     }
 
@@ -459,6 +525,10 @@ impl Notch {
 
     /// Down is on.
     pub fn turn(&mut self, down: bool) {
+        if let (Some(Pop::Ask(a)), false) = (&mut self.pop, self.open) {
+            a.from = if down { (a.from + 1).min(a.lines.len().saturating_sub(ASKED)) } else { a.from.saturating_sub(1) };
+            return;
+        }
         match self.tab {
             Tab::Notices if down => self.scroll = (self.scroll + 1).min(self.notices.len().saturating_sub(ROWS)),
             Tab::Clips if down => self.scroll = (self.scroll + 1).min(self.clips.len().saturating_sub(ROWS)),
@@ -546,6 +616,9 @@ impl Notch {
         dot(shown.quiet, DIM);
         let running = self.timer.runs().then(|| self.timer.label());
         let left = r.x + 10.0;
+        if let Some((mind, place, _)) = &self.mind {
+            return self.thought(c, shown, *mind, place, Rect::new(left, r.y, right - left, r.h));
+        }
         let Some(track) = shown.track else {
             if let Some(label) = running {
                 signs::clock(c, left + 8.0, r.cy(), rgb(GOLD, 1.0));
@@ -575,6 +648,84 @@ impl Notch {
         };
         if to - from > 30.0 {
             c.text_mid(shown.font, &shown.font.head(&label, 12.0, to - from), (from + to) / 2.0, r.cy(), 12.0, rgb(CREAM, 0.85));
+        }
+    }
+
+    /// What the buddy does right now.
+    fn thought(&self, c: &mut Canvas, shown: &Shown, mind: Mind, place: &str, r: Rect) {
+        let t = if shown.wave { self.born.elapsed().as_secs_f32() } else { 0.0 };
+        let (gold, x, end) = (rgb(GOLD, 1.0), r.x + 9.0, r.x + r.w - 24.0);
+        let label = match mind {
+            Mind::Listens => {
+                signs::microphone(c, x, r.cy(), false, gold);
+                for i in 0..5 {
+                    let i = i as f32;
+                    let tall = 4.0 + 13.0 * (t * (6.0 + i * 0.9) + i * 1.3).sin().abs() * (0.55 + 0.45 * (t * 2.1 + i).cos().abs());
+                    c.fill(Rect::new(end + i * 5.0 - 3.0, r.cy() - tall / 2.0, 3.0, tall), 1.5, gold);
+                }
+                "Listening".to_string()
+            }
+            Mind::Thinks => {
+                c.mark(x, r.cy(), 9.0);
+                for i in 0..3 {
+                    let up = (t * 4.0 - i as f32 * 0.7).sin().max(0.0);
+                    c.dot(end + 2.0 + i as f32 * 8.0, r.cy() - up * 3.0, 2.6, rgb(GOLD, 0.45 + 0.55 * up));
+                }
+                "Thinking".into()
+            }
+            Mind::Works => {
+                c.mark(x, r.cy(), 9.0);
+                let from = (t * 260.0) % 360.0;
+                c.arc((end + 11.0, r.cy()), 7.0, from, from + 250.0, 2.0, gold);
+                if place.is_empty() { "Working".into() } else { format!("Working in {place}") }
+            }
+        };
+        let (from, to) = (x + 15.0, end - 8.0);
+        c.text_mid(shown.font, &shown.font.head(&label, 12.5, to - from), (from + to) / 2.0, r.cy(), 12.5, rgb(CREAM, 0.95));
+    }
+
+    /// The buddy wants to do something. All of it can be read before the yes.
+    fn asked(&mut self, c: &mut Canvas, shown: &Shown, a: &Ask, r: Rect) {
+        self.spots.push((r, Press::Nothing));
+        c.mark(r.x + PAD + 9.0, r.y + 25.0, 10.0);
+        c.text(shown.font, &shown.font.head(&a.title, 14.5, r.w - 2.0 * PAD - 30.0), r.x + PAD + 28.0, r.y + 25.0, 14.5, rgb(CREAM, 1.0));
+        let (seen, below) = (a.lines.len().min(ASKED), a.lines.len().saturating_sub(ASKED));
+        if seen > 0 {
+            let field = Rect::new(r.x + PAD, r.y + 46.0, r.w - 2.0 * PAD, seen as f32 * STEP + 14.0);
+            c.fill(field, 11.0, rgb(TILE, 1.0));
+            for (i, line) in a.lines.iter().skip(a.from).take(ASKED).enumerate() {
+                c.text(shown.font, line, field.x + 12.0, field.y + 7.0 + STEP * (i as f32 + 0.5), 12.5, rgb(CREAM, 0.9));
+            }
+            if below > 0 {
+                let bar = Rect::new(field.x + field.w - 7.0, field.y + 7.0, 3.0, field.h - 14.0);
+                c.fill(bar, 1.5, rgb(LINE, 1.0));
+                let tall = bar.h * ASKED as f32 / a.lines.len() as f32;
+                let at = (bar.h - tall) * a.from as f32 / below as f32;
+                c.fill(Rect { y: bar.y + at, h: tall, ..bar }, 1.5, rgb(GOLD, 1.0));
+            }
+        }
+        let (y, faint) = (r.y + r.h - 27.0, if a.ready() { 1.0 } else { 0.45 });
+        let mut right = r.x + r.w - PAD;
+        for (name, press, wide) in [("Yes", Press::Say(Some(true)), 92.0), ("No", Press::Say(Some(false)), 76.0)] {
+            let pill = Rect::new(right - wide, y - 15.0, wide, 30.0);
+            let yes = press == Press::Say(Some(true));
+            let hot = self.cursor.is_some_and(|(x, y)| pill.has(x, y));
+            let back = match (yes, hot) {
+                (true, true) => AMBER,
+                (true, false) => GOLD,
+                _ => TILE,
+            };
+            c.fill(pill, 15.0, rgb(back, faint));
+            c.text_mid(shown.font, name, pill.cx(), pill.cy(), 13.5, rgb(if yes { ON_ACCENT } else { CREAM }, faint));
+            self.spots.push((pill, press));
+            right -= wide + 8.0;
+        }
+        if a.later {
+            let pill = Rect::new(r.x + PAD, y - 13.0, 96.0, 26.0);
+            let ink = self.button(c, pill, Press::Say(None), 0.7);
+            c.text_mid(shown.font, "Ask me there", pill.cx(), y, 12.5, ink);
+        } else if below > 0 {
+            c.text(shown.font, "Scroll to read all of it", r.x + PAD, y, 12.0, rgb(DIM, 1.0));
         }
     }
 
@@ -1026,6 +1177,7 @@ impl Notch {
                 c.ring(x, y, 9.5, 1.2, rgb(CREAM, 0.7));
             }
             Pop::Notice(n) => self.notice(c, shown, n, r),
+            Pop::Ask(a) => self.asked(c, shown, a, r),
         }
     }
 
@@ -1106,6 +1258,27 @@ fn meter(c: &mut Canvas, font: &Type, r: Rect, level: f32, text: &str) {
         c.fill(Rect { w: (bar.w * level.min(1.0)).max(6.0), ..bar }, 3.0, rgb(GOLD, 1.0));
     }
     c.text(font, text, r.x + r.w - 18.0 - font.width(text, 13.0), r.cy(), 13.0, rgb(CREAM, 1.0));
+}
+
+/// As many lines as it takes. Nothing is left out.
+fn broken(font: &Type, text: &str, size: f32, wide: f32) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let (mut now, mut used) = (String::new(), 0.0);
+        for letter in line.chars().map(|l| if l.is_control() { ' ' } else { l }) {
+            let w = font.width(letter.encode_utf8(&mut [0; 4]), size);
+            if used + w > wide && !now.is_empty() {
+                // Between two words if there is a place, otherwise in the middle of one.
+                let rest = now.rfind(' ').map_or(String::new(), |at| now.split_off(at + 1));
+                out.push(std::mem::replace(&mut now, rest));
+                used = font.width(&now, size);
+            }
+            now.push(letter);
+            used += w;
+        }
+        out.push(now);
+    }
+    out
 }
 
 /// Two lines, broken between words.
@@ -1269,6 +1442,46 @@ mod tests {
             let (x, y) = find(&n, &Press::Go);
             assert_eq!(n.under(x, y), Some(Press::Go));
         });
+    }
+
+    #[test]
+    fn he_gets_his_answer_from_the_notch() {
+        with(None, |shown| {
+            let text = format!("{}\n{}", "a long line with many words ".repeat(20), "x".repeat(300));
+            for (text, later) in [(text.as_str(), false), ("send hello", true), ("", false)] {
+                let ask = Ask::new(shown.font, "mine-1", "can i do this? (send)", text, later);
+                // Every letter can be read.
+                let bare = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+                assert_eq!(bare(&ask.lines.concat()), bare(text));
+                let mut n = Notch { pop: Some(Pop::Ask(ask)), ..Notch::default() };
+                settled(&mut n, false);
+                let c = n.draw(shown, 1).unwrap();
+                assert!((0..WIDTH).all(|x| c.map.pixel(x, HEIGHT - 1).unwrap().alpha() == 0));
+                let all = n.spots.clone();
+                for want in [Some(true), Some(false)] {
+                    let r = all.iter().find(|s| s.1 == Press::Say(want)).unwrap().0;
+                    assert_eq!(n.under(r.cx(), r.cy()), Some(Press::Say(want)));
+                }
+                assert_eq!(all.iter().any(|s| s.1 == Press::Say(None)), later);
+                assert_eq!(n.under(WIDTH as f32 / 2.0, 20.0), Some(Press::Nothing));
+                (0..500).for_each(|_| n.turn(true));
+                let Some(Pop::Ask(a)) = &n.pop else { panic!() };
+                assert_eq!(a.from, a.lines.len().saturating_sub(ASKED));
+            }
+        });
+    }
+
+    #[test]
+    fn shows_what_he_does() {
+        with(None, |shown| {
+            for word in ["listening", "thinking", "working"] {
+                let mut n =
+                    Notch { mind: Some((Mind::parse(word).unwrap(), "A long name of an app".into(), Instant::now())), ..Notch::default() };
+                settled(&mut n, false);
+                assert!(n.w.x > SMALL.0 && n.draw(shown, 1).is_some());
+            }
+        });
+        assert_eq!(Mind::parse("off"), None);
     }
 
     #[test]

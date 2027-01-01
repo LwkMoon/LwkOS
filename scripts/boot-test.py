@@ -1814,17 +1814,18 @@ for line in sys.stdin:
         say({"type": "result", "is_error": False, "result": "[mood proud] did it."})
 '''
 
-def find_yes(image):
-    """The middle of the button that says yes on his card: the widest amber stripe."""
+def find_yes(image, notch=True):
+    """The middle of the button that says yes: gold in the notch, or amber on the card over his head."""
     px = image.load()
-    like = lambda x, y: all(abs(a - b) < 9 for a, b in zip(px[x, y], (244, 200, 119)))
-    for y in range(60, HEIGHT - 75):
+    ink, least = ((233, 162, 61), 72) if notch else ((244, 200, 119), 90)
+    like = lambda x, y: all(abs(a - b) < 9 for a, b in zip(px[x, y], ink))
+    for y in range(36, 330) if notch else range(60, HEIGHT - 75):
         x = 0
         while x < WIDTH:
             run = 0
             while x + run < WIDTH and like(x + run, y):
                 run += 1
-            if run > 90:
+            if run > least:
                 return x + run // 2, y + 6
             x += run + 1
     return None
@@ -2080,10 +2081,16 @@ def hands():
     if asked:
         time.sleep(1.2)
         x, y = find_yes(shot("7-asks"))
-        click(x - 140, y)
+        check(WIDTH / 2 < x < WIDTH / 2 + 230, f"his question hangs from the notch: {x}, {y}")
+        click(x - 92, y)
         done(20)
     show()
     check("said no" in of("open") and "mousepad" not in of("windows"), "a no is a no")
+    inside(as_user("lwk off notch"))
+    wake("each")
+    go([["open", {"what": "mousepad"}]])
+    check(until_true(lambda: find_yes(shot("7-no-notch"), False) is not None, 25), "without a notch he holds up the card himself")
+    inside(as_user("lwk on notch"))
 
     wake("look")
     go([["windows", {}], ["press", {"number": 1}]])
