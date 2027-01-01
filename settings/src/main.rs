@@ -3,6 +3,7 @@
 //! that works in a terminal, so there is only one place that knows the rules.
 
 mod allow;
+mod drive;
 mod fresh;
 mod pc;
 mod save;
@@ -93,6 +94,8 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
         "update" => fresh::start(text("what")).map(|()| fresh::state()),
         "backups" => Ok(save::state()),
         "backup" => save::act(text("what"), text("id")).map(|()| save::state()),
+        "drive" => Ok(drive::state()),
+        "use_drive" => drive::act(text("what"), text("id"), text("secret")).map(|()| drive::state()),
         "allowed" => Ok(allow::state()),
         "allow" => allow::set(text("id"), text("what"), args["on"] == true).map(|()| allow::state()),
         "space" => Ok(space::state()),

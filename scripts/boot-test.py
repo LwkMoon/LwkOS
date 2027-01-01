@@ -622,6 +622,7 @@ def looks():
     time.sleep(2)
     shot("11-settings")
     vault()
+    drive()
     for name, chord_keys in (("12-switcher", ["meta_l", "tab"]), ("13-glance", ["ctrl", "up"])):
         if name == "12-switcher":
             key = lambda k, down: qmp("input-send-event", events=[{"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": k}}}])
@@ -653,6 +654,37 @@ def looks():
     check(gold(image, AROUND) > 500 and blue(image, AROUND) < 50, "a saved look brings everything back")
     print("      " + inside("journalctl -b --no-pager | grep -iE 'lwkshell|qml|lwksettings' | tail -25").replace("\n", "\n      "))
     check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
+
+def drive():
+    """Google Drive as a folder. A folder of this PC stands in for Google."""
+    conf, at = "/home/lwk/.config/lwkos/drive.conf", "/home/lwk/Google Drive"
+    inside(as_user("systemd-run --user --quiet lwksettings google drive"))
+    time.sleep(5)
+    shot("drive-1-steps")
+    # The way to Google begins with a page on this PC that leads there. Nobody signs in here.
+    inside(as_user(f"sh -c 'printf \"[drive]\\ntype = drive\\nclient_id = 1-a.apps.googleusercontent.com\\nclient_secret = b\\nscope = drive\\n\" > {conf}'"))
+    inside(as_user(f"timeout 25 rclone --config {conf} config update drive scope drive") + " > /tmp/sign 2>&1 &")
+    until_true(lambda: "127.0.0.1" in inside("cat /tmp/sign"), 20)
+    link = (re.findall(r"http://127\.0\.0\.1:\d+/auth\S+", inside("cat /tmp/sign")) or [""])[0]
+    to = inside(f"curl -s -o /dev/null -w '%{{redirect_url}}' '{link}'") if link else "no link: " + inside("cat /tmp/sign")[-300:]
+    check(to.startswith("https://accounts.google.com/") and "1-a.apps" in to, f"signing in leads to Google: {to[:60]}")
+    inside("pkill -x rclone || true")
+    inside(as_user(f"sh -c 'mkdir -p ~/cloud && echo moon > ~/cloud/from-google.txt && printf \"[drive]\\ntype = alias\\nremote = /home/lwk/cloud\\n\" > {conf}'"))
+    inside(as_user("systemctl --user enable --now lwk-drive.service") + " 2>&1", 60)
+    here = until_true(lambda: inside(f"cat '{at}/from-google.txt' 2> /dev/null") == "moon" or inside(as_user(f"cat '{at}/from-google.txt'") + " 2> /dev/null") == "moon", 30)
+    check(here, "the Drive is a folder in the home")
+    inside(as_user(f"sh -c 'echo back > \"{at}/from-here.txt\"'"))
+    check(until_true(lambda: inside("cat /home/lwk/cloud/from-here.txt 2> /dev/null") == "back", 25), "what is saved there gets to the other side")
+    time.sleep(2)
+    shot("drive-2-connected")
+    inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwkexplorer") + " > /dev/null 2>&1 &")
+    time.sleep(5)
+    shot("drive-3-explorer")
+    inside("pkill -x lwkexplorer")
+    inside(as_user("systemctl --user disable --now lwk-drive.service") + " 2>&1", 60)
+    check(until_true(lambda: inside(f"ls -d '{at}' 2> /dev/null || true") == "", 10), "switched off, the folder is gone")
+    print("      " + inside("journalctl -b --no-pager | grep -iE 'rclone|lwk-drive' | tail -12").replace("\n", "\n      "))
+    inside(f"pkill -x lwksettings; rm -f {conf}")
 
 def vault():
     """LwkVault: made, filled, locked and opened again. The file is a real one of KeePass."""

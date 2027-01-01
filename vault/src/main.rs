@@ -10,7 +10,6 @@ mod frame;
 
 use book::Typed;
 use chest::Chest;
-use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -119,7 +118,7 @@ fn sheets() -> Vec<PathBuf> {
         fs::metadata(p).is_ok_and(|m| m.len() < 20_000_000)
             && fs::read_to_string(p).is_ok_and(|t| book::sheet(&t).is_ok_and(|s| !s.is_empty()))
     };
-    chest::files(".csv", &chest::home(), 2).into_iter().filter(good).collect()
+    chest::files(".csv", &chest::home(), 2, true).into_iter().filter(good).collect()
 }
 
 fn named(list: Vec<PathBuf>) -> Value {
@@ -130,7 +129,7 @@ fn named(list: Vec<PathBuf>) -> Value {
 
 fn state(s: &State) -> Value {
     let (last, minutes) = kept();
-    let mut files = if s.chest.is_some() { Vec::new() } else { chest::files(".kdbx", &chest::home(), 4) };
+    let mut files = if s.chest.is_some() { Vec::new() } else { chest::files(".kdbx", &chest::home(), 4, false) };
     // The last one is the first choice.
     files.sort_by_key(|f| Some(f) != last.as_ref());
     let list = s.chest.as_ref().map(|c| c.book.list());

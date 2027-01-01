@@ -198,9 +198,9 @@ if [ -n "$settings" ]; then
     for file in lwk-update lwk-news lwk-backup lwk-history lwk-repair; do install -Dm755 settings/data/$file out/pack/lwksettings/usr/libexec/$file; done
     for file in 06_lwk_started 42_lwk_older 44_lwk_repair; do install -Dm755 settings/data/$file out/pack/lwksettings/etc/grub.d/$file; done
     for file in lwk-update@.service lwk-update.service lwk-update.timer lwk-started.service lwk-history.service lwk-history.timer lwk-repair.target lwk-repair.service; do install -Dm644 settings/data/$file out/pack/lwksettings/usr/lib/systemd/system/$file; done
-    for file in lwk-news.path lwk-news.service lwk-backup.service lwk-backup.timer; do install -Dm644 settings/data/$file out/pack/lwksettings/usr/lib/systemd/user/$file; done
+    for file in lwk-news.path lwk-news.service lwk-backup.service lwk-backup.timer lwk-drive.service; do install -Dm644 settings/data/$file out/pack/lwksettings/usr/lib/systemd/user/$file; done
     install -Dm644 settings/data/49-lwk-update.rules out/pack/lwksettings/usr/share/polkit-1/rules.d/49-lwk-update.rules
-    pack lwksettings x11 "libc6, libwebkit2gtk-4.1-0, libgtk-3-0t64, fonts-ibm-plex, libkf6config-bin, libnotify-bin, fuse3, lwkshell, pciutils, polkitd, restic, systemd, udisks2, whiptail, xkb-data" "Everything in LwkOS that can be changed" LICENSE
+    pack lwksettings x11 "libc6, libwebkit2gtk-4.1-0, libgtk-3-0t64, fonts-ibm-plex, libkf6config-bin, libnotify-bin, fuse3, lwkshell, pciutils, polkitd, rclone, restic, systemd, udisks2, whiptail, xdg-utils, xkb-data" "Everything in LwkOS that can be changed" LICENSE
 fi
 if [ -n "$vault" ]; then
     (

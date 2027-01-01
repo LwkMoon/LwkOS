@@ -166,7 +166,8 @@ pub fn home() -> PathBuf {
 }
 
 /// Files with this end in the folders of somebody, not deep and not in hidden ones.
-pub fn files(ends: &str, from: &Path, deep: u32) -> Vec<PathBuf> {
+/// If each of them is read, the folder that comes from the internet is too `slow`.
+pub fn files(ends: &str, from: &Path, deep: u32, slow: bool) -> Vec<PathBuf> {
     let (mut all, mut left) = (Vec::new(), 3000);
     let mut next = vec![(from.to_path_buf(), deep)];
     while let Some((dir, deep)) = next.pop() {
@@ -177,7 +178,7 @@ pub fn files(ends: &str, from: &Path, deep: u32) -> Vec<PathBuf> {
                 continue;
             }
             match one.file_type() {
-                Ok(t) if t.is_dir() && deep > 0 => next.insert(0, (path, deep - 1)),
+                Ok(t) if t.is_dir() && deep > 0 && !(slow && called == "google drive") => next.insert(0, (path, deep - 1)),
                 Ok(t) if !t.is_dir() && called.ends_with(ends) => all.push(path),
                 _ => {}
             }
@@ -235,7 +236,7 @@ mod tests {
         assert_eq!(chest.book.secret(&shop, "password").as_deref(), Some("third"));
         assert_eq!(chest.book.secret(&bank, "password").as_deref(), Some("p&<\"' \u{fc}\u{1f319}"));
         assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
-        assert_eq!(files(".kdbx", &dir, 2), std::slice::from_ref(&file));
+        assert_eq!(files(".kdbx", &dir, 2, false), std::slice::from_ref(&file));
         // Nothing of it lies around in plain.
         for one in fs::read_dir(dir.join("a folder")).unwrap().flatten() {
             let bytes = fs::read(one.path()).unwrap();

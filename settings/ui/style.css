@@ -69,4 +69,5 @@ progress::-webkit-progress-value { background: var(--gold); border-radius: 4px; 
 .inks [aria-checked=true] { border-color: var(--gold); color: var(--ink); }
 .inks i, .line .ink { width: 34px; height: 34px; border-radius: 50%; background: radial-gradient(circle at 68% 34%, #0b0a09 11px, transparent 12px), var(--ink); box-shadow: 0 0 14px -2px var(--ink); }
 .line .ink { width: 24px; height: 24px; flex: none; background: radial-gradient(circle at 68% 34%, #0b0a09 8px, transparent 9px), var(--ink); }
+input.word.wide { width: 100%; }
 input.code { width: 92px; }

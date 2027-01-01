@@ -67,9 +67,10 @@ pub fn now() -> u64 {
     (since.as_secs() + EPOCH as u64) * 10_000_000 + u64::from(since.subsec_nanos()) / 100
 }
 
-/// Folders a search stays out of: they are made up by the system, and endless.
+/// Folders a search stays out of: they are made up by the system, and endless. Google Drive is
+/// only searched when somebody is in it, because every folder of it comes from the internet.
 pub fn no_search(dir: &Path) -> bool {
-    ["/proc", "/sys", "/dev"].iter().any(|d| dir == Path::new(d))
+    ["/proc", "/sys", "/dev"].iter().any(|d| dir == Path::new(d)) || (dir.ends_with("Google Drive") && dir.parent() == Some(&home()))
 }
 
 pub fn home() -> PathBuf {

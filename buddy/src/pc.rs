@@ -298,7 +298,7 @@ fn search(root: &Path, want: &Wanted, patience: Duration) -> Vec<(u64, PathBuf)>
                 continue;
             }
             if kind.is_dir() {
-                if matches!(name.as_str(), "node_modules" | "target" | "__pycache__" | "venv") {
+                if matches!(name.as_str(), "node_modules" | "target" | "__pycache__" | "venv" | "google drive") {
                     continue;
                 }
                 if words.iter().any(|w| name.contains(w)) {

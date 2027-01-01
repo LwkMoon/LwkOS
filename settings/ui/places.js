@@ -123,6 +123,7 @@ export const PLACES = [
       { kind: 'fact', label: 'The weather', more: 'The place you typed, to open-meteo.com. Nothing until there is one.' },
       { kind: 'fact', label: 'Your builds', more: 'The name you typed, to api.github.com. Nothing until there is one.' },
       { kind: 'fact', label: 'Album covers', more: 'Fetched from the address the player gives. The switch is on the page of the notch.' },
+      { kind: 'fact', label: 'Google Drive', more: 'Only if you connect it. This PC talks to Google directly, with a key that is yours.' },
       { kind: 'fact', label: 'Updates', more: 'Once a day the lists of Debian are fetched. The switch is on the page of the updates.' },
       { kind: 'fact', label: 'LwkStore', more: 'Fetches the list of all apps. Searching stays on this PC.' },
       { kind: 'fact', label: 'Windows and Android apps', more: 'What runs them is fetched when you open the first one: Wine from Flathub, Waydroid from Debian, and its Android from the makers of Waydroid.' },
@@ -149,6 +150,14 @@ export const PLACES = [
     ['', [
       { kind: 'fact', label: 'What is copied', more: 'Everything in your home folder, also settings. Not the trash, and not apps from LwkStore, which can be fetched again.' },
       { kind: 'fact', label: 'Not locked', more: 'Whoever has the disk can read the copies, so keep it somewhere safe.' },
+    ]],
+  ] },
+  { id: 'drive', name: 'Google Drive', icon: 'M7 18a4 4 0 01-.6-7.9A6 6 0 0118 9a4.5 4.5 0 01-.5 9z', about: 'Your Drive as a folder, like every other one.', groups: [
+    ['', [own('drive', 'Google Drive', 'cloud online storage sync account gmail docs')]],
+    ['How it works', [
+      { kind: 'fact', label: 'Files come when you open them', more: 'So it takes no room for what you never use. What you opened lately stays here, up to 2 GB, and is quick the next time.' },
+      { kind: 'fact', label: 'Google Docs', more: 'Open in the browser, because they only exist there.' },
+      { kind: 'fact', label: 'Without the internet', more: 'The folder is away until you are online again. What you saved shortly before is sent then.' },
     ]],
   ] },
   { id: 'space', name: 'Room on the disk', icon: 'M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3v10c0 1.7-3.6 3-8 3s-8-1.3-8-3zM4 7c0 1.7 3.6 3 8 3s8-1.3 8-3M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3', about: 'What takes it up, and what of it can go. Nothing goes before you say so.', groups: [

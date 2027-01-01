@@ -236,6 +236,41 @@ const ROWS = {
       name === it.first ? '' : el('button', { cls: 'act', 'data-key': `first ${name}`, onclick: () => does('first', name) }, 'Pick first'),
       el('button', { cls: 'act', 'data-key': `test ${name}`, onclick: () => does('test', name) }, 'Test page'))));
   },
+  drive: () => {
+    const it = once('drive');
+    if (!it) return line({ label: 'Looking' });
+    const does = (what, more = {}) => learn('drive', 'use_drive', { what, ...more });
+    const act = (word, go) => el('button', { cls: 'act', 'data-key': word, onclick: go }, word);
+    const site = (word, id) => act(word, () => invoke('use_drive', { what: 'page', id }).catch(say));
+    if (it.signing) return [
+      line({ label: 'Waiting for your yes', more: 'Google asks in the browser. It says that it does not know this app: that is the key you made yourself. Pick "Advanced", and go on.' }, act('Stop', () => does('stop'))),
+      it.link ? line({ label: 'The browser did not open?', more: it.link }) : '',
+    ].filter(Boolean);
+    if (it.known) {
+      const many = it.way === 1 ? 'One file is' : `${it.way} files are`;
+      return [
+        line({ label: it.here ? 'Connected' : it.on ? 'Connecting' : 'Switched off', more: it.here ? `${it.way ? `${many} on the way to Google. ` : ''}${it.size ? `${room(it.free)} of ${room(it.size)} free. ` : ''}It is in LwkExplorer, on the left.` : it.on ? 'It comes by itself as soon as the internet is there.' : 'The folder is away. Nothing is sent or fetched.' },
+          el('div', { cls: 'chips' }, it.here ? act('Open', () => invoke('use_drive', { what: 'show' }).catch(say)) : '', act(it.on ? 'Switch off' : 'Switch on', () => does(it.on ? 'off' : 'on')))),
+        line({ label: 'Disconnect', more: 'This PC forgets the key and what it keeps of your files. In your Drive everything stays.' }, act('Disconnect', () => ask('Disconnect Google Drive?', 'To take the permission back as well, remove the app in your Google account afterwards. The page for it opens.', 'Disconnect', async () => { await does('forget'); if (!known.drive?.known) invoke('use_drive', { what: 'page', id: 'gone' }).catch(say); }))),
+      ];
+    }
+    const field = (name, key) => { const i = el('input', { cls: 'word wide', type: 'text', placeholder: name, 'aria-label': name, 'data-key': key, spellcheck: 'false', autocomplete: 'off' }); return i; };
+    const id = field('Client ID', 'drive id'), secret = field('Client secret', 'drive secret');
+    return [
+      it.problem ? line({ label: 'It did not work', more: it.problem }) : '',
+      it.browser ? '' : line({ label: 'You need a browser first', more: 'Opera GX is in LwkStore.' }, act('Open LwkStore', () => invoke('open', { what: 'lwkstore' }).catch(say))),
+      it.key ? line({ label: 'Your key is here', more: 'Only the yes of Google is missing.' }, el('div', { cls: 'chips' }, act('Sign in', () => does('sign')), act('Use another key', () => does('forget')))) : '',
+      ...(it.key ? [] : [
+        line({ label: 'Once, about ten minutes', more: 'Google wants a key for each app that asks for files. You make your own, for free, so it belongs to you and nobody else uses it. Be signed in to Google in the browser.' }),
+        line({ label: '1. A project', more: 'Any name, like LwkOS. Press Create, and pick it at the top of the page afterwards.' }, site('Open page 1', 'project')),
+        line({ label: '2. Switch the Drive on for it', more: 'Press Enable.' }, site('Open page 2', 'api')),
+        line({ label: '3. Who may use it', more: 'Get started, a name, your own address, and "External". Then, under Audience, press "Publish app". Without that Google forgets you every week.' }, site('Open page 3', 'who')),
+        line({ label: '4. The key', more: 'Pick "Desktop app" and press Create. It shows an ID and a secret: put both below.' }, site('Open page 4', 'key')),
+        el('div', { cls: 'line tall' }, el('div', {}, el('b', {}, '5. Put them here')), id, secret,
+          el('div', { cls: 'chips' }, act('Sign in with Google', () => does('key', { id: id.value, secret: secret.value })))),
+      ]),
+    ].filter(Boolean);
+  },
   allowed: () => {
     const it = once('allowed');
     if (!it) return line({ label: 'Looking' });
@@ -283,7 +318,7 @@ const again = () => el('button', { cls: 'act', 'data-key': 'restart', onclick: (
 
 // While something is installed, the page follows it.
 setInterval(async () => {
-  const name = ['updates', 'backups'].find((n) => n === place);
+  const name = ['updates', 'backups', 'drive'].find((n) => n === place);
   if (!name || search.value || !known[name] || !$('ask').hidden) return;
   const now = await invoke(name).catch(() => null);
   if (now && JSON.stringify(now) !== JSON.stringify(known[name])) { known[name] = now; draw(); }
@@ -336,7 +371,7 @@ function go(id) {
   place = id;
   search.value = '';
   // Things that can be plugged in and out are asked for again.
-  for (const name of ['pads', 'about', 'updates', 'backups', 'printers', 'space', 'allowed']) delete known[name];
+  for (const name of ['pads', 'about', 'updates', 'backups', 'printers', 'space', 'allowed', 'drive']) delete known[name];
   draw();
   page.scrollTop = 0;
 }
