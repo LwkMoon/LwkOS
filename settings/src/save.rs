@@ -83,9 +83,11 @@ pub fn act(what: &str, id: &str) -> Result<(), String> {
         }
         "open" => {
             run(Command::new(TOOL).arg("open")).map_err(short)?;
-            Command::new("lwkexplorer").arg(shown().join("copies/days")).stdin(Stdio::null()).spawn().map_err(|e| e.to_string()).map(|mut c| {
-                std::thread::spawn(move || c.wait());
-            })
+            Command::new("lwkexplorer").arg(shown().join("copies/days")).stdin(Stdio::null()).spawn().map_err(|e| e.to_string()).map(
+                |mut c| {
+                    std::thread::spawn(move || c.wait());
+                },
+            )
         }
         "daily" | "never" => {
             let word = if what == "daily" { "enable" } else { "disable" };

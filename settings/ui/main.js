@@ -48,7 +48,7 @@ function once(name) {
 // ---- Rows --------------------------------------------------------------------
 
 const line = (row, control, tall = false) => el('div', { cls: tall ? 'line tall' : 'line' },
-  el('div', {}, el('b', {}, label(row)), row.more && !['walls', 'about', 'news', 'older', 'backup', 'copies', 'printers', 'used', 'tidy', 'large', 'hours', 'warmth', 'zone', 'layouts', 'projects', 'touchpad', 'mouse'].includes(row.kind) ? el('p', {}, row.more) : ''), control ?? '');
+  el('div', {}, el('b', {}, label(row)), row.more && !['walls', 'about', 'news', 'older', 'backup', 'copies', 'hourly', 'printers', 'used', 'tidy', 'large', 'hours', 'warmth', 'zone', 'layouts', 'projects', 'touchpad', 'mouse'].includes(row.kind) ? el('p', {}, row.more) : ''), control ?? '');
 const toggle = (name, on, change) => el('button', { cls: 'toggle', role: 'switch', 'aria-checked': String(!!on), 'aria-label': name, 'data-key': name, onclick: () => change(!on) });
 const choose = (name, options, now, change) => el('div', { cls: 'pickone', role: 'radiogroup', 'aria-label': name },
   options.map(([value, word]) => el('button', { role: 'radio', 'aria-checked': String(value === now), 'data-key': `${name} ${value}`, onclick: () => value !== now && change(value) }, word)));
@@ -185,6 +185,14 @@ const ROWS = {
       ...disks,
       line({ label: 'By itself, once a day', more: 'When the disk is plugged in. After a week without one it reminds you.' }, toggle('By itself, once a day', it.daily, (on) => does(on ? 'daily' : 'never'))),
     ];
+  },
+  hourly: () => {
+    const it = once('updates'), name = 'Every hour, on this PC';
+    if (!it) return line({ label: 'Looking' });
+    if (it.stick) return line({ label: name, more: 'Not on a stick. Once LwkOS is on a disk, it does this by itself.' });
+    const does = (what) => learn('updates', 'update', { what });
+    return line({ label: name, more: `${it.pictures ? `${it.pictures} are there. ` : ''}Right click a file or folder in LwkExplorer and pick Older versions. All of the last day stay, then one a day for a week. What you delete takes its room until then.` },
+      toggle(name, it.hourly, (on) => (on ? does('hourly') : ask('Without older versions?', 'Those that are there now are deleted. Your files stay.', 'Turn off', () => does('no-hourly')))));
   },
   copies: () => {
     const it = once('backups');

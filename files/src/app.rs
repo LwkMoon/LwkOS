@@ -41,6 +41,7 @@ pub enum Act {
     ShowInExplorer(PathBuf),
     NewWindow(PathBuf),
     CalcSize(PathBuf),
+    Older(PathBuf),
     ClearSel,
     SelectAll,
     InvertSel,
@@ -1815,6 +1816,10 @@ impl App {
                 Act::ShowInExplorer(p) => winshell::show_in_explorer(&p),
                 Act::NewWindow(p) => spawn_window(&p),
                 Act::CalcSize(p) => self.calc_size(p),
+                Act::Older(p) => match winshell::older(&p) {
+                    Ok(there) => self.open_tab(Location::Folder(there)),
+                    Err(why) => self.flash(why),
+                },
                 Act::ClearSel => {
                     if !mods.command && !mods.shift {
                         self.tm().clear_selection();

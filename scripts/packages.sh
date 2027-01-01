@@ -182,7 +182,7 @@ fi
 if [ -n "$settings" ]; then
     (
         cd settings
-        for file in lwk-update lwk-news lwk-backup 42_lwk_older 06_lwk_started; do sh -n data/$file; done
+        for file in lwk-update lwk-news lwk-backup lwk-history 42_lwk_older 06_lwk_started; do sh -n data/$file; done
         node --test tests/*.test.js
         cargo clippy --release --locked --all-targets -- -D warnings
         cargo test --release --locked
@@ -191,9 +191,9 @@ if [ -n "$settings" ]; then
     install -Dm755 settings/target/release/lwksettings out/pack/lwksettings/usr/bin/lwksettings
     install -Dm644 settings/data/lwksettings.desktop out/pack/lwksettings/usr/share/applications/lwksettings.desktop
     install -Dm644 settings/data/49-lwk-time.rules out/pack/lwksettings/usr/share/polkit-1/rules.d/49-lwk-time.rules
-    for file in lwk-update lwk-news lwk-backup; do install -Dm755 settings/data/$file out/pack/lwksettings/usr/libexec/$file; done
+    for file in lwk-update lwk-news lwk-backup lwk-history; do install -Dm755 settings/data/$file out/pack/lwksettings/usr/libexec/$file; done
     for file in 06_lwk_started 42_lwk_older; do install -Dm755 settings/data/$file out/pack/lwksettings/etc/grub.d/$file; done
-    for file in lwk-update@.service lwk-update.service lwk-update.timer lwk-started.service; do install -Dm644 settings/data/$file out/pack/lwksettings/usr/lib/systemd/system/$file; done
+    for file in lwk-update@.service lwk-update.service lwk-update.timer lwk-started.service lwk-history.service lwk-history.timer; do install -Dm644 settings/data/$file out/pack/lwksettings/usr/lib/systemd/system/$file; done
     for file in lwk-news.path lwk-news.service lwk-backup.service lwk-backup.timer; do install -Dm644 settings/data/$file out/pack/lwksettings/usr/lib/systemd/user/$file; done
     install -Dm644 settings/data/49-lwk-update.rules out/pack/lwksettings/usr/share/polkit-1/rules.d/49-lwk-update.rules
     pack lwksettings x11 "libc6, libwebkit2gtk-4.1-0, libgtk-3-0t64, fonts-ibm-plex, libkf6config-bin, libnotify-bin, fuse3, lwkshell, pciutils, polkitd, restic, systemd, udisks2, xkb-data" "Everything in LwkOS that can be changed" LICENSE

@@ -595,6 +595,10 @@ impl App {
                 ui.close();
             }
         }
+        if !multi && winshell::has_older(&path) && menu_item(ui, glyph::UNDO, "Older versions", "") {
+            acts.push(Act::Older(path.clone()));
+            ui.close();
+        }
         if menu_item(ui, glyph::COPY_PATH, "Copy path", "Ctrl+Shift+C") {
             acts.push(Act::CopyText(self.paths_text(t.paths_for(idx))));
             ui.close();
@@ -661,6 +665,10 @@ impl App {
         ui.separator();
         if menu_item_enabled(ui, glyph::PASTE, "Paste", "Ctrl+V", winshell::has_files()) {
             acts.push(Act::Paste(None));
+            ui.close();
+        }
+        if winshell::has_older(dir) && menu_item(ui, glyph::UNDO, "Older versions", "") {
+            acts.push(Act::Older(dir.to_path_buf()));
             ui.close();
         }
         if menu_item(ui, glyph::UNDO, "Undo", "Ctrl+Z") {

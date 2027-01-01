@@ -47,6 +47,15 @@ pub fn place_name(_dir: &Path) -> Option<String> {
     None
 }
 
+/// Windows has its own way for this.
+pub fn has_older(_path: &Path) -> bool {
+    false
+}
+
+pub fn older(_path: &Path) -> Result<PathBuf, String> {
+    Err("Windows Explorer does that".into())
+}
+
 /// Names that differ only in big and small letters are one file here.
 pub fn same_file(_a: &Path, _b: &Path) -> bool {
     true

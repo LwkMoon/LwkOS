@@ -731,6 +731,14 @@ def install():
     check(inside("systemctl --failed --no-legend | grep -vc lwktest || true") == "0", "everything that should run runs")
     check(inside("runuser -u moon -- sudo -n true 2>&1 | grep -c password") == "1", "being admin needs the password")
 
+    # Older versions of a file, and one that was deleted.
+    inside("systemctl start lwk-history.service; runuser -u moon -- env HOME=/home/moon sh -c 'mkdir -p ~/Notes; echo one > ~/Notes/plan.txt; echo x > ~/Notes/lost.txt'; sleep 61; systemctl start lwk-history.service", 90)
+    inside("runuser -u moon -- env HOME=/home/moon sh -c 'echo two > ~/Notes/plan.txt; rm ~/Notes/lost.txt'")
+    said = inside("""runuser -u moon -- env HOME=/home/moon sh -c 'cd "$(/usr/libexec/lwk-history show ~/Notes/plan.txt)" && pwd && ls && cat *; cd "$(/usr/libexec/lwk-history show ~/Notes)" && ls && ls */'; ls -ld /.snapshots/home /.snapshots/home/*""")
+    print("      " + said.replace("\n", "\n      "))
+    check("older/plan.txt" in said and "one" in said.split("\n") and "lost.txt" in said, "older versions of files are there")
+    check(inside("cd / && runuser -u nobody -- sh -c 'cat /.snapshots/home/*/moon/Notes/plan.txt' 2>&1 | grep -c denied") != "0", "and nobody else can read them")
+
     # An update, and back again. One small package says that it is older than it is.
     start_unit = lambda word, wait=60: inside(as_user(f"systemd-run --user --quiet --pipe --wait systemctl --no-ask-password start 'lwk-update@{word}.service'") + " 2>&1", wait)
     problem = lambda: inside("cat /var/lib/lwk-update/problem 2> /dev/null")
@@ -746,7 +754,7 @@ def install():
     time.sleep(3)
     shot("61-updated")
     tell("cat /var/lib/lwk-update/news /var/lib/lwk-update/last; tail -5 /var/lib/lwk-update/log; ls -la /.snapshots /boot/older /boot/older/*; df -h /boot | tail -1; grep -a 'as it was' -A12 /boot/grub/grub.cfg")
-    copies = inside("ls /.snapshots | grep -v txt").split()
+    copies = inside("ls /.snapshots | grep -vE 'txt|home'").split()
     check(problem() == "" and inside("dpkg-query -W -f '${Version}' hostname") != "3.0", f"the update is installed: {problem()}")
     check(len(copies) == 1, f"there is a copy of before: {copies}")
     inside("echo after > /etc/lwk-test; echo after > /home/moon/kept; sync")

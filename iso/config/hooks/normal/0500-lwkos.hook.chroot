@@ -34,7 +34,7 @@ update-initramfs -u -k all
 # An empty battery turns the PC off in order, before it dies by itself.
 sed -i -E 's/^#?(CriticalPowerAction)=.*/\1=PowerOff/; s/^#?(PercentageAction)=.*/\1=2.0/' /etc/UPower/UPower.conf
 grep -q '^CriticalPowerAction=PowerOff' /etc/UPower/UPower.conf
-systemctl enable lwk-update.timer lwk-started.service
+systemctl enable lwk-update.timer lwk-started.service lwk-history.timer
 systemctl --global enable lwk-news.path lwk-backup.timer
 systemctl enable greetd.service keyd.service lwk-keys.socket nftables.service
 systemctl set-default graphical.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=Keeps older versions of your files, once an hour
+ConditionKernelCommandLine=!boot=live
+
+[Timer]
+OnCalendar=hourly
+OnBootSec=5min
+
+[Install]
+WantedBy=timers.target
