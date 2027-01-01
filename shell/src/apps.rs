@@ -11,6 +11,8 @@ const DESKTOP: &str = "LwkOS";
 const NAMES: [(&str, &str); 1] = [("foot", "Terminal")];
 /// Helpers that come with an app and would show it twice.
 const TWINS: [&str; 2] = ["footclient", "foot-server"];
+/// It comes along as the engine of LwkVault. Who gets it from the store sees it.
+const ENGINE: &str = "/usr/share/applications/org.keepassxc.KeePassXC.desktop";
 
 /// How we call an app that says who it is by its id.
 pub fn called(id: &str) -> &str {
@@ -122,6 +124,9 @@ fn read_folder(dir: &Path, before: &str, language: &str, found: &mut HashMap<Str
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
+        if path == Path::new(ENGINE) {
+            continue;
+        }
         if path.is_dir() {
             // Not deeper than anyone needs, in case of a loop.
             if before.matches('-').count() < 3 {
