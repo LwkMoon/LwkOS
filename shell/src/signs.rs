@@ -133,7 +133,7 @@ pub fn turn(c: &mut Canvas, r: Rect, ink: Color) {
 }
 
 /// A controller, for LwkPlay.
-pub fn pad(c: &mut Canvas, r: Rect, ink: Color, signs: Color) {
+pub fn games(c: &mut Canvas, r: Rect, ink: Color, signs: Color) {
     let u = r.w / 40.0;
     let at = |dx: f32, dy: f32| (r.cx() + dx * u, r.cy() + dy * u);
     let half =
