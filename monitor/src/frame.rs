@@ -6,6 +6,7 @@ use gtk::{gdk, gio, glib};
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::{env, process::Command, thread, time::Duration};
 use webkit2gtk::{
@@ -41,6 +42,24 @@ static WORDS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static FROM: Mutex<Option<PathBuf>> = Mutex::new(None);
 /// Files that were dropped on the page. A web page is not told where they are.
 static DROPPED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// Something in the page is not saved yet, so it is asked before the window goes.
+static ASKS: AtomicBool = AtomicBool::new(false);
+
+#[allow(dead_code)]
+pub fn asks(on: bool) {
+    ASKS.store(on, Ordering::Relaxed);
+}
+
+/// Closes the window without asking again.
+#[allow(dead_code)]
+pub fn leave() {
+    asks(false);
+    glib::MainContext::default().invoke(|| {
+        let app = gio::Application::default().and_then(|a| a.downcast::<gtk::Application>().ok());
+        app.iter().flat_map(|a| a.windows()).for_each(|w| w.close());
+    });
+}
 
 #[allow(dead_code)]
 pub fn word() -> String {
@@ -141,7 +160,12 @@ fn build(app: &gtk::Application, frame: &'static Frame) {
     manager.register_script_message_handler("lwk");
     window.add(&view);
     view.load_uri(&format!("lwk://{}/index.html", frame.name));
+    let asked = view.downgrade();
     window.connect_delete_event(move |window, _| {
+        if let Some(view) = asked.upgrade().filter(|_| ASKS.load(Ordering::Relaxed)) {
+            view.evaluate_javascript("window.lwk.leaving?.()", None, None, gio::Cancellable::NONE, |_| {});
+            return glib::Propagation::Stop;
+        }
         if !(frame.busy)() {
             return glib::Propagation::Proceed;
         }

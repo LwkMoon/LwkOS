@@ -60,6 +60,11 @@ def no(why):
     raise HANDS.No(why)
 
 
+def whole(file):
+    with open(file, "rb") as f:
+        return f.read()
+
+
 def nums(r):
     return [round(float(v), 2) for v in r]
 
@@ -97,21 +102,22 @@ def do_open(file, password=""):
     end = file.rsplit(".", 1)[-1].lower()
     lock = ""
     try:
-        head = open(file, "rb").read(1024)
+        data = whole(file)
     except OSError as e:
         no("It cannot be read: " + (e.strerror or "nobody knows why") + ".")
-    if b"%PDF-" in head:
+    if b"%PDF-" in data[:1024]:
         try:
-            doc = m().open("pdf", open(file, "rb").read())
-            pages = doc.page_count
+            doc = m().open("pdf", data)
+            locked = bool(doc.needs_pass)
         except Exception:
             no("It is damaged, or it is no PDF.")
-        if doc.needs_pass and not doc.authenticate(password):
+        if locked and not doc.authenticate(password):
             return {"locked": True, "wrong": bool(password)}
-        lock = password if doc.needs_pass else ""
-        if not pages and not doc.needs_pass:
+        lock = password if locked else ""
+        # Only now: before the password it has none.
+        if not doc.page_count:
             no("It is damaged: there are no pages in it.")
-        doc = m().open("pdf", doc.tobytes()) if doc.is_encrypted or lock else doc
+        doc = m().open("pdf", doc.tobytes()) if lock else doc
     else:
         # Pictures and books become a new PDF next to them.
         doc, file = HANDS.load(file), os.path.splitext(file)[0] + ".pdf"
@@ -235,6 +241,11 @@ def family(name):
     return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name).strip() or "Sans"
 
 
+# As wide as the ones that are not free, letter by letter.
+SAME = {"helvetica": "Liberation Sans", "arial": "Liberation Sans", "times": "Liberation Serif", "timesnewroman": "Liberation Serif", "courier": "Liberation Mono",
+        "couriernew": "Liberation Mono", "calibri": "Carlito", "cambria": "Caladea"}
+
+
 class Fonts:
     """The font of the file itself if it has all the letters, or the nearest one that is installed."""
 
@@ -261,9 +272,10 @@ class Fonts:
             if not data:
                 ask = look.get("as") or family(name)
                 other = "monospace" if look.get("mono") else "serif" if look.get("serif") else "sans-serif"
+                ask = SAME.get(ask.lower().replace(" ", ""), ask)
                 want = f"{ask},{other}:weight={200 if bold else 80}:slant={100 if italic else 0}"
                 file = subprocess.run(["fc-match", "-f", "%{file}", want], capture_output=True, text=True).stdout
-                data = open(file, "rb").read() if file.lower().endswith((".ttf", ".otf")) else None
+                data = whole(file) if file.lower().endswith((".ttf", ".otf")) else None
             face = f"f{len(self.known)}"
             if data:
                 self.archive.add(data, face)
@@ -308,10 +320,11 @@ def put(page, rect, runs, fonts, align="left", step=1.2, at=None):
         no("There is nothing to write.")
     top = spans[0]["origin"][1]
     dy = at[1] - top if at else rect.y0
+    dx = at[0] - spans[0]["origin"][0] if at and align in ("left", "justify") and not RIGHT.search(spans[0]["text"]) else 0
     low = max(s["bbox"][3] for s in spans) + dy
     if low > page.rect.height + 2 and not at:
         dy -= low - page.rect.height
-    box = m().Rect(room.x0, dy, room.x1, dy + room.height)
+    box = m().Rect(room.x0 + dx, dy, room.x1 + dx, dy + room.height)
     page.insert_htmlbox(box, body, css=css, archive=fonts.archive, scale_low=0)
     return low
 
@@ -327,14 +340,17 @@ def wipe(page, boxes, words=True, pictures=False, lines=False, fill=False):
     page.apply_redactions(images=k.PDF_REDACT_IMAGE_PIXELS if pictures else k.PDF_REDACT_IMAGE_NONE,
                           graphics=k.PDF_REDACT_LINE_ART_REMOVE_IF_TOUCHED if lines else k.PDF_REDACT_LINE_ART_NONE,
                           text=k.PDF_REDACT_TEXT_REMOVE if words else k.PDF_REDACT_TEXT_NONE)
+    # The page still remembers the old ones.
+    page = page.parent.reload_page(page)
     there = [nums(l["from"]) for l in page.get_links()]
     for l in links:
         if nums(l["from"]) not in there and not (fill and any(k.Rect(b).intersects(l["from"]) for b in boxes)):
             l = {a: b for a, b in l.items() if a not in ("xref", "id")}
             try:
                 page.insert_link(l)
-            except Exception:
-                pass
+            except Exception as e:
+                print(f"lwkpaper: a link is gone: {e}", file=sys.stderr)
+    return page
 
 
 def do_write(id, n, piece, runs, dx=0, dy=0, wide=0):
@@ -352,7 +368,7 @@ def do_write(id, n, piece, runs, dx=0, dy=0, wide=0):
     for x0, y0, x1, y1 in piece["lines"]:
         h = y1 - y0
         boxes.append(m().Rect(x0, y0 + h * 0.42, x1, y0 + h * 0.62))
-    wipe(page, boxes)
+    page = wipe(page, boxes)
     if not empty:
         x0, x1 = min(l[0] for l in piece["lines"]), max(l[2] for l in piece["lines"])
         right, align = page.rect.width, piece.get("align", "left")
