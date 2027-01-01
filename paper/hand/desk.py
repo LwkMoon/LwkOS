@@ -539,9 +539,8 @@ def do_peek(id, file, signature=False):
     """How a picture looks before it is on the page. Of a signature on paper only the ink stays."""
     how = ["-auto-orient", "-resize", "1000x1000>"]
     if signature:
-        how += ["-colorspace", "Gray", "-contrast-stretch", "3%x45%", "(", "+clone", "-negate", ")", "-alpha", "off", "-compose", "CopyOpacity", "-composite",
-                "-channel", "RGB", "-fill", "#14110d", "-colorize", "100", "+channel", "-trim", "+repage"]
-    made = subprocess.run(["magick", file + "[0]", *how, "png:-"], capture_output=True)
+        how += ["-alpha", "off", "-colorspace", "Gray", "-contrast-stretch", "3%x45%", "-negate", "-background", "#14110d", "-alpha", "shape", "-trim", "+repage"]
+    made = subprocess.run(["magick", file + "[0]", *how, "png32:-" if signature else "png:-"], capture_output=True)
     if made.returncode or not made.stdout:
         no("This picture cannot be read.")
     return "data:image/png;base64," + base64.b64encode(made.stdout).decode()
