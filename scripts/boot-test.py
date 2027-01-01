@@ -3007,6 +3007,9 @@ def voice():
     time.sleep(1)
 
     # The small brain, and no internet.
+    if size("small/small.gguf") != "1280835840":
+        # He was started again while it came. Asked once more he goes on where he was.
+        inside(as_user("lwkbuddy small:small"))
     have = until_true(lambda: size("small/small.gguf") == "1280835840", 400)
     check(have, f"the small brain arrives: {size('small/small.gguf')}, {inside('ls -l /home/lwk/.lwkbuddy/small | tail -3')}")
     print("      free: " + inside("free -m | sed -n 2p; df -h /home | tail -1").replace("\n", " | "))
