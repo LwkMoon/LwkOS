@@ -2543,7 +2543,7 @@ impl App {
                     let t = self.t();
                     match &t.loc {
                         Location::ThisPc => {
-                            ui.label(dim(format!("{} drives", self.drives.len())));
+                            ui.label(dim(if self.drives.len() == 1 { "1 drive".into() } else { format!("{} drives", self.drives.len()) }));
                         }
                         Location::Folder(_) | Location::Search { .. } => {
                             let n = t.view.len();

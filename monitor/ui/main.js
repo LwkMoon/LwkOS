@@ -37,7 +37,7 @@ const LOOKS = {
   memory: {
     name: 'Memory', lines: (l) => [l.memory.used], most: (l) => l.memory.total,
     says: (l) => `${(l.memory.used / 2 ** 30).toFixed(1)} of ${(l.memory.total / 2 ** 30).toFixed(1).replace('.0', '')} GB`, about: () => '',
-    facts: (l) => { const m = l.memory, of = (n) => (n / m.total) * 100; return [split(of(m.used), of(m.kept)), line('In use', bytes(m.used)), line('Kept ready, given back when needed', bytes(m.kept)), line('Free', bytes(Math.max(0, m.total - m.used - m.kept))), m.swapTotal ? line('Moved out of the way', `${bytes(m.swap)} of ${bytes(m.swapTotal)}`) : null]; },
+    facts: (l) => { const m = l.memory, of = (n) => (n / m.total) * 100; return [split(of(m.used), of(m.kept)), line('In use', bytes(m.used)), line('Kept ready, can go', bytes(m.kept)), line('Free', bytes(Math.max(0, m.total - m.used - m.kept))), m.swapTotal ? line('Moved out of the way', `${bytes(m.swap)} of ${bytes(m.swapTotal)}`) : null]; },
   },
   disk: {
     name: 'Disk', lines: (l) => [l.disk.read, l.disk.write], most: (_, all) => top(Math.max(...all.flat()), 1 << 20),

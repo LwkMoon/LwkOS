@@ -24,6 +24,10 @@ for app in /usr/share/applications/org.kde.kdeconnect*.desktop /usr/share/applic
     case "$app" in *.handler.desktop|*.daemon.desktop) continue ;; esac
     printf '[Desktop Entry]\nType=Application\nName=Hidden\nExec=true\nHidden=true\n' > "/usr/local/share/applications/${app##*/}"
 done
+# These open what nothing else opens, but nobody starts them from the launcher.
+for app in /usr/share/applications/atril.desktop /usr/share/applications/display-im*.desktop; do
+    test ! -f "$app" || sed -i '/^NoDisplay=/d; /^\[Desktop Entry\]/a NoDisplay=true' "$app"
+done
 ls /usr/local/share/applications /etc/xdg/autostart
 for start in /etc/xdg/autostart/*kdeconnect*.desktop; do
     grep -q '^Hidden=' "$start" || sed -i '/^\[Desktop Entry\]/a Hidden=true' "$start"
