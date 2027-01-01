@@ -1759,7 +1759,9 @@ impl Shell {
                 }
                 Item::Downloads => {
                     c.tile(r);
-                    signs::downloads(&mut c, r, rgb(GOLD, 1.0));
+                    if let Some(icon) = icons::own("downloads") {
+                        c.picture(&icon, r.grow(-r.w * 0.09));
+                    }
                     if under {
                         label = Some(("Downloads".to_string(), r));
                     }

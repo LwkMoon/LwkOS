@@ -73,7 +73,7 @@ export const CHAPTERS = [
     stop('wallpaper', 'left', 'the wallpaper is in the switches too. yours, or the eclipse with its halo and stars.', { about: ['wallpaper', 'background', 'eclipse', 'halo', 'stars'], switches: ['halo', 'stars'] }),
     stop('alive', 'left', 'the wallpaper can live. stars twinkle, gold dust drifts, or a video of yours plays. it stands still on battery, so it never costs you any.', { about: ['living wallpaper', 'live wallpaper', 'video wallpaper', 'moving'], switches: ['live'] }),
     stop('colors', 'left', 'everything can have your color, me not. lwksettings, look. there you also keep your own looks and go from one to another with a click.', { about: ['color', 'colour', 'theme', 'accent', 'looks'] }),
-    stop('icons', 'left', 'the icons of apps are as their makers drew them. if you want them all to match, there is a set in the theme. that\'s in lwksettings, look.', { about: ['icons', 'icon', 'matching'] }),
+    stop('icons', 'left', 'the icons of apps are as their makers drew them. if you want them all to match, there is a set in gold and black. that\'s in lwksettings, look.', { about: ['icons', 'icon', 'matching'] }),
     stop('sounds', null, 'lwkos has its own little sounds. nobody else has them. one switch turns them all off.', { about: ['sounds', 'beep', 'noise'], switches: ['sounds'] }),
   ] },
   { id: 'me', name: 'Me', icon: 'talk', stops: [

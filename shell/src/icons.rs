@@ -9,6 +9,7 @@ use crate::theme::{self, CREAM, GOLD};
 use image::{DynamicImage, ImageReader, imageops::FilterType};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::{env, fs};
 use tiny_skia::{FilterQuality, IntSize, Pixmap, PixmapPaint, Transform};
 
@@ -32,9 +33,9 @@ impl Shelf {
         let apps = apps::installed();
         let settings = Settings::load();
         let icon = |a: &App| {
-            let map = load(&find(&a.icon)?)?;
-            let map = if settings.icons == Icons::Theme { in_theme(&map).unwrap_or(map) } else { map };
-            Some((a.id.clone(), map))
+            let theme = || brand(&[&a.id, &a.class, &a.icon]).or_else(|| in_theme(&at_size(&find(&a.icon)?, 2 * SIDE)?));
+            let map = if settings.icons == Icons::Theme { theme() } else { None };
+            Some((a.id.clone(), map.or_else(|| load(&find(&a.icon)?))?))
         };
         let icons = apps.iter().filter_map(icon).collect();
         let projects = if settings.find_projects { projects::find(&settings.projects) } else { Vec::new() };
@@ -42,10 +43,58 @@ impl Shelf {
     }
 }
 
-/// The sign of an app in the color of LwkOS, as large as the others.
+/// The icons of LwkOS's own apps, and of the downloads in the dock.
+const OWN: [(&str, &str); 7] = [
+    ("lwkexplorer", include_str!("../data/signs/lwkexplorer.svg")),
+    ("foot", include_str!("../data/signs/foot.svg")),
+    ("lwkmonitor", include_str!("../data/signs/lwkmonitor.svg")),
+    ("lwkstore", include_str!("../data/signs/lwkstore.svg")),
+    ("lwksettings", include_str!("../data/signs/lwksettings.svg")),
+    ("lwkvault", include_str!("../data/signs/lwkvault.svg")),
+    ("downloads", include_str!("../data/signs/downloads.svg")),
+];
+/// Drawn once for each color.
+static DRAWN: Mutex<Vec<(&str, [u8; 3], Arc<Pixmap>)>> = Mutex::new(Vec::new());
+
+pub fn own(id: &str) -> Option<Arc<Pixmap>> {
+    let (id, text) = OWN.iter().find(|o| o.0 == id)?;
+    let gold = theme::turned(GOLD);
+    let mut drawn = DRAWN.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(d) = drawn.iter().find(|d| d.0 == *id && d.1 == gold) {
+        return Some(d.2.clone());
+    }
+    let map = Arc::new(shape(dressed(text).as_bytes(), SIDE)?);
+    drawn.retain(|d| d.1 == gold);
+    drawn.push((id, gold, map.clone()));
+    Some(map)
+}
+
+/// A drawing in the color that was picked.
+fn dressed(svg: &str) -> String {
+    [CREAM, GOLD, 0xD08B2F, 0x8F5A1A].iter().fold(svg.to_string(), |text, shade| {
+        let [r, g, b] = theme::turned(*shade);
+        text.replace(&format!("#{shade:06x}"), &format!("#{r:02x}{g:02x}{b:02x}"))
+    })
+}
+
+/// A well known logo in one color, if one of these names is known.
+fn brand(names: &[&str]) -> Option<Pixmap> {
+    const LOGOS: &str = include_str!("../data/brands.txt");
+    let names = names.iter().map(|n| n.to_lowercase()).collect::<Vec<_>>();
+    let known = |ids: &str| ids.split(' ').any(|i| names.iter().any(|n| n == i));
+    let (_, path) = LOGOS.lines().filter_map(|l| l.split_once('\t')).find(|(ids, _)| known(ids))?;
+    // With as much room around as the other ones have.
+    let svg = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-2 -2 28 28\"><defs><linearGradient id=\"g\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">\
+         <stop stop-color=\"#ffe3b0\"/><stop offset=\"1\" stop-color=\"#e9a23d\"/></linearGradient></defs><path fill=\"url(#g)\" d=\"{path}\"/></svg>"
+    );
+    shape(dressed(&svg).as_bytes(), SIDE)
+}
+
+/// The icon of an app in gold and black, as large as the others.
 fn in_theme(map: &Pixmap) -> Option<Pixmap> {
     let mut own = map.clone();
-    let (l, t, r, b) = oneink::paint(own.data_mut(), map.width() as usize, [0xB87422, GOLD, CREAM].map(theme::turned))?;
+    let (l, t, r, b) = oneink::paint(own.data_mut(), map.width() as usize, [0x14110D, 0xB87422, GOLD, CREAM].map(theme::turned))?;
     let (w, h) = ((r - l) as f32, (b - t) as f32);
     let mut out = Pixmap::new(SIDE, SIDE)?;
     let scale = 0.86 * SIDE as f32 / w.max(h);
@@ -85,19 +134,23 @@ fn find(name: &str) -> Option<PathBuf> {
 }
 
 pub fn load(path: &Path) -> Option<Pixmap> {
-    let icon = if path.extension().is_some_and(|e| e == "svg") { drawn(path) } else { stored(path) };
+    at_size(path, SIDE)
+}
+
+fn at_size(path: &Path, side: u32) -> Option<Pixmap> {
+    let icon = if path.extension().is_some_and(|e| e == "svg") { shape(&fs::read(path).ok()?, side) } else { stored(path, side) };
     if icon.is_none() {
         eprintln!("cannot read the icon {}", path.display());
     }
     icon
 }
 
-fn drawn(path: &Path) -> Option<Pixmap> {
-    let tree = resvg::usvg::Tree::from_data(&fs::read(path).ok()?, &resvg::usvg::Options::default()).ok()?;
-    let mut map = Pixmap::new(SIDE, SIDE)?;
+fn shape(svg: &[u8], side: u32) -> Option<Pixmap> {
+    let tree = resvg::usvg::Tree::from_data(svg, &resvg::usvg::Options::default()).ok()?;
+    let mut map = Pixmap::new(side, side)?;
     let (w, h) = (tree.size().width(), tree.size().height());
-    let scale = SIDE as f32 / w.max(h);
-    let at = Transform::from_scale(scale, scale).post_translate((SIDE as f32 - w * scale) / 2.0, (SIDE as f32 - h * scale) / 2.0);
+    let scale = side as f32 / w.max(h);
+    let at = Transform::from_scale(scale, scale).post_translate((side as f32 - w * scale) / 2.0, (side as f32 - h * scale) / 2.0);
     resvg::render(&tree, at, &mut map.as_mut());
     Some(map)
 }
@@ -108,8 +161,9 @@ pub fn decoded(data: &[u8]) -> Option<Pixmap> {
     premultiplied(&image.resize(2 * SIDE, 2 * SIDE, FilterType::Triangle))
 }
 
-fn stored(path: &Path) -> Option<Pixmap> {
-    premultiplied(&open(path)?.resize(SIDE, SIDE, FilterType::Triangle))
+fn stored(path: &Path, side: u32) -> Option<Pixmap> {
+    // Smooth also when a small one is made larger.
+    premultiplied(&open(path)?.resize(side, side, FilterType::CatmullRom))
 }
 
 pub fn premultiplied(image: &DynamicImage) -> Option<Pixmap> {
@@ -211,19 +265,36 @@ mod tests {
     }
 
     #[test]
-    fn a_sign_in_the_theme_fills_its_place() {
+    fn icons_in_gold_and_black() {
         let mut map = Pixmap::new(64, 64).unwrap();
         map.fill(tiny_skia::Color::from_rgba8(88, 101, 242, 255));
-        let white = tiny_skia::Rect::from_xywh(24.0, 28.0, 16.0, 8.0).unwrap();
+        let white = tiny_skia::Rect::from_xywh(24.0, 24.0, 16.0, 16.0).unwrap();
         let mut ink = tiny_skia::Paint::default();
         ink.set_color_rgba8(255, 255, 255, 255);
         map.fill_rect(white, &ink, Transform::identity(), None);
         let out = in_theme(&map).unwrap();
-        assert_eq!(out.pixel(64, 20).unwrap().alpha(), 0);
-        let mid = out.pixel(64, 64).unwrap();
-        assert!(mid.alpha() == 255 && mid.red() > mid.blue());
-        assert!(out.pixel(14, 64).unwrap().alpha() > 200 && out.pixel(4, 64).unwrap().alpha() == 0);
-        assert!(in_theme(&Pixmap::new(8, 8).unwrap()).is_none());
+        let (mid, side) = (out.pixel(64, 64).unwrap(), out.pixel(20, 64).unwrap());
+        assert!(mid.alpha() == 255 && mid.red() < 40 && side.red() > 200 && side.alpha() == 255);
+        assert!(out.pixel(4, 64).unwrap().alpha() == 0 && in_theme(&Pixmap::new(8, 8).unwrap()).is_none());
+    }
+
+    #[test]
+    fn drawn_ones_are_all_there() {
+        for (id, text) in OWN {
+            let map = own(id).unwrap();
+            assert!(map.pixels().iter().filter(|p| p.alpha() > 200 && p.red() > 150).count() > 1000, "{id}");
+            assert!(text.contains("#ffe3b0") && text.contains("#e9a23d"));
+        }
+        assert!(own("nothing").is_none());
+        for id in ["com.discordapp.Discord", "com.valvesoftware.Steam", "com.spotify.Client", "opera-gx"] {
+            assert!(brand(&["x", id]).is_some_and(|m| m.pixel(1, 1).unwrap().alpha() == 0), "{id}");
+        }
+        assert!(brand(&["", "org.example.Nothing"]).is_none());
+        // Each of them can be drawn.
+        for line in include_str!("../data/brands.txt").lines().filter(|l| !l.starts_with('#')) {
+            let first = line.split([' ', '\t']).next().unwrap();
+            assert!(brand(&[first]).is_some_and(|m| m.pixels().iter().any(|p| p.alpha() == 255)), "{first}");
+        }
     }
 
     #[test]

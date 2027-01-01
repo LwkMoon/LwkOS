@@ -1,6 +1,6 @@
-//! Turns the icon of any app into one of LwkOS. What lies behind its sign goes
-//! away, and the sign gets one color with light from above. Nobody's logo has
-//! to be drawn again for that, and the icons of the apps stay as they are.
+//! Turns the icon of any app into one of LwkOS: its shape in gold with light
+//! from above, and what is drawn on it in black. All of it stays, so nothing
+//! looks cut off. The icons of the apps themselves stay as they are.
 
 type Ink = [u8; 3];
 /// Left, top, right and bottom of what is left, the last two outside of it.
@@ -25,8 +25,8 @@ fn plate(edge: &[(f32, [f32; 3])]) -> impl Fn(f32) -> [f32; 3] + use<> {
     move |y| [0, 1, 2].map(|k| mid[k] + lean[k] * (y - y0))
 }
 
-/// `shades`: the darkest parts, the lower and the upper end. `data` is premultiplied.
-pub fn paint(data: &mut [u8], width: usize, shades: [Ink; 3]) -> Option<Spot> {
+/// `shades`: what is drawn on it, the darkest parts, the lower and the upper end. `data` is premultiplied.
+pub fn paint(data: &mut [u8], width: usize, shades: [Ink; 4]) -> Option<Spot> {
     let height = data.len() / 4 / width.max(1);
     let cover: Vec<f32> = data.chunks_exact(4).map(|p| p[3] as f32 / 255.0).collect();
     let bare: Vec<[f32; 3]> =
@@ -47,9 +47,9 @@ pub fn paint(data: &mut [u8], width: usize, shades: [Ink; 3]) -> Option<Spot> {
 
     let light = |i: usize| (0.299 * bare[i][0] + 0.587 * bare[i][1] + 0.114 * bare[i][2]) / 255.0;
     let (dark, bright) = (part(solid.iter().map(|i| light(*i)).collect(), 0.03), part(solid.iter().map(|i| light(*i)).collect(), 0.97));
-    // How much is left of each place, and how light it is.
-    let drawn: Vec<(f32, f32)> = if filled > 0.74 && far > 60.0 && even * 10 > edge.len() * 7 {
-        (0..cover.len()).map(|i| (smooth(away(i) / far, 0.28, 0.62) * cover[i], 1.0)).collect()
+    // How much is there, how light it is, and how much of it is black.
+    let drawn: Vec<(f32, f32, f32)> = if filled > 0.74 && far > 60.0 && even * 10 > edge.len() * 7 {
+        (0..cover.len()).map(|i| (cover[i], 1.0, smooth(away(i) / far, 0.28, 0.62))).collect()
     } else {
         (0..cover.len())
             .map(|i| {
@@ -65,18 +65,19 @@ pub fn paint(data: &mut [u8], width: usize, shades: [Ink; 3]) -> Option<Spot> {
                         }
                     }
                 }
-                (cover[i] * (1.0 - 0.85 * smooth(step, 70.0, 150.0)), tone)
+                (cover[i], tone, 0.9 * smooth(step, 60.0, 120.0))
             })
             .collect()
     };
     let here = bounds(&drawn.iter().map(|d| d.0).collect::<Vec<_>>(), width, 0.5)?;
-    let [deep, lower, upper] = shades.map(|s| s.map(f32::from));
+    let [black, deep, lower, upper] = shades.map(|s| s.map(f32::from));
     for (i, p) in data.chunks_exact_mut(4).enumerate() {
         let down = (((i / width) as f32 - here.1 as f32) / (here.3 - here.1) as f32).clamp(0.0, 1.0);
-        let (much, tone) = drawn[i];
+        let (much, tone, dark) = drawn[i];
         for k in 0..3 {
             let full = upper[k] + (lower[k] - upper[k]) * down;
-            p[k] = ((deep[k] + (full - deep[k]) * tone) * much) as u8;
+            let gold = deep[k] + (full - deep[k]) * tone;
+            p[k] = ((gold + (black[k] - gold) * dark) * much) as u8;
         }
         p[3] = (much * 255.0).round() as u8;
     }
@@ -105,7 +106,7 @@ fn part(mut all: Vec<f32>, share: f32) -> f32 {
 mod tests {
     use super::*;
 
-    const SHADES: [Ink; 3] = [[184, 116, 34], [233, 162, 61], [255, 227, 176]];
+    const SHADES: [Ink; 4] = [[20, 17, 13], [184, 116, 34], [233, 162, 61], [255, 227, 176]];
 
     type Plate = fn(usize) -> [u8; 4];
 
@@ -124,7 +125,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_sign_of_a_plate_stays() {
+    fn a_plate_is_gold_and_its_sign_black() {
         // White on blue, black on white, red on a blue that is as light, and a plate that goes from dark to light.
         let all: [(Plate, [u8; 4]); 4] = [
             (|_| [88, 101, 242, 255], [255; 4]),
@@ -134,10 +135,11 @@ mod tests {
         ];
         for (plate, sign) in all {
             let mut data = icon(plate, sign);
-            assert_eq!(paint(&mut data, 40, SHADES), Some((14, 14, 26, 26)));
-            assert_eq!(at(&data, 8, 8), [0; 4]);
-            let (up, down) = (at(&data, 20, 15), at(&data, 20, 25));
+            assert_eq!(paint(&mut data, 40, SHADES), Some((4, 4, 36, 36)));
+            assert_eq!(at(&data, 20, 20), [20, 17, 13, 255]);
+            let (up, down) = (at(&data, 8, 6), at(&data, 8, 34));
             assert!(up[3] == 255 && down[3] == 255 && up[2] > down[2] && down[0] >= 232, "{up:?} {down:?}");
+            assert_eq!(at(&data, 1, 1), [0; 4]);
         }
     }
 
@@ -166,6 +168,6 @@ mod tests {
             })
             .collect();
         paint(&mut data, 40, SHADES);
-        assert!(at(&data, 10, 10)[3] == 255 && at(&data, 20, 10)[3] < 90 && at(&data, 10, 20)[3] < 90);
+        assert!(at(&data, 10, 10)[0] > 150 && at(&data, 20, 10)[0] < 60 && at(&data, 10, 20)[0] < 60);
     }
 }

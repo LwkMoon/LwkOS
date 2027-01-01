@@ -64,9 +64,12 @@ fn cli(args: &[&str], lines: &[&str]) -> Result<Vec<u8>, String> {
     })
 }
 
+/// Not quiet, or it would not say why it could not.
 fn load(file: &Path, word: &str) -> Result<Book, String> {
-    let text = cli(&["export", "-q", "-f", "xml", name(file)?], &[word])?;
-    Ok(Book(Node::read(&String::from_utf8(text).map_err(|e| e.to_string())?)?))
+    let text = cli(&["export", "-f", "xml", name(file)?], &[word])?;
+    let text = String::from_utf8(text).map_err(|e| e.to_string())?;
+    // Its question may stand before the file.
+    Ok(Book(Node::read(&text[text.find("<?xml").unwrap_or(0)..])?))
 }
 
 fn name(file: &Path) -> Result<&str, String> {

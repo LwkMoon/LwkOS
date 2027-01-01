@@ -13,7 +13,7 @@ export const PLACES = [
     ]],
     ['Color', [
       own('color', 'Color', 'accent theme gold blue red pink purple silver maker'),
-      one('icons', 'App icons', [['original', 'Original'], ['theme', 'In the theme']], 'As their makers drew them, or as signs in the color you picked.'),
+      one('icons', 'App icons', [['original', 'Original'], ['theme', 'In the theme']], 'As their makers drew them, or all in black and the color you picked.'),
     ]],
     ['Your looks', [own('looks', 'Your looks', 'theme maker save preset color glass wallpaper')]],
     ['Glass', [
