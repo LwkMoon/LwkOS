@@ -94,6 +94,10 @@ nftables
 # Downloads, Documents, Pictures and the other folders, and what opens files with the right app
 xdg-user-dirs
 xdg-utils
+# Without these nothing knows what kind of file it is
+file
+libfile-mimeinfo-perl
+shared-mime-info
 curl
 
 # What opens a text, a picture, a PDF, and music or a film. All of them light,
