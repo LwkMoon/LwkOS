@@ -40,7 +40,7 @@ if [ -n "$deps" ]; then
         build-essential cmake extra-cmake-modules kwin-dev libdrm-dev libepoxy-dev libkdecorations3-dev \
         libwayland-dev ninja-build pkg-config qt6-base-private-dev >/dev/null
     [ -z "$buddy" ] || apt-get install -y -qq --no-install-recommends \
-        build-essential cargo cmake git libgtk-layer-shell-dev libonnxruntime-dev libwebkit2gtk-4.1-dev ninja-build nodejs pkg-config rust-clippy rustc >/dev/null
+        build-essential cargo cmake curl git libgtk-layer-shell-dev libonnxruntime-dev libwebkit2gtk-4.1-dev ninja-build nodejs pkg-config rust-clippy rustc >/dev/null
     [ -z "$monitor$store$settings" ] || apt-get install -y -qq --no-install-recommends \
         build-essential cargo libwebkit2gtk-4.1-dev nodejs pkg-config rust-clippy rustc >/dev/null
     # The vault is tested with the real KeePassXC.
@@ -162,6 +162,33 @@ if [ -n "$buddy" ]; then
     # shellcheck disable=SC2046
     g++ -O2 -std=c++20 -Wall -Wextra buddy/voice/voice.cpp -o "$ears/lwk-voice" $(pkg-config --cflags --libs libonnxruntime)
     onnx=$(dpkg -S "$(readlink -f "$(ldd "$ears/lwk-voice" | awk '/onnxruntime/ {print $3}')")" | cut -d: -f1)
+    # His quick ears: TinyASR, exactly this one, without the 40 languages that lie beside it. It needs a
+    # newer Rust than Debian has, which is used for nothing else.
+    git init -q out/tinyasr
+    git -C out/tinyasr remote add origin https://github.com/dkaraush/tinyasr
+    git -C out/tinyasr sparse-checkout set --no-cone /src/ /include/ /Cargo.toml /README.md /LICENSE
+    git -C out/tinyasr fetch -q --depth 1 --filter=blob:none origin caecfc07cc1ebc5cc13337642ae7641c56455a6d
+    git -C out/tinyasr checkout -q FETCH_HEAD
+    fetch() { curl -fsSL --proto '=https' --retry 3 -o "$2" "$1" && echo "$3  $2" | sha256sum -c --quiet; }
+    fetch https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init out/rustup-init \
+        20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c
+    chmod +x out/rustup-init
+    (
+        export RUSTUP_HOME="$PWD/out/rust" CARGO_HOME="$PWD/out/cargo" RUSTUP_INIT_SKIP_PATH_CHECK=yes
+        ./out/rustup-init -q -y --no-modify-path --profile minimal --default-toolchain 1.92.0 >out/rustup.log 2>&1 || { cat out/rustup.log; exit 1; }
+        cd buddy/quick
+        "$CARGO_HOME/bin/cargo" build --release --locked --offline 2>&1 | tail -5
+    )
+    install -Dm755 buddy/quick/target/release/lwk-quick "$ears/lwk-quick"
+    hear=out/pack/lwkbuddy/usr/share/lwkbuddy/ears models=https://huggingface.co/TelegramMessenger/TinyASR/resolve/e536ec4abc61625b162a37275b9bdb6b23c1cc5d/models
+    mkdir -p "$hear"
+    fetch $models/en-ru-uk.tzf.gz out/en.gz 5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53
+    fetch $models/silero_vad.onnx.gz out/voices.gz 4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13
+    gunzip -c out/en.gz >"$hear/en.tzf"
+    gunzip -c out/voices.gz >"$hear/voices.onnx"
+    install -Dm644 out/tinyasr/LICENSE out/pack/lwkbuddy/usr/share/doc/lwkbuddy/tinyasr.LICENSE
+    # Half a second of nothing has no words in it.
+    { printf '\0\0\0\0\200\076\0\0'; head -c 16000 /dev/zero; } | "$ears/lwk-quick" "$hear/en.tzf" "$hear/voices.onnx" | od -c | head -2
     # The programs look for the short names.
     for lib in "$ears"/lib*.so.* "$small"/lib*.so.*; do
         name=$(objdump -p "$lib" | awk '/SONAME/ {print $2}')

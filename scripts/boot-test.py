@@ -2201,6 +2201,11 @@ def voice():
                 said.setparams((1, 2, 22050, 0, "NONE", ""))
                 said.writeframes(bytes(44100) + open(f"{share}/{name}.raw", "rb").read())
 
+    quick = inside(as_user("lwkbuddy hears /run/share/wake.wav") + " 2>&1", 60)
+    print("      " + quick.replace("\n", "\n      "))
+    fast = re.search(r"quick again: Some\(\"(.*)\"\) in (\d+) ms", quick)
+    check(bool(fast) and "seconds" in fast[1].lower() and int(fast[2]) < 700, "his quick ears understand it in a blink")
+
     # Five sentences.
     speak = microphone()
     wake(speak=True, peek=False)

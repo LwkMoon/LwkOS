@@ -17,6 +17,7 @@ mod names;
 mod others;
 mod parse;
 mod pc;
+mod quick;
 mod reach;
 mod senses;
 mod who;

@@ -104,7 +104,7 @@ pub fn call(name: &str, args: &Value) -> Answer {
             Value::Null
         }
         "ears_level" => json!(ears::level()),
-        "ears_sharp" => json!(ears::ready()),
+        "ears_state" => json!({ "ready": ears::ready(), "sharp": ears::sharp() }),
         "ears_get" => return ears::get(),
         "wake" => ears::wake(args),
         // New versions of him come with the rest of the system.

@@ -1,6 +1,10 @@
-//! His ears. You press the keys, or say the words that wake him, and whisper.cpp
-//! turns what you say into words on this PC. The sound only is in the memory for
-//! that moment. It is never on a disk and never leaves the computer.
+//! His ears. You press the keys, or say the words that wake him, and what you say is
+//! turned into words on this PC. The sound only is in the memory for that moment. It
+//! is never on a disk and never leaves the computer.
+//!
+//! He has two pairs. The quick ones, in `quick.rs`, are always there. The sharp ones,
+//! whisper.cpp, are a download. They take longer and look again at everything that is
+//! more than a short wish.
 //!
 //! He starts to work out what you said at the first short pause. If you go on, he
 //! starts over, and if that was all, he already knows.
@@ -11,7 +15,7 @@
 
 use crate::load::Thing;
 use crate::pc::{self, folder, said};
-use crate::{mouth, who};
+use crate::{mouth, quick, who};
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{Read, Write};
@@ -65,8 +69,12 @@ fn model() -> PathBuf {
     folder().join("ears/words.bin")
 }
 
-pub fn ready() -> bool {
+pub fn sharp() -> bool {
     Path::new(PROGRAM).is_file() && WORDS.there(&model())
+}
+
+pub fn ready() -> bool {
+    quick::there() || sharp()
 }
 
 pub fn level() -> f32 {
@@ -105,6 +113,7 @@ fn begin(alone: bool, types: bool, learns: bool, called: bool) {
     if !learns {
         crate::tell_later("hold", json!(true));
     }
+    quick::warm();
     thread::spawn(|| {
         // Reads the model once while you are still talking, so a slow disk costs no time afterwards.
         thread::spawn(|| fs::File::open(model()).and_then(|mut f| std::io::copy(&mut f, &mut std::io::sink())));
@@ -141,6 +150,24 @@ fn begin(alone: bool, types: bool, learns: bool, called: bool) {
 struct Early(Option<thread::JoinHandle<Option<String>>>);
 
 impl Early {
+    /// The same for what may be his name. Most of what is said in a room is not for him, and
+    /// then the quick ears are enough.
+    fn call(&mut self, tape: &[u8], hint: &str, words: &str) {
+        if self.0.is_none() {
+            let (tape, hint, words) = (louder(tape), hint.to_string(), words.to_string());
+            self.0 = Some(thread::spawn(move || {
+                let first = quick::hear(&tape, &words);
+                if let Some(text) = &first {
+                    let sure = called(text, &words).is_some_and(|rest| rest.is_empty() || whole(&rest));
+                    if sure || !sharp() || !maybe(text, &words) {
+                        return first;
+                    }
+                }
+                whisper(&tape, &hint).or(first)
+            }));
+        }
+    }
+
     fn begin(&mut self, tape: &[u8], hint: &str) {
         if self.0.is_none() {
             let (tape, hint) = (louder(tape), hint.to_string());
@@ -522,8 +549,17 @@ impl Drop for Sheet {
     }
 }
 
-/// None when it could not run at all. An empty answer means there were no words.
+/// None when he could not listen at all. An empty answer means there were no words.
 fn understand(sound: &[u8], hint: &str) -> Option<String> {
+    let first = quick::hear(sound, "");
+    // A short wish that makes sense needs no second look.
+    if first.as_deref().is_some_and(whole) || (first.is_some() && !sharp()) {
+        return first;
+    }
+    whisper(sound, hint).or(first)
+}
+
+fn whisper(sound: &[u8], hint: &str) -> Option<String> {
     // It gives no words for a sound that comes through a pipe. This folder is in the memory, and only ours.
     let sheet = Sheet::new(&wav(sound))?;
     let threads = thread::available_parallelism().map_or(2, |n| n.get()).min(4);
@@ -566,7 +602,13 @@ pub fn hears(file: &str) {
     let Ok(all) = fs::read(file) else { return println!("no such file") };
     let sound = all.get(44..).unwrap_or_default();
     println!("{:.1} s, a voice: {}", sound.len() as f32 / 32_000.0, has_voice(sound));
-    println!("words: {:?}", understand(&louder(sound), HINT));
+    let sound = louder(sound);
+    for (name, ears) in [("quick", true), ("sharp", false), ("quick again", true)] {
+        let start = Instant::now();
+        let words = if ears { quick::hear(&sound, "") } else { whisper(&sound, HINT) };
+        println!("{name}: {words:?} in {} ms", start.elapsed().as_millis());
+    }
+    println!("words: {:?}", understand(&sound, HINT));
 }
 
 /// Drops notes like [BLANK_AUDIO] or (music), and the words it makes up out of nothing.
@@ -632,6 +674,15 @@ fn apart(a: &str, b: &str) -> usize {
 /// Names are written in many ways, so a letter in four may be different. The
 /// words have to come first, or he would answer to people talking about him.
 fn called(said: &str, wake: &str) -> Option<String> {
+    call(said, wake, 0)
+}
+
+/// Close enough to his name to listen again with the sharp ears.
+fn maybe(said: &str, wake: &str) -> bool {
+    call(said, wake, 2).is_some()
+}
+
+fn call(said: &str, wake: &str, more: usize) -> Option<String> {
     let (wake, all) = (plain(wake), plain(said));
     let words: Vec<&str> = all.split(' ').collect();
     let (long, most) = (wake.split(' ').count(), wake.replace(' ', "").chars().count() / 4);
@@ -639,7 +690,7 @@ fn called(said: &str, wake: &str) -> Option<String> {
     // "hey lwk" may be heard as one word, or as three.
     let near = (long.saturating_sub(1).max(1)..=(long + 1).min(words.len())).map(|n| (apart(&words[..n].concat(), &tight), n));
     let (off, n) = near.min_by_key(|(off, n)| (*off, n.abs_diff(long)))?;
-    if off > most {
+    if off > most + more {
         return None;
     }
     // The rest as it was said, not as it was compared.
@@ -761,7 +812,7 @@ fn follow(words: &str, on: impl Fn() -> bool) {
             }
             continue;
         }
-        early.begin(&tape, &hint);
+        early.call(&tape, &hint, words);
         if !early.ready() {
             continue;
         }
@@ -817,6 +868,12 @@ pub fn get() -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_he_half_heard_is_worth_a_second_look() {
+        assert!(maybe("Hey Birdie, skip this song", "hey buddy") && called("Hey Birdie, skip this song", "hey buddy").is_none());
+        assert!(!maybe("So I told her about the weather", "hey buddy") && !maybe("", "hey buddy"));
+    }
 
     #[test]
     fn answers_to_the_words_you_picked() {

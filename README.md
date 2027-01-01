@@ -140,6 +140,6 @@ MIT, except `glass/`. LwkGlass is made from the blur effect of KWin by Fredrik H
 
 The logos of other apps in the theme are made from [Simple Icons](https://simpleicons.org) (CC0). They belong to their owners.
 
-The buddy hears with [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and thinks offline with [llama.cpp](https://github.com/ggml-org/llama.cpp), both MIT. He only fetches what you turn on: voices from [Piper](https://huggingface.co/rhasspy/piper-voices), which each have their own terms, the one that tells voices apart from [WeSpeaker](https://github.com/wenet-e2e/wespeaker) (CC BY 4.0), and the small brains from [Qwen](https://huggingface.co/Qwen) (Apache 2.0).
+The buddy hears with [TinyASR](https://github.com/dkaraush/tinyasr) by Telegram (Apache 2.0) and [whisper.cpp](https://github.com/ggml-org/whisper.cpp), finds voices with [Silero VAD](https://github.com/snakers4/silero-vad) (MIT), and thinks offline with [llama.cpp](https://github.com/ggml-org/llama.cpp), also both MIT. He only fetches what you turn on: voices from [Piper](https://huggingface.co/rhasspy/piper-voices), which each have their own terms, the one that tells voices apart from [WeSpeaker](https://github.com/wenet-e2e/wespeaker) (CC BY 4.0), and the small brains from [Qwen](https://huggingface.co/Qwen) (Apache 2.0).
 
 LwkOS is based on Debian and is not part of the Debian or KDE projects.
