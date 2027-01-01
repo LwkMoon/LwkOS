@@ -3298,6 +3298,19 @@ elif up:
             time.sleep(1)
             large = find_buttons(shot("45-maximised"), "XIA")
             check(large is not None and large[0] < 30 and large[1] < 60, f"the third one fills the screen: {large}")
+            # Down to the edge: no empty strip with the dock in it. And the dock is one touch away.
+            at = [[w[k] for k in ("x", "y", "width", "height")] for w in json.loads(inside(as_user("lwk windows"))) if w["front"]]
+            check(at == [[0, 30, WIDTH, HEIGHT - 30]], f"all of it, and the dock steps aside: {at}")
+            dock = (WIDTH // 2 - 200, HEIGHT - 72, WIDTH // 2 + 200, HEIGHT - 6)
+            gone = gold(shot("45-no-dock"), dock)
+            move(683, HEIGHT - 1)
+            time.sleep(1.2)
+            back = gold(shot("45-dock-again"), dock)
+            check(gone < 60 and back > 400, f"the lower edge brings it back: {gone}, then {back}")
+            move(683, 400)
+            time.sleep(2)
+            again = gold(shot("45-dock-leaves"), dock)
+            check(again < 60, f"and it leaves with the cursor: {again}")
             if large:
                 click(large[0] + 44, large[1])
                 time.sleep(1.5)

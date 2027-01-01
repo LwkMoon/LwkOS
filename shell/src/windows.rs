@@ -11,6 +11,7 @@ use wayland_protocols_plasma::plasma_window_management::client::org_kde_plasma_w
 
 pub const ACTIVE: u32 = 1;
 pub const MINIMIZED: u32 = 1 << 1;
+const MAXIMIZED: u32 = 1 << 2;
 const FULL: u32 = 1 << 3;
 /// Panels and menus: they do not belong in a dock.
 const HIDDEN: u32 = 1 << 12;
@@ -51,6 +52,10 @@ impl About {
     /// Whether it can be seen on a desktop.
     pub fn on(&self, desk: &str) -> bool {
         self.flags & MINIMIZED == 0 && (self.desks.is_empty() || desk.is_empty() || self.desks.iter().any(|d| d == desk))
+    }
+    /// It wants all the room there is.
+    pub fn wide(&self, desk: &str) -> bool {
+        self.shown() && self.flags & MAXIMIZED != 0 && self.on(desk)
     }
     fn told(&self, uuid: &str) -> Value {
         let (x, y, w, h) = self.at;
@@ -124,6 +129,14 @@ mod tests {
         assert_eq!(click(&[(4, &open), (6, &front)]), Do::Show(4));
         assert_eq!(click(&[(4, &open), (6, &away)]), Do::Show(4));
         assert_eq!(click(&[(4, &away), (6, &away)]), Do::Show(6));
+    }
+
+    #[test]
+    fn large_windows() {
+        assert!(window(MAXIMIZED).wide("") && window(MAXIMIZED | ACTIVE).wide("a"));
+        assert!(!window(0).wide("") && !window(MAXIMIZED | MINIMIZED).wide("") && !window(MAXIMIZED | HIDDEN).wide(""));
+        // One on another desktop does not count.
+        assert!(!About { desks: vec!["a".into()], ..window(MAXIMIZED) }.wide("b"));
     }
 
     #[test]

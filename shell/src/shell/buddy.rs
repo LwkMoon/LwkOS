@@ -107,7 +107,7 @@ impl Shell {
         let (x, y) = info.map_or((0, 0), |i| i.logical_position.unwrap_or(i.location));
         let (w, h) = (self.back.size.0 as i32, self.back.size.1 as i32);
         let here = |r: Rect, top: f32| [x + r.x.round() as i32, y + (r.y + top).round() as i32, r.w.round() as i32, r.h.round() as i32];
-        let dock = (self.slab.w > 1.0).then(|| here(self.slab, (h - BAR as i32) as f32));
+        let dock = (self.slab.w > 1.0 && !self.aside).then(|| here(self.slab, (h - BAR as i32) as f32));
         let notch = (self.settings.notch && !self.notch.away && self.island.is_some()).then(|| {
             // Its size at rest or open, not every step in between.
             let size = self.notch.goal(self.track.is_some());

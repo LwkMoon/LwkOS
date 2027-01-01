@@ -33,7 +33,7 @@ export const PLACES = [
     ['Your own', [own('shade', 'A color of your own', 'theme accent rainbow code'), own('looks', 'Your looks', 'theme maker save preset color glass wallpaper')]],
   ] },
   { id: 'dock', name: 'Dock', icon: 'M3 15h18v5H3zM7 17.5h.01M12 17.5h.01M17 17.5h.01', about: 'Right click an app in the dock to keep it there.', groups: [
-    ['', [on('swell', 'They grow under the cursor.'), on('labels'), on('dots'), on('clock'), on('downloads', 'A folder at the end of the dock that opens over it.')]],
+    ['', [on('aside', 'A window that fills the screen gets all of it. The dock comes back at the lower edge.'), on('swell', 'They grow under the cursor.'), on('labels'), on('dots'), on('clock'), on('downloads', 'A folder at the end of the dock that opens over it.')]],
   ] },
   { id: 'bar', name: 'Menu bar', icon: 'M3 5h18v14H3zM3 9h18', about: '', groups: [
     ['', [on('top_bar'), on('title', 'The name of the window in front, instead of only the app.'), on('tray', 'Discord, Steam and others put one there.')]],

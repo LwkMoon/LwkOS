@@ -27,6 +27,8 @@ pub const WIDTH: u32 = 520;
 pub const HEIGHT: u32 = 300;
 /// The small notch.
 pub const SMALL: (f32, f32) = (190.0, 32.0);
+/// The height of the menu bar.
+const BAR: f32 = crate::top::HEIGHT;
 /// What it grows while there is something to show.
 const MORE: f32 = 77.0;
 const WIDE: f32 = 440.0;
@@ -373,6 +375,8 @@ pub struct Notch {
     pub open: bool,
     /// A window is in the way.
     pub away: bool,
+    /// A large window begins right below the menu bar.
+    pub tucked: bool,
     pub pop: Option<Pop>,
     /// What the buddy waits for. It comes back when something else was in the notch.
     pub ask: Option<Ask>,
@@ -532,7 +536,13 @@ impl Notch {
     pub fn step(&mut self, dt: f32, track: bool) -> bool {
         let (w, h) = self.goal(track);
         (self.w.to, self.h.to) = (w, h);
-        self.top.to = if self.away { -h.max(self.h.x) - EAR - 6.0 } else { 0.0 };
+        self.top.to = if self.away {
+            -h.max(self.h.x) - EAR - 6.0
+        } else if self.tucked && h == SMALL.1 {
+            BAR - SMALL.1
+        } else {
+            0.0
+        };
         self.w.step(dt, 0.05);
         self.h.step(dt, 0.05);
         self.top.step(dt, 0.05);
@@ -676,7 +686,7 @@ impl Notch {
         let shape = outline(mid, top, w, h, 16.0 + 8.0 * p);
         if shown.halo {
             for i in 1..7 {
-                c.line(&shape, i as f32 * 2.4, rgb(GOLD, 0.05));
+                c.line(&shape, i as f32 * 2.4, rgb(GOLD, if self.tucked { 0.05 * p } else { 0.05 }));
             }
         }
         c.polygon(&shape, rgb(PAGE, 1.0));

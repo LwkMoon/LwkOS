@@ -12,6 +12,7 @@ export const NAMES = {
   mac_keys: ['mac keys', 'keys like on a mac', 'command keys'],
   buttons_left: ['buttons on the left', 'window buttons on the left'],
   corners: ['hot corners', 'lower corners', 'corners'],
+  aside: ['dock out of the way', 'hide the dock', 'dock hiding', 'hiding dock'],
   swell: ['swelling icons', 'magnification', 'swelling'],
   labels: ['names over the icons', 'icon names', 'labels'],
   dots: ['dots', 'dots under open apps', 'dots under apps'],
