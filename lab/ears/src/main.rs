@@ -7,6 +7,7 @@ fn text(words: &[Word]) -> String {
 }
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
+    let lang = std::env::var("EARS_LANG").unwrap_or("en".into());
     let t = Instant::now();
     let mut m = Models::load_file(&a[0], &a[1]).expect("models");
     m.set_threads(2);
@@ -15,7 +16,7 @@ fn main() {
         let raw = std::fs::read(file).unwrap();
         let x: Vec<f32> = raw[44..].chunks_exact(2).map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0).collect();
         let t = Instant::now();
-        let mut whole = Transcription::new(&m, "en", 4).unwrap();
+        let mut whole = Transcription::new(&m, &lang, 4).unwrap();
         if a[2] == "names" { whole.set_context_phrases(&NAMES, 0.0); }
         whole.push(&x);
         whole.finish();
@@ -24,7 +25,7 @@ fn main() {
         // Live: how much work it is while somebody speaks, and how long the end takes.
         let (mut live, mut work, mut end) = (String::new(), 0, 0);
         if a[2] == "live" {
-            let mut s = Session::new(&m, "en", Options { low_cpu: true, ..Options::default() }).unwrap();
+            let mut s = Session::new(&m, &lang, Options { low_cpu: true, ..Options::default() }).unwrap();
             let t = Instant::now();
             let mut all = Vec::new();
             for bit in x.chunks(1600) { all.extend(s.push(bit)); }
