@@ -58,6 +58,8 @@ The Windows key is Command, like on a Mac. Nothing needs Alt.
 | Windows + Shift + 6 | A color from the screen |
 | Windows + Shift + 7 | The text from a part of the screen |
 | Windows + Shift + P | Picture in picture for the window in front, and back |
+| Control + Windows + = | The magnifier, around the cursor |
+| Control + Windows + -, 0 | Less of it, and back to normal |
 | Control + Windows + Space | Emoji and symbols |
 | Control + Shift + Windows + arrows | Half of the screen. Two arrows: a quarter |
 | Control + Windows + F | Fill the screen |

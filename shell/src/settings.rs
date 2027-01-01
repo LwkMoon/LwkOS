@@ -2,6 +2,7 @@
 
 use crate::apps;
 use crate::icons;
+use crate::motion::CALM;
 use crate::screens::Way;
 use crate::today::{self, Place};
 use serde::{Deserialize, Serialize};
@@ -157,6 +158,8 @@ pub struct Settings {
     pub watch: bool,
     /// The Windows key works as Command.
     pub mac_keys: bool,
+    /// Less motion.
+    pub calm: bool,
     /// What was open before a restart opens again.
     pub again: bool,
     /// Close, minimise and maximise are on the left of a window.
@@ -239,6 +242,7 @@ impl Default for Settings {
             tray: true,
             watch: true,
             mac_keys: true,
+            calm: false,
             again: true,
             buttons_left: true,
             shot_copy: true,
@@ -284,11 +288,12 @@ pub const NOTCH_PAGE: usize = 3;
 pub const MORE_PAGE: usize = 4;
 
 /// Every switch: its name in the file, what the panel calls it, and its page.
-pub const SWITCHES: [(&str, &str, usize); 44] = [
+pub const SWITCHES: [(&str, &str, usize); 45] = [
     ("cursor_light", "Light under the cursor", 0),
     ("halo", "Gold halo", 0),
     ("stars", "Stars around the eclipse", 0),
     ("mac_keys", "Keys like on a Mac", 0),
+    ("calm", "Less motion", 0),
     ("again", "Open my apps again after a restart", 0),
     ("buttons_left", "Window buttons on the left", 0),
     ("lock", "Password after a break", 0),
@@ -382,6 +387,7 @@ impl Settings {
             "watch" => &mut self.watch,
             "lock" => &mut self.lock,
             "mac_keys" => &mut self.mac_keys,
+            "calm" => &mut self.calm,
             "again" => &mut self.again,
             "buttons_left" => &mut self.buttons_left,
             "shot_copy" => &mut self.shot_copy,
@@ -458,6 +464,7 @@ impl Settings {
                 "org.kde.KWin.reconfigure",
             ]));
         }
+        self.apply_calm();
         self.apply_night();
         self.power.apply();
         self.apply_lock();
@@ -505,6 +512,20 @@ impl Settings {
         }
         quiet(Command::new("busctl").args(["--user", "call", "org.kde.screensaver", "/ScreenSaver", "org.kde.screensaver", "configure"]));
         *last = now;
+    }
+
+    fn apply_calm(&self) {
+        let before = CALM.swap(self.calm, Ordering::Relaxed);
+        // Untouched, KWin keeps what it has.
+        if before == self.calm {
+            return;
+        }
+        let factor = if self.calm { "0" } else { "1" };
+        quiet(Command::new("kwriteconfig6").args(["--file", "kdeglobals", "--group", "KDE", "--key", "AnimationDurationFactor", factor]));
+        let key = "AnimationDurationFactor";
+        let mut word = Command::new("busctl");
+        word.args(["--user", "emit", "/kdeglobals", "org.kde.kconfig.notify", "ConfigChanged", "a{saay}", "1", "KDE", "1"]);
+        quiet(word.arg(key.len().to_string()).args(key.bytes().map(|b| b.to_string())));
     }
 
     fn apply_night(&self) {
