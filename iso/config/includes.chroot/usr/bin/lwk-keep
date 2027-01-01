@@ -1,7 +1,7 @@
 #!/bin/sh
 # Starts the shell again if it stops. Open windows stay open.
 # Programs that others start in the background have to find the screen too.
-dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_DATA_DIRS || true
+dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_DATA_DIRS || true
 # Who asks for the password when an app wants to change the system.
 (while :; do lwkask; sleep 5; done) &
 # What you want to have open after you log in, once the dock is there.

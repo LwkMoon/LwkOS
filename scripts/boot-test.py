@@ -334,6 +334,8 @@ def settings():
 
 def store():
     """LwkStore: gets its list, finds an app, puts it on the PC, opens it and removes it."""
+    
+
     def there():
         try:
             return {w["app"]: w for w in json.loads(inside(as_user("lwk windows")))}
@@ -435,6 +437,30 @@ def store():
     shot("18-opera-open")
     print("      " + inside("ps -eo rss,pcpu,args --sort=-rss | head -6 | cut -c1-150").replace("\n", "\n      "))
     check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
+
+    # A real program for Windows, from the people who make it.
+    inside("curl -sL -o /home/lwk/Downloads/putty.exe https://the.earth.li/~sgtatham/putty/latest/w64/putty.exe; chown lwk: /home/lwk/Downloads/putty.exe; ls -l /home/lwk/Downloads", 90)
+    inside(as_user("systemd-run --user --quiet --pipe --wait xdg-open /home/lwk/Downloads/putty.exe") + " > /run/share/exe.log 2>&1 &")
+    time.sleep(6)
+    shot("20-exe-asks")
+    print("      " + inside(as_user("systemctl --user show-environment") + " | grep -E 'DISPLAY|XAUTH|XDG_DATA'; pgrep -a Xwayland").replace("\n", "\n      "))
+    begun = time.time()
+    keys("tab", "ret")
+    time.sleep(50)
+    shot("21-exe-fetches")
+    putty = lambda: [w for w in there() if "putty" in w.lower()]
+    opened = until_true(putty, 780)
+    print(f"      after {time.time() - begun:.0f} s: {list(there())}")
+    time.sleep(3)
+    shot("22-exe-open")
+    check(opened, "a program for Windows opens with a double click")
+    print("      " + file_says("exe.log")[-800:].replace("\n", "\n      "))
+    print("      " + inside(f"du -sh {folder} /home/lwk/.var/app/org.winehq.Wine; df -h / | tail -1; ls /home/lwk/.local/share/applications 2>&1", 60).replace("\n", "\n      "))
+    if opened:
+        inside("pkill -i putty || true")
+        time.sleep(4)
+        inside(as_user("systemd-run --user --quiet --pipe --wait xdg-open /home/lwk/Downloads/putty.exe") + " > /dev/null 2>&1 &")
+        check(until_true(putty, 60), "the second time it opens without a question")
 
 def files():
     """LwkExplorer: folders, copying, the trash, a quick look, and the apps that open things."""
@@ -766,6 +792,21 @@ def password_window():
     check(until_true(lambda: "over" in file_says("asked"), 15) and not file_says("asked").startswith("0"), f"Escape says no: {file_says('asked')[:120]!r}")
     time.sleep(1)
     shot("ask-3-gone")
+    # A package that was downloaded: first the question, then the password.
+    inside("cd /tmp && apt-get update -qq && apt-get download -qq hello 2>&1; mv /tmp/hello_*.deb /home/lwk/Downloads/hello.deb; chown lwk: /home/lwk/Downloads/hello.deb", 90)
+    inside(as_user("env WAYLAND_DISPLAY=wayland-0 xdg-open /home/lwk/Downloads/hello.deb") + " > /dev/null 2>&1 &")
+    time.sleep(5)
+    shot("ask-4-package")
+    check(inside("dpkg-query -W hello 2> /dev/null") == "", "a package is not installed before you said so")
+    keys("tab", "ret")
+    time.sleep(5)
+    shot("ask-5-password")
+    write("live")
+    keys("ret")
+    check(until_true(lambda: inside("command -v hello") != "", 60), "and then it is")
+    time.sleep(3)
+    shot("ask-6-installed")
+    keys("esc")
 
 def backups():
     """Files go to a stick, and an older version comes back."""

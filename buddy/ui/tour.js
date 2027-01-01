@@ -96,9 +96,10 @@ export const CHAPTERS = [
     stop('settings', 'dock', 'lwksettings has it all in one window, with a search. your own wallpaper, how the trackpad scrolls, more languages for the keyboard, when the night light comes, the time zone, and what is inside this pc.', { about: ['settings', 'preferences', 'control panel', 'trackpad speed', 'time zone', 'mouse speed', 'scroll the other way'] }),
     stop('languages', null, 'you can type in more than one language. add urdu or hindi in the settings, then control, windows key and k goes to the next one.', { about: ['keyboard language', 'layout', 'urdu', 'hindi', 'type in'], keys: ['Control + Windows + K'] }),
     stop('updates', null, 'updates are in lwksettings. i never install one by myself. before each, lwkos keeps a copy of the system, and you can go back to it. your files stay.', { about: ['update', 'upgrade', 'undo an update', 'go back to an older', 'snapshot'] }),
+    stop('exe', null, 'double click an exe file and i mean it: many windows programs open here. the first one fetches wine, about a gigabyte. appimages and deb packages open too. i always ask first.', { about: ['exe', 'msi', 'windows app', 'windows program', 'wine', 'appimage', 'deb file'] }),
     stop('printers', null, 'printers are found by themselves, and every app can use them. lwksettings has a page where you pick one and print a test.', { about: ['printer', 'print something', 'paper'] }),
     stop('backups', null, 'plug in a stick or a disk and pick it in lwksettings, under backups. then your files are copied there once a day. older versions stay, and you can look into them like folders.', { about: ['backup', 'back up', 'time machine', 'lost file', 'get a file back'] }),
-    stop('missing', null, 'to be honest: no windows or android apps yet. moon is on it. ask me again after an update.', { quick: true, about: ['exe', 'apk', 'android app', 'windows app', 'windows program', 'game'] }),
+    stop('missing', null, 'to be honest: no android apps yet, and not every windows app or game works. moon is on it. ask me again after an update.', { quick: true, about: ['apk', 'android app', 'game'] }),
     stop('done', null, 'that\'s all of it. "show me around" in my menu opens any part again. or just ask me how something works.', { quick: true }),
   ] },
 ];

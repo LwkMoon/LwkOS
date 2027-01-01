@@ -3,6 +3,8 @@
 //! What waits in the background is small and knows no passwords. The window is a process of its
 //! own, and so is the part that checks: that is polkit's own helper, which alone may say yes.
 
+mod card;
+mod open;
 mod window;
 
 use futures_channel::oneshot;
@@ -139,8 +141,11 @@ fn serve() -> Result<(), String> {
 }
 
 fn main() {
-    if std::env::args().nth(1).as_deref() == Some("window") {
-        window::run();
+    let mut words = std::env::args_os().skip(1);
+    match words.next().as_deref().and_then(|w| w.to_str()) {
+        Some("window") => window::run(),
+        Some("open") => open::run(&words.next().map(Into::into).unwrap_or_default()),
+        _ => {}
     }
     if let Err(e) = serve() {
         eprintln!("lwkask: {e}");

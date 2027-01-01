@@ -25,4 +25,4 @@ lock=
 if [ ! -d /run/live ] && ! grep -q '"lock": *false' "$XDG_CONFIG_HOME/lwkos/settings.json" 2> /dev/null; then
     lsblk -snro TYPE "$(findmnt -nvo SOURCE /)" 2> /dev/null | grep -q crypt || lock=--lockscreen
 fi
-exec systemd-cat -t lwkos kwin_wayland $lock --exit-with-session /usr/bin/lwk-keep
+exec systemd-cat -t lwkos kwin_wayland --xwayland $lock --exit-with-session /usr/bin/lwk-keep

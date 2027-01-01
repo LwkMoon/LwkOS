@@ -343,7 +343,8 @@ pub fn open(path: &Path) -> Result<bool, String> {
         command.current_dir(path.parent().unwrap_or(Path::new("/")));
         return if start(&mut command) { Ok(true) } else { Err("This program does not start".into()) };
     }
-    if program {
+    // An AppImage without the permission is asked about first.
+    if program && for_kind(&kind).is_empty() {
         return Err("This is a program. To allow it, switch on \"May run as a program\" in its Properties.".into());
     }
     let Some(app) = for_kind(&kind).into_iter().next() else { return Ok(false) };

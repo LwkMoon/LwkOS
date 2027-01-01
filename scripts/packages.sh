@@ -218,6 +218,7 @@ if [ -n "$ask" ]; then
         cargo build --release --locked
     )
     install -Dm755 ask/target/release/lwkask out/pack/lwkask/usr/bin/lwkask
-    pack lwkask x11 "libc6, libgtk-3-0t64, libgtk-layer-shell0, fonts-ibm-plex, pkexec, polkitd" "Asks for the password when an app wants to change the system" LICENSE
+    install -Dm644 ask/data/lwk-open.desktop out/pack/lwkask/usr/share/applications/lwk-open.desktop
+    pack lwkask x11 "libc6, flatpak, libfuse2t64, libgtk-3-0t64, libgtk-layer-shell0, fonts-ibm-plex, pkexec, polkitd" "Asks for the password, and before a program from somewhere is opened" LICENSE
 fi
 find out/pack -type f -exec ls -l {} +
