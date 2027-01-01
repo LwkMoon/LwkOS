@@ -140,9 +140,12 @@ fn from_lsblk(text: &str) -> Vec<Drive> {
         }
         let optical = get("TYPE") == "rom";
         let loose = optical || get("HOTPLUG") == "1" || get("RM") == "1";
-        // A disk inside the PC that nobody set up, like the one of Windows, is
-        // left alone.
-        if at.is_empty() && !loose {
+        let size = get("SIZE").parse().unwrap_or(0);
+        // The disk of Windows can be looked into, and nothing on it can be
+        // changed. Its small ones for repairs, and disks of other systems that
+        // nobody set up, are left alone.
+        let windows = !loose && kind == "ntfs" && size > 16_000_000_000;
+        if at.is_empty() && !loose && !windows {
             continue;
         }
         let kind = if optical {
@@ -152,8 +155,9 @@ fn from_lsblk(text: &str) -> Vec<Drive> {
         } else {
             DriveKind::Fixed
         };
-        let size = get("SIZE").parse().unwrap_or(0);
         let label = match get("LABEL") {
+            "" if windows => "Windows (only reading)".to_owned(),
+            label if windows => format!("{label} (only reading)"),
             "" if optical => "Disc".to_owned(),
             "" if loose => format!("USB Drive ({})", crate::fsx::format_size(size)),
             "" => "Disk".to_owned(),
@@ -211,9 +215,22 @@ pub fn system_name() -> String {
     name.trim_matches('"').to_owned()
 }
 
+/// If this is the disk of Windows inside the PC. When in doubt it is.
+fn only_reading(line: &str) -> bool {
+    let mut words = line.split_whitespace();
+    words.next() == Some("ntfs") && !words.any(|w| w == "1")
+}
+
 /// Makes a stick ready and says where its files are.
 pub fn mount(device: &Path) -> Result<PathBuf, String> {
-    let out = udisks(&["mount", "-b", &device.to_string_lossy()])?;
+    let name = device.to_string_lossy();
+    let asked = Command::new("lsblk").args(["-n", "-d", "-o", "FSTYPE,HOTPLUG,RM", &name]).stdin(Stdio::null()).output();
+    let inside = asked.is_ok_and(|a| only_reading(&String::from_utf8_lossy(&a.stdout)));
+    let mut how = vec!["mount", "-b", &name];
+    if inside {
+        how.extend(["-o", "ro"]);
+    }
+    let out = udisks(&how)?;
     // Mounted /dev/sdb1 at /media/moon/My stick
     let at = out.split_once(" at ").map(|(_, at)| at.trim().trim_end_matches('.'));
     at.map(PathBuf::from).ok_or_else(|| "The drive did not open".to_owned())
@@ -234,7 +251,8 @@ pub fn eject(device: &str) -> Result<(), String> {
 fn udisks(words: &[&str]) -> Result<String, String> {
     let out = Command::new("udisksctl")
         .args(words)
-        .arg("--no-user-interaction")
+        // Only the disk of Windows may ask for a password.
+        .args((!words.contains(&"ro")).then_some("--no-user-interaction"))
         .stdin(Stdio::null())
         .env("LC_ALL", "C")
         .output()
@@ -389,6 +407,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn windows_can_be_read_and_not_changed() {
+        let line = |name: &str, label: &str, size: &str| {
+            format!("NAME=\"{name}\" LABEL=\"{label}\" MOUNTPOINT=\"\" FSTYPE=\"ntfs\" RM=\"0\" HOTPLUG=\"0\" SIZE=\"{size}\" TYPE=\"part\"\n")
+        };
+        let found = from_lsblk(&(line("/dev/sda3", "", "210000000000") + &line("/dev/sda4", "Recovery", "600000000") + &line("/dev/sdb1", "Games", "500000000000")));
+        let names: Vec<&str> = found.iter().map(|d| d.label.as_str()).collect();
+        assert_eq!(names, ["Windows (only reading)", "Games (only reading)"]);
+        assert!(only_reading("ntfs 0 0\n") && !only_reading("ntfs 1 0\n") && !only_reading("ntfs 0 1") && !only_reading("ext4 0 0"));
+    }
+
+    #[test]
     fn drives_are_what_a_person_would_call_one() {
         let text = concat!(
             "NAME=\"/dev/nvme0n1\" LABEL=\"\" MOUNTPOINT=\"\" FSTYPE=\"\" RM=\"0\" HOTPLUG=\"0\" SIZE=\"512110190592\" TYPE=\"disk\"\n",
@@ -399,10 +428,9 @@ mod tests {
             "NAME=\"/dev/zram0\" LABEL=\"zram0\" MOUNTPOINT=\"[SWAP]\" FSTYPE=\"swap\" RM=\"0\" HOTPLUG=\"0\" SIZE=\"1503238553\" TYPE=\"disk\"\n",
         );
         let found = from_lsblk(text);
-        assert_eq!(found.len(), 1, "{:?}", found.iter().map(|d| &d.label).collect::<Vec<_>>());
-        assert_eq!(found[0].label, "My stick");
-        assert_eq!(found[0].root, Path::new("/dev/sdb1"));
-        assert!(found[0].kind == DriveKind::Removable);
+        assert_eq!(found.iter().map(|d| d.label.as_str()).collect::<Vec<_>>(), ["Windows (only reading)", "My stick"]);
+        assert_eq!(found[1].root, Path::new("/dev/sdb1"));
+        assert!(found[0].kind == DriveKind::Fixed && found[1].kind == DriveKind::Removable);
     }
 
     #[test]
