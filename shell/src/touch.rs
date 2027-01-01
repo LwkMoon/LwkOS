@@ -178,6 +178,12 @@ async fn allowed(conn: &zbus::Connection, session: &str) -> bool {
     exe.is_some_and(|e| e.ends_with("kdeconnectd") && e.starts_with("/usr"))
 }
 
+/// KDE Connect only begins to listen for an answer once its question came back. One that is
+/// faster than that is never heard, and then it waits forever.
+fn breath() {
+    std::thread::sleep(Duration::from_millis(250));
+}
+
 fn switched() -> bool {
     let s = Settings::load();
     s.phone && s.phone_pad
@@ -248,10 +254,12 @@ impl Portal {
         }
         let _ = server.at(&session, Session).await;
         held(&self.open).push(session.to_string());
+        breath();
         (0, Facts::new())
     }
 
     fn select_devices(&self, _handle: OwnedObjectPath, session: OwnedObjectPath, _app: String, _options: Facts) -> (u32, Facts) {
+        breath();
         (if held(&self.open).contains(&session.to_string()) { 0 } else { 2 }, Facts::new())
     }
 
@@ -259,6 +267,8 @@ impl Portal {
         if !held(&self.open).contains(&session.to_string()) {
             return (2, Facts::new());
         }
+        breath();
+        eprintln!("lwkshell touch: your phone may use the mouse and the keys");
         // Keyboard and pointer.
         (0, Facts::from([("devices".to_string(), OwnedValue::try_from(Value::U32(3)).expect("a number"))]))
     }

@@ -149,6 +149,13 @@ fn check(sound: &[u8]) -> Option<bool> {
     let known = known()?;
     let sure = print(sound).map_or(0.0, |p| like(&p, &known));
     let yes = sure >= line(sound.len() as f32 / 32_000.0);
+    // Never what was said, only how sure he is.
+    eprintln!(
+        "lwkbuddy: {} ({:.0}% alike, {:.1} s)",
+        if yes { "your voice" } else { "not your voice" },
+        sure * 100.0,
+        sound.len() as f32 / 32_000.0
+    );
     if let Ok(mut last) = LAST.lock() {
         *last = Some((sure, yes));
     }

@@ -428,7 +428,8 @@ fn call(id: u64, name: &str, args: &Value) {
 /// after `max` milliseconds. The mouse only counts after `min`.
 fn wait(id: u64, ride: Option<i32>, min: u64, max: u64) {
     let (start, first) = (Instant::now(), with(|b| b.look(ride)).unwrap_or_default());
-    glib::timeout_add_local(Duration::from_millis(15), move || {
+    // The less is going on, the less often he looks.
+    glib::timeout_add_local(Duration::from_millis((min / 3).clamp(15, 60)), move || {
         let spent = start.elapsed().as_millis() as u64;
         let Some((now, away)) = with(|b| (b.look(ride), b.away)) else { return glib::ControlFlow::Continue };
         // Behind a film there is nothing to do at all.

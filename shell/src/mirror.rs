@@ -178,8 +178,31 @@ pub fn open(serial: Option<&str>, wish: &Wish, say: impl Fn(&str)) -> Result<(),
             quiet.push("--no-audio".into());
             show(&quiet, &log)
         }
+        // And some say they can make a video of their screen in a way that they can't.
+        Err(e) if fs::read_to_string(&log).is_ok_and(|l| l.contains("MediaCodec")) => {
+            let all = told("scrcpy", &[&format!("--serial={}", wire.serial), "--list-encoders"]).unwrap_or_default();
+            for way in ways(&all).iter().take(5) {
+                let other: Vec<String> = words(&wire, wish).into_iter().chain(way.iter().cloned()).collect();
+                if show(&other, &log).is_ok() {
+                    return Ok(());
+                }
+            }
+            Err(e)
+        }
         end => end,
     }
+}
+
+/// Every way a phone has to make a video, the plain ones of Android first: they are slower, and always work.
+fn ways(list: &str) -> Vec<Vec<String>> {
+    let mut all: Vec<Vec<String>> = list
+        .lines()
+        .filter(|l| l.contains("--video-encoder="))
+        .map(|l| l.split_whitespace().filter(|w| w.starts_with("--video-")).map(|w| w.replace('\'', "")).collect())
+        .collect();
+    let plain = |way: &[String]| way.iter().any(|w| w.contains("=c2.android.") || w.contains("=OMX.google."));
+    all.sort_by_key(|way| (!plain(way), !way.iter().any(|w| w.ends_with("=h264"))));
+    all
 }
 
 fn show(words: &[String], log: &Path) -> Result<(), String> {
@@ -320,6 +343,17 @@ R58M1234567            unauthorized usb:1-2 transport_id:3
         }
         let all = words(&w, &Wish { name: "Moon's phone".into(), sound: true, dark: false });
         assert!(all.contains(&"--window-title=Moon's phone".to_string()) && !all.iter().any(|a| a == "--no-audio"));
+    }
+
+    #[test]
+    fn other_ways_to_film() {
+        let list = "[server] INFO: List of video encoders:\n    --video-codec=h264 --video-encoder=OMX.qcom.video.encoder.avc (hw) [vendor]\n    \
+                    --video-codec=h265 --video-encoder=c2.android.hevc.encoder (sw)\n    --video-codec=h264 --video-encoder='c2.android.avc.encoder' (sw)\n\
+                    List of audio encoders:\n    --audio-codec=opus --audio-encoder=c2.android.opus.encoder (sw)";
+        let all = ways(list);
+        assert_eq!(all.len(), 3);
+        assert_eq!(all[0], ["--video-codec=h264", "--video-encoder=c2.android.avc.encoder"]);
+        assert!(all[1][1].contains("hevc") && all[2][1].contains("qcom") && ways("").is_empty());
     }
 
     #[test]

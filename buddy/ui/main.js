@@ -375,7 +375,7 @@ function draw(dt) {
   // Leaves, lights and stars drift on their own, but slowly.
   const pet = settings.pet !== 'none' && !sidekick.work.active.length && !['home', 'held', 'air', 'away', 'hang'].includes(buddy.state);
   const drift = pose.eyes === 'dizzy' ? 60 : helpers && sidekick.work.active.length > 1 ? 8 : pet && buddy.state === 'walk' ? 24 : pet && buddy.state !== 'sleep' ? 8 : plant || soul.dream || theme.sparkle || buddy.tent || buddy.state === 'away' ? 5 : 0;
-  const seen = picture(pose, buddy.k), next = [seen, rgb, tag, buddy.state, Math.round(buddy.sink * buddy.k), !!buddy.ground, Math.round(buddy.tent * 200), Math.floor(buddy.clock * drift), setPhoto.count].join('|');
+  const seen = picture(pose, buddy.k), next = [seen, rgb, tag, buddy.state, Math.round(buddy.sink * buddy.k), !!buddy.ground, Math.round(buddy.tent * 200), buddy.hushed && drift < 9 ? 'still' : Math.floor(buddy.clock * drift), setPhoto.count].join('|');
   if (next === drawn && !effects.busy) return;
   drawn = effects.busy ? '' : next;
   if (change(shownPose, seen) > 1) movedAt = performance.now();
@@ -462,7 +462,7 @@ async function watchDesktop() {
     tellNotch();
     aloud.tick();
     // While nothing is going on there is little to look out for.
-    await sleep(buddy.calm === 2 ? 800 : buddy.calm && !buddy.music && !buddy.emote && !speech.active && !talk.open && performance.now() - movedAt > 1000 ? 600 : 300);
+    await sleep(buddy.hushed && !speech.active && !talk.open ? 1000 : buddy.calm === 2 ? 800 : buddy.calm && !buddy.music && !buddy.emote && !speech.active && !talk.open && performance.now() - movedAt > 1000 ? 600 : 300);
   }
 }
 
@@ -472,7 +472,7 @@ async function live() {
     // In step with the screen while he moves. Not worth waking it up for a look around.
     if (!idle) await nextFrame();
     const now = performance.now();
-    const dt = Math.min((now - last) / 1000, 0.25);
+    const dt = Math.min((now - last) / 1000, 1.05);
     last = now;
     if (hands.looking !== spread && !spreading) unfold();
     if (window.devicePixelRatio !== dpr || shape() !== shaped) fit();

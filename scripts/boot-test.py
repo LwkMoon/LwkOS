@@ -1379,7 +1379,8 @@ def mirror():
     print("      " + inside(as_user(f"sh -c 'adb connect {there}; sleep 2; adb devices -l'") + " 2>&1", 30).replace("\n", "\n      "))
     inside(as_user("lwk on phone"))
     inside(as_user(f"lwk phone screen {there}"))
-    opened = until_true(lambda: "lwkphone" in inside(as_user("lwk windows")), 40)
+    opened = until_true(lambda: "lwkphone" in inside(as_user("lwk windows")), 60)
+    print("      " + inside(as_user(f"timeout 20 scrcpy --serial={there} --list-encoders") + " 2>&1 | grep video-encoder", 30).replace("\n", "\n      "))
     time.sleep(6)
     first = shot("android-7-mirror")
     check(opened, "the screen of a phone is in a window")
@@ -2579,6 +2580,7 @@ def voice():
     begun = time.time()
     speak("wake")
     check(until_true(seconds, 20), f"but to you he does: {time.time() - begun:.1f} s with playing it")
+    print("      " + inside("journalctl -b --no-pager -o cat | grep 'your voice' | tail -8").replace("\n", "\n      "))
     shot("5-you")
     time.sleep(4)
 

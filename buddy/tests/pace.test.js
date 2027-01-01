@@ -40,6 +40,26 @@ test('sitting still needs only a few pictures a second', () => {
   assert.equal(big, 0, 'breathing is not moving')
 });
 
+test('when nothing goes on he sits perfectly still, and only blinks', () => {
+  const b = seated(), at = (x, y) => ({ cursor: { x, y }, down: false, ride: null, hour: 12 });
+  const count = (seconds, s) => {
+    let was = picture(b.look(), b.k), n = 0;
+    for (let i = 0; i < seconds * 20; i++) { b.step(0.05, s(i)); const now = picture(b.look(), b.k); if (change(was, now)) n++; was = now; }
+    return n;
+  };
+  assert.ok(!b.hushed);
+  count(20, () => at(20, 20));
+  assert.ok(b.hushed);
+  assert.equal(count(30, () => at(20, 20)), 0);
+  assert.deepEqual(rest(b, { still: 9000 }), { min: 100, max: 1000 });
+  b.blink = 0.3;
+  assert.equal(rest(b, { still: 9000 }).max, 300, 'up in time to blink');
+  assert.ok(rest(b, { still: 9000, near: true }).min < 20);
+  b.blink = 1e6;
+  assert.ok(count(5, (i) => at(880 + i % 9 * 3, 650)) > 8, 'he wakes up when your hand comes close');
+  assert.ok(!b.hushed);
+});
+
 test('how long he holds still', () => {
   const b = seated();
   assert.deepEqual(rest(b, { still: 1000 }), { min: 80, max: 200 });

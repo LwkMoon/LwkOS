@@ -88,15 +88,16 @@ pub fn close(forget: bool) {
 
 /// Starts at once. Called again, it ends.
 pub fn open(alone: bool, types: bool) {
-    begin(alone, types, false, false);
+    begin(alone, types, false, false, None);
 }
 
 /// One sentence, so that he gets to know your voice.
 pub fn learn() {
-    begin(true, false, true, false);
+    begin(true, false, true, false, None);
 }
 
-fn begin(alone: bool, types: bool, learns: bool, called: bool) {
+/// `mic` is one that is open already, with everything since his name still in it.
+fn begin(alone: bool, types: bool, learns: bool, called: bool, mic: Option<Mic>) {
     if HELD.swap(true, Relaxed) {
         return close(false);
     }
@@ -114,10 +115,10 @@ fn begin(alone: bool, types: bool, learns: bool, called: bool) {
         crate::tell_later("hold", json!(true));
     }
     quick::warm();
-    thread::spawn(|| {
+    thread::spawn(move || {
         // Reads the model once while you are still talking, so a slow disk costs no time afterwards.
         thread::spawn(|| fs::File::open(model()).and_then(|mut f| std::io::copy(&mut f, &mut std::io::sink())));
-        let tape = record();
+        let tape = record(mic);
         HELD.store(false, Relaxed);
         LEVEL.store(0, Relaxed);
         if !LEARNS.load(Relaxed) {
@@ -423,12 +424,12 @@ impl Mic {
 }
 
 /// What was said, and the words if he knows them already. `None`: there is no microphone.
-fn record() -> Option<(Vec<u8>, Option<String>)> {
+fn record(open: Option<Mic>) -> Option<(Vec<u8>, Option<String>)> {
     // Without a microphone PipeWire waits for one, and it would never end.
     if said("wpctl", &["inspect", "@DEFAULT_AUDIO_SOURCE@"]).is_none_or(|t| t.trim().is_empty()) {
         return None;
     }
-    let (mut mic, start, mut tape, mut patience, mut more) = (Mic::new()?, Instant::now(), Vec::new(), Patience::default(), 3);
+    let (mut mic, start, mut tape, mut patience, mut more) = (open.or_else(Mic::new)?, Instant::now(), Vec::new(), Patience::default(), 3);
     let (mut early, mut known) = (Early::default(), None);
     // People let go a moment before they finish the last word.
     while more > 0 {
@@ -885,9 +886,9 @@ fn follow(words: &str, on: impl Fn() -> bool) {
             continue;
         }
         if rest.is_empty() {
-            drop(mic);
             crate::tell_later("called", json!(""));
-            return begin(true, false, false, true);
+            // People go right on after his name. A microphone that opens only now would miss it.
+            return begin(true, false, false, true, Some(mic));
         }
         crate::tell_later("called", json!(rest));
     }

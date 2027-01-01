@@ -23,6 +23,8 @@ export function change(a, b) {
   return most;
 }
 
+const blinks = (buddy) => Math.max(20, buddy.blink * 1000);
+
 /**
  * How long until the next look at things. A number is a plain wait in milliseconds. `{ min, max }` means
  * nothing is going on: his program may wake him after `min` when the mouse does something, or else after `max`.
@@ -33,11 +35,13 @@ export function rest(buddy, { near = false, busy = false, close = false, still =
   const asleep = buddy.state === 'sleep';
   if (buddy.lively || buddy.state === 'hang' || buddy.sleuth || buddy.hungry || buddy.clock < buddy.fullAt || buddy.sky.umbrella || (buddy.timing && buddy.timing.left < 12) || (busy && !asleep)) return 24;
   const settled = still > 150 && buddy.t > 0.4 && buddy.clock - buddy.feltAt > 0.5;
+  // Nothing has gone on for a while: he waits for your hand, or for the next blink.
+  if (buddy.hushed && settled && !near && !close && !buddy.emote && !buddy.blinking) return { min: 100, max: Math.min(1000, asleep ? 1000 : blinks(buddy)) };
   // Asleep he only has to notice your hand.
   if (asleep) return near ? { min: 24, max: 120 } : buddy.world.idle_ms > 60_000 ? { min: 160, max: 240 } : { min: 90, max: 200 };
   // A blink is over quickly, so it has to be seen from the start.
   if (buddy.blinking) return 32;
-  const blink = Math.max(20, buddy.blink * 1000);
+  const blink = blinks(buddy);
   if (near || close || buddy.emote || buddy.listening) return settled ? { min: 16, max: Math.min(130, blink) } : 24;
   if (buddy.calm === 2) return { min: 120, max: 200 };
   return { min: 80, max: Math.min(settled ? 200 : 80, blink) };
