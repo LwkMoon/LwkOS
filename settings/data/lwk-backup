@@ -60,8 +60,11 @@ now() {
     # A copy that was cut off leaves a mark behind.
     store "$at" unlock > /dev/null 2>&1
     echo 1 > "$run/end"
+    # Nothing that hangs in your folder from elsewhere. A stick cannot tell the two apart.
+    only=--one-file-system
+    [ "$(findmnt -no FSTYPE -T "$HOME")" != overlay ] || only=
     {
-        restic --insecure-no-password --no-cache --json -r "$at/$name" backup "$HOME" --one-file-system --exclude-caches \
+        restic --insecure-no-password --no-cache --json -r "$at/$name" backup "$HOME" $only --exclude-caches \
             --exclude "$HOME/.cache" --exclude "$HOME/.local/share/Trash" --exclude "$HOME/.local/share/flatpak" \
             --exclude "$HOME/.var/app/*/cache" --exclude "$HOME/.lwkbuddy/ears" --exclude node_modules 2> "$mine/backup-log"
         echo "end:$?"

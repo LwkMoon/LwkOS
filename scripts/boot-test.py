@@ -797,7 +797,8 @@ def install():
 
 def password_window():
     """An app wants to be root, and LwkAsk asks."""
-    want = lambda: inside("rm -f /run/share/asked; " + as_user("systemd-run --user --quiet sh -c 'pkexec id -u > /run/share/asked 2>&1; echo over >> /run/share/asked'"))
+    want = lambda: inside("rm -f /tmp/asked; " + as_user("systemd-run --user --quiet sh -c 'pkexec id -u > /tmp/asked 2>&1; echo over >> /tmp/asked'"))
+    answer = lambda: inside("cat /tmp/asked 2> /dev/null")
     check(inside("pgrep -c -x lwkask") == "1", "somebody waits for questions")
     # On a stick everything is allowed without one. An installed system has no such rule.
     inside("for f in $(grep -rl 'Result.YES' /etc/polkit-1/rules.d /usr/share/polkit-1/rules.d); do dpkg -S $f > /dev/null 2>&1 || rm $f; done; sleep 2")
@@ -810,19 +811,19 @@ def password_window():
     keys("ret")
     time.sleep(6)
     shot("ask-2-wrong")
-    check("over" not in file_says("asked"), "a wrong password does not open anything")
+    check("over" not in answer(), "a wrong password does not open anything")
     write("live")
     keys("ret")
-    check(until_true(lambda: "over" in file_says("asked"), 15) and file_says("asked").startswith("0"), f"the right one does: {file_says('asked')!r}")
+    check(until_true(lambda: "over" in answer(), 15) and answer().startswith("0"), f"the right one does: {answer()!r}")
     want()
     time.sleep(4)
     keys("esc")
-    check(until_true(lambda: "over" in file_says("asked"), 15) and not file_says("asked").startswith("0"), f"Escape says no: {file_says('asked')[:120]!r}")
+    check(until_true(lambda: "over" in answer(), 15) and not answer().startswith("0"), f"Escape says no: {answer()[:120]!r}")
     time.sleep(1)
     shot("ask-3-gone")
     # A package that was downloaded: first the question, then the password.
     inside("cd /tmp && apt-get update -qq && apt-get download -qq hello 2>&1; mv /tmp/hello_*.deb /home/lwk/Downloads/hello.deb; chown lwk: /home/lwk/Downloads/hello.deb", 90)
-    inside(as_user("env WAYLAND_DISPLAY=wayland-0 xdg-open /home/lwk/Downloads/hello.deb") + " > /dev/null 2>&1 &")
+    inside(as_user("systemd-run --user --quiet xdg-open /home/lwk/Downloads/hello.deb") + " 2>&1")
     time.sleep(5)
     shot("ask-4-package")
     check(inside("dpkg-query -W hello 2> /dev/null") == "", "a package is not installed before you said so")

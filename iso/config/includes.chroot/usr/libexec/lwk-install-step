@@ -76,7 +76,14 @@ last)
         fi
     fi
     plymouth-set-default-theme lwk
-    update-initramfs -u -k all
+    # A stick has one that does nothing. If it is still there, the real one waits beside it.
+    "$(dpkg-divert --truename /usr/sbin/update-initramfs)" -u -k all
+    # Without this the PC could not open its own disk. Better to say so now.
+    if grep -qs '^[^#]' /etc/crypttab; then
+        for start in /boot/initrd.img-*; do
+            lsinitramfs "$start" | grep -q 'sbin/cryptsetup' || { echo "The start of the system cannot open the encrypted disk" >&2; exit 1; }
+        done
+    fi
     update-grub
     # Alone on the disk there is nothing to pick, so it starts at once. Escape still opens the menu.
     if ! grep -qi 'windows\|os-prober.*menuentry' /boot/grub/grub.cfg; then
