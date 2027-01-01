@@ -11,6 +11,7 @@ mod notch;
 mod phone;
 mod pick;
 mod rest;
+mod ring;
 mod stage;
 mod walls;
 
@@ -163,6 +164,8 @@ enum News {
     Phone(crate::phone::Told),
     /// What to say about its screen, and whether that was all.
     Mirror(Option<String>, bool),
+    /// Files that hang over the ring at the cursor.
+    Ring(Vec<PathBuf>),
     /// Files that were picked for it.
     ToPhone(Vec<PathBuf>),
     /// A cover from the net, and its address.
@@ -299,6 +302,7 @@ pub fn run(drive: bool) -> Fallible<()> {
         top: None,
         popup: None,
         pick: None,
+        ring: None,
         compositor,
         layers,
         shm,
@@ -557,6 +561,8 @@ struct Shell {
     popup: Option<Popup>,
     /// Somebody is choosing what a screenshot shows.
     pick: Option<pick::Pick>,
+    /// Opens at the cursor while files are dragged with Ctrl.
+    ring: Option<ring::Ring>,
     compositor: CompositorState,
     layers: LayerShell,
     shm: Shm,
@@ -741,6 +747,7 @@ impl Shell {
                     }
                 }
                 "color" => self.shoot(pick::Ask::Color, Duration::ZERO),
+                w if w.starts_with("ring ") => self.hear_ring(&w[5..]),
                 "phone" => self.hear_phone_word(""),
                 w if w.starts_with("phone ") => self.hear_phone_word(&w[6..]),
                 other => {
@@ -758,6 +765,7 @@ impl Shell {
             }
             News::Notice(said) => self.hear_notice(said),
             News::Phone(told) => self.hear_phone(told),
+            News::Ring(all) => self.hear_ring_files(all),
             News::Mirror(said, over) => self.hear_mirror(said, over),
             News::ToPhone(files) => self.send_files(files),
             News::Tray(items) => {
@@ -1019,6 +1027,9 @@ impl Shell {
         if self.popup.as_ref().is_some_and(|p| p.leaves.is_some_and(|t| t <= Instant::now())) {
             self.close();
         }
+        if self.ring.as_ref().is_some_and(|r| r.ends.is_some_and(|t| t <= Instant::now())) {
+            self.ring = None;
+        }
         self.show();
     }
 
@@ -1026,9 +1037,10 @@ impl Shell {
         let top = self.top.as_mut().map(|t| &mut t.0);
         let popup = self.popup.as_mut().map(|p| &mut p.sheet);
         let pick = self.pick.as_mut().map(|p| &mut p.sheet);
+        let ring = self.ring.as_mut().map(|r| &mut r.sheet);
         let cards = self.cards.as_mut().map(|c| &mut c.0);
         let walls = self.walls.iter_mut().map(|w| &mut w.sheet).chain(self.stage.sheet.as_mut());
-        [Some(&mut self.back), Some(&mut self.bar), cards, top, self.island.as_mut(), popup, pick].into_iter().flatten().chain(walls)
+        [Some(&mut self.back), Some(&mut self.bar), cards, top, self.island.as_mut(), popup, pick, ring].into_iter().flatten().chain(walls)
     }
 
     fn redraw_all(&mut self) {
@@ -1685,7 +1697,11 @@ impl Shell {
             .and_then(|_| self.show_stage())
             .and_then(|_| self.show_dock())
             .and_then(|_| self.show_top());
-        let result = result.and_then(|_| self.show_notch()).and_then(|_| self.show_popup()).and_then(|_| self.show_pick());
+        let result = result
+            .and_then(|_| self.show_notch())
+            .and_then(|_| self.show_popup())
+            .and_then(|_| self.show_pick())
+            .and_then(|_| self.show_ring());
         if let Err(e) = result {
             eprintln!("lwkshell could not draw: {e}");
             self.signal.stop();
@@ -1998,6 +2014,8 @@ impl LayerShellHandler for Shell {
             self.close();
         } else if self.pick.as_ref().is_some_and(|p| p.sheet.is(layer.wl_surface())) {
             self.pick = None;
+        } else if self.ring.as_ref().is_some_and(|r| r.sheet.is(layer.wl_surface())) {
+            self.ring = None;
         } else if self.walls.iter().any(|w| w.sheet.is(layer.wl_surface())) {
             self.walls.retain(|w| !w.sheet.is(layer.wl_surface()));
         } else {

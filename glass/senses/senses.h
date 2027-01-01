@@ -21,6 +21,8 @@ class EffectWindow;
  * What the buddy can feel: the cursor and the edges of the windows, but no
  * titles and no contents. And how smooth a game runs, for the notch. It lies in a small file in memory that only the user
  * can read, so he can look as often as he likes without waking KWin.
+ *
+ * It also tells the desktop when something is dragged while Ctrl is down, for the ring at the cursor.
  */
 class SensesEffect : public Effect
 {
@@ -67,6 +69,7 @@ private:
     void lookAround();
     void move(const QPointF &to, Qt::MouseButtons buttons);
     void frame(const EffectWindow *w);
+    void ring(const QPointF &at, Qt::MouseButtons buttons, Qt::KeyboardModifiers keys);
 
     Sheet *m_sheet = nullptr;
     QHash<const EffectWindow *, int32_t> m_names;
@@ -74,6 +77,10 @@ private:
     /// Who fills the screen. Only ever compared, it may be gone.
     const void *m_front = nullptr;
     std::chrono::steady_clock::time_point m_last;
+    /// The desktop was told that files are dragged with Ctrl.
+    bool m_rung = false;
+    /// Ctrl has not been up since then.
+    bool m_held = false;
 };
 
 } // namespace KWin

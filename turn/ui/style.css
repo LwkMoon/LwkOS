@@ -36,6 +36,7 @@ header { display: flex; align-items: center; gap: 6px; }
 #files { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; max-height: 104px; overflow-y: auto; }
 .file { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 10px; border-radius: 11px; background: var(--lift); max-width: 260px; color: var(--dim); }
 .file svg { color: var(--gold); }
+.file small { white-space: nowrap; }
 .file b { font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file button { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 8px; }
 .file button:hover { background: rgba(255, 255, 255, .1); }
@@ -85,6 +86,7 @@ select { padding-right: 26px; background-image: linear-gradient(45deg, transpare
 #sheet { position: fixed; z-index: 3; inset: 0 0 0 auto; width: min(430px, 100%); padding: 18px 20px 30px; overflow-y: auto; background: #0d0b0a; border-left: 1px solid #2c261c; box-shadow: -30px 0 60px rgba(0, 0, 0, .6); animation: in .2s; }
 @keyframes in { from { transform: translateX(40px); opacity: 0; } }
 #sheet h1 { display: flex; justify-content: space-between; align-items: center; font-size: 19px; color: var(--cream); font-weight: 600; }
+#sheet h1 .quiet { font-size: 13.5px; font-weight: 500; }
 #sheet h2 { margin: 20px 0 4px; font-size: 12.5px; color: var(--amber); font-weight: 600; }
 .set { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 7px 0; border-bottom: 1px solid #1a1714; }
 .set > div { flex: 1; min-width: 0; }

@@ -6,16 +6,42 @@
 
 #include "effect/effecthandler.h"
 #include "effect/effectwindow.h"
+#include "core/output.h"
+#include "wayland/seat.h"
+#include "wayland_server.h"
 
 #include <QFile>
 #include <QStandardPaths>
 #include <algorithm>
 #include <fcntl.h>
 #include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 namespace KWin
 {
+
+/// Says a word to LwkShell, like `lwk` does.
+static void tell(const QByteArray &word)
+{
+    const QByteArray path = QFile::encodeName(QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + QStringLiteral("/lwkshell.sock"));
+    sockaddr_un at{};
+    at.sun_family = AF_UNIX;
+    if (path.size() >= qsizetype(sizeof(at.sun_path))) {
+        return;
+    }
+    std::copy(path.cbegin(), path.cend(), at.sun_path);
+    const int line = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    if (line < 0) {
+        return;
+    }
+    // If nobody listens, nobody needs it. The window manager never waits for that.
+    if (connect(line, reinterpret_cast<const sockaddr *>(&at), sizeof(at)) == 0) {
+        [[maybe_unused]] const ssize_t sent = send(line, word.constData(), word.size(), MSG_NOSIGNAL | MSG_DONTWAIT);
+    }
+    close(line);
+}
 
 SensesEffect::SensesEffect()
 {
@@ -35,8 +61,9 @@ SensesEffect::SensesEffect()
     }
     close(file);
 
-    connect(effects, &EffectsHandler::mouseChanged, this, [this](const QPointF &to, const QPointF &, Qt::MouseButtons buttons) {
+    connect(effects, &EffectsHandler::mouseChanged, this, [this](const QPointF &to, const QPointF &, Qt::MouseButtons buttons, Qt::MouseButtons, Qt::KeyboardModifiers keys) {
         move(to, buttons);
+        ring(to, buttons, keys);
     });
     connect(effects, &EffectsHandler::windowAdded, this, [this](EffectWindow *w) {
         watch(w);
@@ -85,6 +112,33 @@ void SensesEffect::move(const QPointF &to, Qt::MouseButtons buttons)
     m_sheet->y = qRound(to.y());
     m_sheet->buttons = int32_t(buttons.toInt());
     m_sheet->turn.fetch_add(1);
+}
+
+void SensesEffect::ring(const QPointF &at, Qt::MouseButtons buttons, Qt::KeyboardModifiers keys)
+{
+    const bool ctrl = keys & Qt::ControlModifier;
+    if (!m_rung && (!ctrl || m_held) && buttons == Qt::NoButton) {
+        // Nearly always.
+        m_held = m_held && ctrl;
+        return;
+    }
+    auto server = waylandServer();
+    const bool drags = (buttons & Qt::LeftButton) && server && server->seat() && server->seat()->isDragPointer();
+    if (m_rung && !drags) {
+        m_rung = false;
+        tell(QByteArrayLiteral("ring off"));
+    }
+    if (drags && ctrl && !m_held) {
+        if (const Output *screen = effects->screenAt(at.toPoint())) {
+            const QRect all = screen->geometry();
+            tell(QStringLiteral("ring %1 %2 %3 %4 %5").arg(screen->name()).arg(qRound(at.x()) - all.x()).arg(qRound(at.y()) - all.y()).arg(all.width()).arg(all.height()).toUtf8());
+            m_rung = true;
+        }
+        // Only once each time it is pressed.
+        m_held = true;
+    } else if (!ctrl) {
+        m_held = false;
+    }
 }
 
 void SensesEffect::lookAround()

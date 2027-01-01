@@ -47,7 +47,7 @@ impl Hands {
         }
     }
 
-    fn offer(&self) -> Option<DragOffer> {
+    pub(super) fn offer(&self) -> Option<DragOffer> {
         self.device.as_ref().and_then(|d| d.data().drag_offer())
     }
 
@@ -129,8 +129,11 @@ impl Shell {
 }
 
 impl DataDeviceHandler for Shell {
-    fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, _: f64, _: f64, surface: &wl_surface::WlSurface) {
+    fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, x: f64, y: f64, surface: &wl_surface::WlSurface) {
         let Some(offer) = self.hands.offer() else { return };
+        if self.ring_enters(&offer, surface, x as f32, y as f32) {
+            return self.show();
+        }
         let here = self.settings.files && self.island.as_ref().is_some_and(|s| s.is(surface));
         if !(here && offer.with_mime_types(|kinds| kinds.iter().any(|k| k == LIST))) {
             return offer.accept_mime_type(offer.serial, None);
@@ -146,17 +149,26 @@ impl DataDeviceHandler for Shell {
     }
 
     fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {
+        if self.ring_leaves() {
+            self.show();
+        }
         if std::mem::take(&mut self.hands.over) {
             self.let_go(Duration::from_millis(350));
             self.show();
         }
     }
 
-    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, _: f64, _: f64) {}
+    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, x: f64, y: f64) {
+        self.ring_moves(x as f32, y as f32);
+        self.show();
+    }
 
     fn selection(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
 
     fn drop_performed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {
+        if self.ring_drops() {
+            return self.show();
+        }
         if !std::mem::take(&mut self.hands.over) {
             return;
         }

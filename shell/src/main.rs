@@ -14,6 +14,8 @@ mod film;
 mod find;
 mod frames;
 mod icons;
+#[path = "../../turn/src/kinds.rs"]
+mod kinds;
 mod launcher;
 mod look;
 mod mark;
@@ -30,6 +32,7 @@ mod paint;
 mod phone;
 mod projects;
 mod reel;
+mod ring;
 mod screens;
 mod settings;
 mod shell;

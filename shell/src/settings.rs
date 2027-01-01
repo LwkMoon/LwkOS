@@ -260,6 +260,8 @@ pub struct Settings {
     pub clipboard: bool,
     /// Files can be dropped on the notch.
     pub files: bool,
+    /// Files that are dragged with Ctrl open a ring to turn them into something else.
+    pub ring: bool,
     /// The page with the weather and the builds.
     pub today: bool,
     /// Where the weather is asked for. Nothing until somebody types a city.
@@ -346,6 +348,7 @@ impl Default for Settings {
             covers: true,
             clipboard: true,
             files: true,
+            ring: true,
             today: true,
             place: None,
             fahrenheit: false,
@@ -369,7 +372,7 @@ pub const NOTCH_PAGE: usize = 3;
 pub const MORE_PAGE: usize = 4;
 
 /// Every switch: its name in the file, what the panel calls it, and its page.
-pub const SWITCHES: [(&str, &str, usize); 51] = [
+pub const SWITCHES: [(&str, &str, usize); 52] = [
     ("cursor_light", "Light under the cursor", 0),
     ("halo", "Gold halo", 0),
     ("stars", "Stars around the eclipse", 0),
@@ -407,6 +410,7 @@ pub const SWITCHES: [(&str, &str, usize); 51] = [
     ("fps", "FPS in games", NOTCH_PAGE),
     ("pads", "Controllers", NOTCH_PAGE),
     ("phone", "Phone", NOTCH_PAGE),
+    ("ring", "Ring to turn files, with Ctrl", MORE_PAGE),
     ("buddy", "Lwk, the buddy", MORE_PAGE),
     ("day", "Clock and weather on the desktop", MORE_PAGE),
     ("calendar", "Calendar on the desktop", MORE_PAGE),
@@ -500,6 +504,7 @@ impl Settings {
             "covers" => &mut self.covers,
             "clipboard" => &mut self.clipboard,
             "files" => &mut self.files,
+            "ring" => &mut self.ring,
             "corners" => &mut self.corners,
             "snap" => &mut self.snap,
             "stage" => &mut self.stage,
