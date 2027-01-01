@@ -1,0 +1,19 @@
+[package]
+name = "lwkplay"
+version = "0.1.0"
+description = "LwkPlay, all games of LwkOS on one shelf"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+repository = "https://github.com/LwkMoon/LwkOS"
+
+[dependencies]
+gtk = { version = "0.18", features = ["v3_24"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+webkit2gtk = { version = "2.0", features = ["v2_40"] }
+
+[profile.release]
+opt-level = "s"
+strip = true
+panic = "abort"

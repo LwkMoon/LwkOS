@@ -19,8 +19,9 @@ export const STARS = [
 /** They come with LwkOS. The signs are the ones of the dock. */
 export const OWN = [
   ['lwk.own.lwkget', 'LwkGet', 'Files, videos and songs, fast', 'M5 4v2l7 4 7-4V4M12 4v11M8 11.5l4 4 4-4M5 20h14'],
-  ['lwk.own.lwkpaper', 'LwkPaper', 'PDFs: change, sign, fill in', 'M14 3H6v18h12V7zM14 3v4h4M9 16c1.500-.5 2-4 3-4s0 3.500 1 3.500 1-1.500 2-1.500'],
-  ['lwk.own.lwkturn', 'LwkTurn', 'Any file into another kind', 'M5 11a7 7 0 0 1 12.500-3.500L20 10M20 5v5h-5M19 13a7 7 0 0 1-12.500 3.500L4 14M4 19v-5h5'],
+  ['lwk.own.lwkpaper', 'LwkPaper', 'PDFs: change, sign, fill in', 'M14 3H6v18h12V7zM14 3v4h4M9 16c1.5-.5 2-4 3-4s0 3.5 1 3.5 1-1.5 2-1.5'],
+  ['lwk.own.lwkturn', 'LwkTurn', 'Any file into another kind', 'M5 11a7 7 0 0 1 12.5-3.5L20 10M20 5v5h-5M19 13a7 7 0 0 1-12.5 3.5L4 14M4 19v-5h5'],
+  ['lwk.own.lwkplay', 'LwkPlay', 'All your games on one shelf', 'M7 7h10a4 4 0 0 1 4 3.5l1 6c.3 2.5-2.5 3.5-4 1.5l-2-3H8l-2 3c-1.5 2-4.3 1-4-1.5l1-6A4 4 0 0 1 7 7zM8 9.5v3M6.5 11h3M15 12h.01M17 10h.01'],
   ['lwk.own.lwkvault', 'LwkVault', 'Your passwords, locked away', 'M15 9a4 4 0 1 1-3.5 5.9L5 21H3v-3l6.4-6.4A4 4 0 0 1 15 9zM16 12h.01'],
   ['lwk.own.lwkmonitor', 'LwkMonitor', 'What your PC is doing', 'M6 19v-6M12 19V6M18 19v-9'],
   ['lwk.own.lwkexplorer', 'LwkExplorer', 'Your files, in tabs', 'M3 6h6l2 2h10v11H3zM13 10l-3 4h4l-3 4'],

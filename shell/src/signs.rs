@@ -132,6 +132,20 @@ pub fn turn(c: &mut Canvas, r: Rect, ink: Color) {
     }
 }
 
+/// A controller, for LwkPlay.
+pub fn pad(c: &mut Canvas, r: Rect, ink: Color, signs: Color) {
+    let u = r.w / 40.0;
+    let at = |dx: f32, dy: f32| (r.cx() + dx * u, r.cy() + dy * u);
+    let half =
+        [(0.0, -6.5), (6.5, -6.5), (9.0, -5.4), (10.6, -2.8), (12.2, 5.0), (11.6, 7.6), (9.4, 8.2), (7.6, 7.0), (4.6, 3.2), (0.0, 3.2)];
+    let round: Vec<(f32, f32)> = half.iter().map(|p| at(p.0, p.1)).chain(half.iter().rev().map(|p| at(-p.0, p.1))).collect();
+    c.line(&round, 2.2 * u, ink);
+    c.line(&[at(-5.6, -3.9), at(-5.6, 0.5)], 1.9 * u, signs);
+    c.line(&[at(-7.8, -1.7), at(-3.4, -1.7)], 1.9 * u, signs);
+    c.dot(at(4.4, -0.3).0, at(4.4, -0.3).1, 1.4 * u, signs);
+    c.dot(at(6.9, -3.0).0, at(6.9, -3.0).1, 1.4 * u, signs);
+}
+
 /// A sheet with a signature on it, for LwkPaper.
 pub fn paper(c: &mut Canvas, r: Rect, ink: Color, pen: Color) {
     let u = r.w / 40.0;

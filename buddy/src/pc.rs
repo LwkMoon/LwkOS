@@ -352,7 +352,7 @@ fn fitting(words: &[&str]) -> bool {
         | ["screens", "beside" | "same" | "other" | "own"]
         | ["phone", "ring" | "screen" | "paste" | "files"]
         | ["settings", "phone"]
-        | ["get" | "turn" | "paper"] => true,
+        | ["get" | "turn" | "paper" | "play"] => true,
         ["get", url] | ["get", url, "audio"] => link(url),
         ["color", hex] => hex.len() == 7 && hex.starts_with('#') && hex[1..].bytes().all(|b| b.is_ascii_hexdigit()),
         ["store", what] => what.chars().count() <= 60 && !what.starts_with('-'),

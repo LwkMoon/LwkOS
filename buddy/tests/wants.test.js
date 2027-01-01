@@ -112,6 +112,7 @@ test('downloads what you give him', () => {
 test('papers and files that become others', () => {
   const words = (t) => want(t, NOW)?.words;
   for (const t of ['open lwkturn', 'open the converter', 'convert a file', 'turn my picture into something else']) assert.deepEqual(words(t), ['turn'], t);
+  for (const t of ['open lwkplay', 'show me my games', 'open the game library', 'show all my games']) assert.deepEqual(words(t), ['play'], t);
   for (const t of ['open lwkpaper', 'open the pdf editor', 'sign a pdf', 'edit my pdf', 'merge some pdfs']) assert.deepEqual(words(t), ['paper'], t);
 });
 

@@ -129,7 +129,7 @@ fn updates() -> Result<Value, String> {
 /// What comes with LwkOS and is on the front page too.
 fn own(id: &str) -> Option<&'static str> {
     let name = id.strip_prefix("lwk.own.")?;
-    ["lwkget", "lwkpaper", "lwkturn", "lwkvault", "lwkmonitor", "lwkexplorer", "lwksettings"].into_iter().find(|o| *o == name)
+    ["lwkget", "lwkpaper", "lwkturn", "lwkplay", "lwkvault", "lwkmonitor", "lwkexplorer", "lwksettings"].into_iter().find(|o| *o == name)
 }
 
 fn call(name: &str, args: &Value) -> Result<Value, String> {
@@ -200,7 +200,7 @@ mod tests {
         // The page offers the same ones.
         let list = include_str!("../ui/lists.js");
         assert!(
-            list.matches("['lwk.own.").count() == 7
+            list.matches("['lwk.own.").count() == 8
                 && list.split("['").filter_map(|p| p.split('\'').next()).all(|id| !id.starts_with("lwk.own.") || own(id).is_some())
         );
         assert!(call("cost", &json!({ "id": "../a.b.c" })).is_err());

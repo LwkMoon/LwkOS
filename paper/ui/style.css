@@ -36,6 +36,7 @@ input, textarea, select { font: inherit; color: var(--ink); background: #0c0a08;
 #tools { display: flex; align-items: center; gap: 3px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 #tools .hint { color: var(--dim); font-size: 13px; white-space: nowrap; padding: 0 8px; }
 .tool { display: flex; align-items: center; gap: 7px; padding: 7px 11px; border-radius: 10px; color: #b9b2a5; white-space: nowrap; }
+#tools.tight .hint, #tools.tight .tool:not(.on) span { display: none; }
 .tool:hover:not(:disabled) { background: rgba(255, 255, 255, .06); color: var(--ink); }
 .tool.on { background: rgba(233, 162, 61, .15); color: var(--amber); }
 .tool svg { width: 17px; height: 17px; }

@@ -66,8 +66,18 @@ export function drawTools() {
       button('out', 'Save as their own file', () => quiet(extract(some)), off), cut(), button('blank', 'Empty page', go('blank', { at: end })), button('join', 'Add another file', async () => { const files = await ask('pick'); if (files.length) quiet(change('insert', { files, at: end }, 'Puts them in')); }));
     row.push(el('span', { className: 'hint', textContent: some.length ? `${some.length} picked` : 'Click pages to pick them, and drag them to move them.' }));
   } else if (HINTS[t]) row.push(el('span', { className: 'hint', textContent: HINTS[t] }));
-  $('tools').replaceChildren(...row);
+  const tools = $('tools');
+  tools.replaceChildren(...row);
+  fitting();
 }
+
+/** In a narrow window only the tool in use says its name, the others when the mouse is on them. */
+function fitting() {
+  const tools = document.getElementById('tools');
+  tools.classList.remove('tight');
+  if (tools.scrollWidth > tools.clientWidth + 1) tools.classList.add('tight');
+}
+addEventListener('resize', fitting);
 
 // ---- What lies over a page -------------------------------------------------------------
 const place = (e, [x0, y0, x1, y1]) => { const z = zoom(); Object.assign(e.style, { left: `${x0 * z}px`, top: `${y0 * z}px`, width: `${(x1 - x0) * z}px`, height: `${(y1 - y0) * z}px` }); return e; };

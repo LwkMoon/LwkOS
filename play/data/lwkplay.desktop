@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=LwkPlay
+GenericName=Games
+Comment=All your games on one shelf: Steam, Minecraft, Heroic and Windows
+Exec=/usr/bin/lwkplay
+Icon=applications-games
+Categories=Utility;
+Keywords=games;game;library;steam;minecraft;prism;heroic;epic;gog;play;
+StartupWMClass=lwkplay

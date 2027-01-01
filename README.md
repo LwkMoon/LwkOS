@@ -21,6 +21,7 @@ LwkOS is built on Debian 13. The kernel, the drivers and the packages come from 
 | `get/` | **LwkGet**, the downloader: up to 32 connections for a file, videos and songs from more than a thousand sites, torrents, everything that is on a page, a queue with hours and limits, a button for the browser, and a command line |
 | `turn/` | **LwkTurn**, the converter: pictures, videos, songs, papers, archives, fonts and lists become other kinds of files. Hold Control while you drag files anywhere, and a ring of everything they can become opens at the cursor. A window, a command line, presets, and folders it looks after |
 | `paper/` | **LwkPaper**, for PDFs: read, search, mark, change the words and the pictures, fill in, sign, black out for real, sort and join the pages, read scans, lock with a password |
+| `play/` | **LwkPlay**, the games: what is in Steam, Prism Launcher and Heroic, and everything else that is a game, on one shelf |
 | `vault/` | **LwkVault**, the passwords: one encrypted file of KeePass, codes that change every half minute, good new ones, and yours from the browser. KeePassXC does the encryption |
 | `ask/` | **LwkAsk**, the window that asks for the password, and before a downloaded program is opened |
 | `buddy/` | **LwkBuddy**, the one who lives in it |

@@ -119,7 +119,7 @@ impl Shell {
     }
 
     /// Game mode: notifications wait, the screen stays on, and the PC gives what it has.
-    fn play(&mut self) {
+    fn game_mode(&mut self) {
         let on = self.settings.gaming && self.game();
         if PLAYS.swap(on, Ordering::Relaxed) != on {
             eprintln!("lwkshell: game mode {}", if on { "begins" } else { "ends" });
@@ -152,7 +152,7 @@ impl Shell {
     }
 
     pub(super) fn show_notch(&mut self) -> Fallible<()> {
-        self.play();
+        self.game_mode();
         self.count();
         if self.notch.typing.is_some() && !matches!(self.notch.pop, Some(Pop::Notice(_))) {
             self.stop_typing();

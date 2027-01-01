@@ -2,7 +2,7 @@
 # Builds LwkShell, LwkGlass and the Lwk apps, and packs them as .deb files into out/.
 # Runs inside Debian 13.
 #
-# packages.sh [--deps] [shell] [glass] [buddy] [monitor] [store] [settings] [files] [ask] [vault] [get] [turn] [paper]
+# packages.sh [--deps] [shell] [glass] [buddy] [monitor] [store] [settings] [files] [ask] [vault] [get] [turn] [paper] [play]
 #
 # --deps installs what is needed first. Without a name it builds all.
 set -eu
@@ -11,7 +11,7 @@ export DEBIAN_FRONTEND=noninteractive
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' shell/Cargo.toml | head -1)
 mkdir -p out
 
-deps= shell= glass= buddy= monitor= store= settings= files= ask= vault= get= turn= paper=
+deps= shell= glass= buddy= monitor= store= settings= files= ask= vault= get= turn= paper= play=
 for word in "$@"; do
     case $word in
         --deps) deps=1 ;;
@@ -25,12 +25,13 @@ for word in "$@"; do
         get) get=1 ;;
         turn) turn=1 ;;
         paper) paper=1 ;;
+        play) play=1 ;;
         files) files=1 ;;
         ask) ask=1 ;;
         *) echo "unknown: $word" >&2; exit 2 ;;
     esac
 done
-[ -n "$shell$glass$buddy$monitor$store$settings$files$ask$vault$get$turn$paper" ] || shell=1 glass=1 buddy=1 monitor=1 store=1 settings=1 files=1 ask=1 vault=1 get=1 turn=1 paper=1
+[ -n "$shell$glass$buddy$monitor$store$settings$files$ask$vault$get$turn$paper$play" ] || shell=1 glass=1 buddy=1 monitor=1 store=1 settings=1 files=1 ask=1 vault=1 get=1 turn=1 paper=1 play=1
 
 if [ -n "$deps" ]; then
     # The font is in contrib.
@@ -44,7 +45,7 @@ if [ -n "$deps" ]; then
         libwayland-dev ninja-build pkg-config qt6-base-private-dev >/dev/null
     [ -z "$buddy" ] || apt-get install -y -qq --no-install-recommends \
         build-essential cargo cmake curl git libgtk-layer-shell-dev libonnxruntime-dev libwebkit2gtk-4.1-dev ninja-build nodejs pkg-config rust-clippy rustc >/dev/null
-    [ -z "$monitor$store$settings" ] || apt-get install -y -qq --no-install-recommends \
+    [ -z "$monitor$store$settings$play" ] || apt-get install -y -qq --no-install-recommends \
         build-essential cargo libwebkit2gtk-4.1-dev nodejs pkg-config rust-clippy rustc >/dev/null
     [ -z "$get" ] || apt-get install -y -qq --no-install-recommends \
         build-essential cargo libcurl4-openssl-dev libssl-dev libwebkit2gtk-4.1-dev nodejs pkg-config rust-clippy rustc >/dev/null
@@ -334,6 +335,19 @@ if [ -n "$paper" ]; then
     # The helper for papers comes with LwkTurn.
     parts paper lwkpaper
     pack lwkpaper x11 "cups-client, fontconfig, fonts-crosextra-caladea, fonts-crosextra-carlito, fonts-dancingscript, fonts-ibm-plex, fonts-liberation, imagemagick, libc6, libgtk-3-0t64, libwebkit2gtk-4.1-0, lwkturn, python3-pymupdf, tesseract-ocr, xdg-utils" "Reads, marks, edits, fills in and signs PDFs" LICENSE
+fi
+if [ -n "$play" ]; then
+    (
+        cd play
+        node --test tests/*.test.js
+        cargo clippy --release --locked --all-targets -- -D warnings
+        cargo test --release --locked
+        cargo build --release --locked
+    )
+    install -Dm755 play/target/release/lwkplay out/pack/lwkplay/usr/bin/lwkplay
+    install -Dm644 play/data/lwkplay.desktop out/pack/lwkplay/usr/share/applications/lwkplay.desktop
+    parts play lwkplay
+    pack lwkplay x11 "fonts-ibm-plex, libc6, libgtk-3-0t64, libgtk-3-bin, libnotify-bin, libwebkit2gtk-4.1-0, xdg-utils" "All games on one shelf" LICENSE
 fi
 if [ -n "$vault" ]; then
     (

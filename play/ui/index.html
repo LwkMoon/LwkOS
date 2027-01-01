@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src lwk: http://localhost:*; style-src lwk: http://localhost:* 'unsafe-inline'; img-src lwk: http://localhost:*">
+<title>LwkPlay</title>
+<link rel="stylesheet" href="style.css">
+<header>
+  <input id="search" type="text" placeholder="Search your games" aria-label="Search your games" spellcheck="false" autocomplete="off">
+  <nav id="places" role="radiogroup" aria-label="Where they are from"></nav>
+  <button class="gold" id="add">Add a game</button>
+</header>
+<main id="page" tabindex="-1"></main>
+<div id="menu" role="menu" hidden></div>
+<div id="veil" hidden><section id="card" role="dialog" aria-modal="true"></section></div>
+<div id="word" role="status"></div>
+<script type="module" src="main.js"></script>
+</html>

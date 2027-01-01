@@ -2670,6 +2670,20 @@ lwkturn to pdf ~/Papers/letter.md
     time.sleep(3)
     shot("5-get")
     inside("pkill -x lwkget")
+    # A Minecraft and a Steam game that are only said to be there.
+    with open(f"{share}/games.sh", "w") as f:
+        f.write("""p=~/.var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher/instances/Moon; mkdir -p $p; printf 'name=Moon World\\nlastLaunchTime=1700000000000\\ntotalTimePlayed=7200\\n' > $p/instance.cfg
+s=~/.local/share/Steam; mkdir -p $s/steamapps $s/appcache/librarycache/620; cp /run/share/moon.png $s/appcache/librarycache/620/library_600x900.jpg
+printf '"AppState" { "appid" "620" "name" "Portal 2" }' > $s/steamapps/appmanifest_620.acf
+""")
+    inside(as_user("sh /run/share/games.sh"))
+    inside(as_user("lwk play") + " > /dev/null 2>&1 &")
+    check(until_true(lambda: "lwkplay" in there(), 15), f"LwkPlay opens: {list(there())}")
+    time.sleep(3)
+    shot("6-games")
+    said = inside(as_user("lwkplay list"))
+    check("Moon World" in said and "Portal 2" in said, f"and knows the games: {said}")
+    inside("pkill -x lwkplay")
     chord("meta_l", "spc")
     write("lwk")
     time.sleep(1)
