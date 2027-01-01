@@ -3,9 +3,9 @@
 
 It speaks the open LocalSend protocol, so every phone and PC with that app can take part.
 
-near.py look                         one line of JSON for every device that answers
-near.py send ADDRESS PORT KIND MARK FILE...   KIND is http or https, MARK its fingerprint or -
-near.py wait FOLDER                  takes files, and asks for every one
+lwk-near look                         one line of JSON for every device that answers
+lwk-near send ADDRESS PORT KIND MARK FILE...   KIND is http or https, MARK its fingerprint or -
+lwk-near wait FOLDER                  takes files, and asks for every one
 """
 import hashlib
 import http.client
