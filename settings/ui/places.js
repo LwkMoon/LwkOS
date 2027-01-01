@@ -106,6 +106,7 @@ export const PLACES = [
       { kind: 'fact', label: 'Album covers', more: 'Fetched from the address the player gives. The switch is on the page of the notch.' },
       { kind: 'fact', label: 'Updates', more: 'Once a day the lists of Debian are fetched. The switch is on the page of the updates.' },
       { kind: 'fact', label: 'LwkStore', more: 'Fetches the list of all apps. Searching stays on this PC.' },
+      { kind: 'fact', label: 'Windows and Android apps', more: 'What runs them is fetched when you open the first one: Wine from Flathub, Waydroid from Debian, and its Android from the makers of Waydroid.' },
       { kind: 'fact', label: 'The buddy', more: 'What you write to him goes to the brain you picked. Without a brain nothing goes anywhere. What you say out loud is turned into words on this PC.' },
     ]],
     ['Firewall', [{ kind: 'fact', label: 'Always on', more: 'Nobody from outside gets in unless this PC asked first.' }]],
@@ -128,6 +129,11 @@ export const PLACES = [
       { kind: 'fact', label: 'What is copied', more: 'Everything in your home folder, also settings. Not the trash, and not apps from LwkStore, which can be fetched again.' },
       { kind: 'fact', label: 'Not locked', more: 'Whoever has the disk can read the copies, so keep it somewhere safe.' },
     ]],
+  ] },
+  { id: 'space', name: 'Room on the disk', icon: 'M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3v10c0 1.7-3.6 3-8 3s-8-1.3-8-3zM4 7c0 1.7 3.6 3 8 3s8-1.3 8-3M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3', about: 'What takes it up, and what of it can go. Nothing goes before you say so.', groups: [
+    ['', [own('used', 'What takes it up', 'storage space disk full size folders')]],
+    ['What can go', [own('tidy', 'Clean up', 'trash junk cache thumbnails old installers free up space')]],
+    ['The largest files', [own('large', 'Large files', 'big videos biggest')]],
   ] },
   { id: 'about', name: 'About', icon: 'M12 4a8 8 0 100 16 8 8 0 000-16zM12 11v5M12 8h.01', about: '', groups: [
     ['', [own('about', 'About this PC', 'version processor memory disk graphics kernel')]],

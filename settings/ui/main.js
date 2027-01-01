@@ -48,7 +48,7 @@ function once(name) {
 // ---- Rows --------------------------------------------------------------------
 
 const line = (row, control, tall = false) => el('div', { cls: tall ? 'line tall' : 'line' },
-  el('div', {}, el('b', {}, label(row)), row.more && !['walls', 'about', 'news', 'older', 'backup', 'copies', 'printers', 'hours', 'warmth', 'zone', 'layouts', 'projects', 'touchpad', 'mouse'].includes(row.kind) ? el('p', {}, row.more) : ''), control ?? '');
+  el('div', {}, el('b', {}, label(row)), row.more && !['walls', 'about', 'news', 'older', 'backup', 'copies', 'printers', 'used', 'tidy', 'large', 'hours', 'warmth', 'zone', 'layouts', 'projects', 'touchpad', 'mouse'].includes(row.kind) ? el('p', {}, row.more) : ''), control ?? '');
 const toggle = (name, on, change) => el('button', { cls: 'toggle', role: 'switch', 'aria-checked': String(!!on), 'aria-label': name, 'data-key': name, onclick: () => change(!on) });
 const choose = (name, options, now, change) => el('div', { cls: 'pickone', role: 'radiogroup', 'aria-label': name },
   options.map(([value, word]) => el('button', { role: 'radio', 'aria-checked': String(value === now), 'data-key': `${name} ${value}`, onclick: () => value !== now && change(value) }, word)));
@@ -202,6 +202,35 @@ const ROWS = {
       name === it.first ? '' : el('button', { cls: 'act', 'data-key': `first ${name}`, onclick: () => does('first', name) }, 'Pick first'),
       el('button', { cls: 'act', 'data-key': `test ${name}`, onclick: () => does('test', name) }, 'Test page'))));
   },
+  used: () => {
+    const it = once('space');
+    if (!it) return line({ label: 'Counting', more: 'With many files this takes a moment.' });
+    const most = it.groups[0]?.[1] ?? 1, used = it.disk - it.free;
+    return [
+      el('div', { cls: 'line tall' }, el('div', {}, el('b', {}, `${room(it.free)} free`), el('p', {}, `of ${room(it.disk)}. What is not in the list below belongs to LwkOS itself.`)), el('progress', { max: it.disk || 1, value: used })),
+      ...it.groups.map(([name, size]) => el('div', { cls: 'line' }, el('b', { cls: 'share' }, name), el('i', { cls: 'bar', style: `--part: ${Math.max(size / most, 0.01)}` }), el('span', { cls: 'side' }, room(size)))),
+    ];
+  },
+  tidy: () => {
+    const it = once('space');
+    if (!it) return line({ label: 'Counting' });
+    const does = (what, path = '') => learn('space', 'make_space', { what, path });
+    const old = it.old.reduce((n, f) => n + f.size, 0);
+    return [
+      line({ label: 'Trash', more: it.trash ? `${room(it.trash)}. What is deleted here is gone for good.` : 'It is empty.' }, it.trash ? el('button', { cls: 'act', 'data-key': 'empty trash', onclick: () => ask('Empty the trash?', `${room(it.trash)} are deleted for good. Nobody can bring them back.`, 'Empty it', () => does('empty')) }, 'Empty') : ''),
+      line({ label: 'Old installers in Downloads', more: it.old.length ? `${room(old)}: ${it.old.slice(0, 4).map((f) => f.name).join(', ')}${it.old.length > 4 ? ' and more' : ''}. Not touched for two weeks.` : 'There are none.' }, it.old.length ? el('button', { cls: 'act', 'data-key': 'old installers', onclick: () => ask('Put them in the trash?', `${it.old.map((f) => f.name).join(', ')}. What they installed stays.`, 'To the trash', () => does('old')) }, 'To the trash') : ''),
+      line({ label: 'Small previews of pictures', more: it.thumbs > 1e6 ? `${room(it.thumbs)}. They are made again when they are needed.` : 'Almost nothing.' }, it.thumbs > 1e6 ? el('button', { cls: 'act', 'data-key': 'previews', onclick: () => does('thumbs') }, 'Delete') : ''),
+    ];
+  },
+  large: () => {
+    const it = once('space');
+    if (!it) return line({ label: 'Counting' });
+    if (!it.large.length) return line({ label: 'None', more: 'No file of yours is larger than 100 MB.' });
+    const does = (what, path) => learn('space', 'make_space', { what, path });
+    return it.large.map((f) => line({ label: f.name, more: `${room(f.size)} in ${f.folder}` }, el('div', { cls: 'chips' },
+      el('button', { cls: 'act', 'data-key': `show ${f.path}`, onclick: () => invoke('make_space', { what: 'show', path: f.path }).catch(say) }, 'Show'),
+      el('button', { cls: 'act', 'data-key': `trash ${f.path}`, onclick: () => ask('Put it in the trash?', `${f.name}, ${room(f.size)}. You can take it out again until the trash is emptied.`, 'To the trash', () => does('trash', f.path)) }, 'To the trash'))));
+  },
   reset: (row) => line(row, el('button', { cls: 'act', 'data-key': 'reset', onclick: () => ask('Start over?', 'The look, all switches, the apps in the dock and the wallpaper go back to how they were on the first day. The pictures you added stay in their folder.', 'Start over', () => lwk('reset')) }, 'Start over')),
 };
 
@@ -262,7 +291,7 @@ function go(id) {
   place = id;
   search.value = '';
   // Things that can be plugged in and out are asked for again.
-  for (const name of ['pads', 'about', 'updates', 'backups', 'printers']) delete known[name];
+  for (const name of ['pads', 'about', 'updates', 'backups', 'printers', 'space']) delete known[name];
   draw();
   page.scrollTop = 0;
 }
