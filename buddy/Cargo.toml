@@ -1,0 +1,25 @@
+[package]
+name = "lwkbuddy"
+version = "0.2.0"
+description = "Lwk, the buddy who lives on the desktop of LwkOS"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+repository = "https://github.com/LwkMoon/LwkOS"
+
+[dependencies]
+glib = "0.18"
+gtk = { version = "0.18", features = ["v3_24"] }
+gtk-layer-shell = { version = "0.8", features = ["v0_6"] }
+javascriptcore-rs = "1.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+wayland-client = "0.31"
+wayland-protocols-plasma = { version = "0.3", features = ["client"] }
+webkit2gtk = { version = "2.0", features = ["v2_40"] }
+zbus = "5"
+
+[profile.release]
+opt-level = "s"
+strip = true
+panic = "abort"

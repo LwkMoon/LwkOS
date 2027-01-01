@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
 cat > /usr/lib/os-release <<END
-PRETTY_NAME="LwkOS (step 0)"
+PRETTY_NAME="LwkOS"
 NAME="LwkOS"
 ID=lwkos
 ID_LIKE=debian
@@ -15,5 +15,26 @@ ln -sf ../usr/lib/os-release /etc/os-release
 echo 'LwkOS \n \l' > /etc/issue
 echo LwkOS > /etc/issue.net
 echo lwkos > /etc/hostname
-systemctl enable greetd.service keyd.service lwk-keys.socket
+# The installer has an entry of ours, with our icon.
+rm -f /usr/share/applications/calamares.desktop
+# The dark look for other apps.
+glib-compile-schemas /usr/share/glib-2.0/schemas
+# The moon while it starts, and GRUB's own kind of fonts.
+plymouth-set-default-theme lwk
+plex=/usr/share/fonts/truetype/ibm-plex
+[ -d "$plex" ] || plex=$(dirname "$(find /usr/share/fonts -name 'IBMPlexSans-Medium.*' | head -1)")
+for font in Medium:20 Regular:14; do
+    grub-mkfont -s "${font#*:}" -o "/usr/share/grub/themes/lwk/plex-${font%:*}.pf2" "$plex"/IBMPlexSans-"${font%:*}".[ot]tf
+done
+# The installer puts the one that fits the PC on the disk, also without internet.
+mkdir -p /usr/share/lwkos/boot
+(cd /usr/share/lwkos/boot && apt-get download grub-pc grub-efi-amd64)
+ls -l /usr/share/lwkos/boot /usr/share/grub/themes/lwk
+update-initramfs -u -k all
+# An empty battery turns the PC off in order, before it dies by itself.
+sed -i -E 's/^#?(CriticalPowerAction)=.*/\1=PowerOff/; s/^#?(PercentageAction)=.*/\1=2.0/' /etc/UPower/UPower.conf
+grep -q '^CriticalPowerAction=PowerOff' /etc/UPower/UPower.conf
+systemctl enable lwk-update.timer lwk-started.service lwk-history.timer
+systemctl --global enable lwk-news.path lwk-backup.timer
+systemctl enable greetd.service keyd.service lwk-keys.socket nftables.service
 systemctl set-default graphical.target

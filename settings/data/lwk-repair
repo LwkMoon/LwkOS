@@ -1,0 +1,121 @@
+#!/bin/sh
+# Repair LwkOS: a menu in plain text, from the start menu of the PC, for when the desktop does not come up.
+# It only does what is in its list. Your files are never touched.
+set -u
+export TERM=linux LC_ALL=C.UTF-8 PATH=/usr/sbin:/usr/bin:/sbin:/bin DEBIAN_FRONTEND=noninteractive
+# The colors of LwkOS: black, gold and cream.
+printf '\033]P00B0A09\033]P3E9A23D\033]P7FFE3B0\033]PFFFE3B0\033[2J'
+export NEWT_COLORS='root=white,black
+window=white,black
+border=brown,black
+shadow=black,black
+title=brown,black
+roottext=brown,black
+textbox=white,black
+acttextbox=white,black
+listbox=white,black
+actlistbox=black,brown
+sellistbox=white,black
+actsellistbox=black,brown
+button=black,brown
+actbutton=black,brown
+compactbutton=white,black'
+log=/var/log/lwk-repair.log
+mount -o remount,rw / 2> /dev/null
+echo "== $(date)" >> "$log"
+
+box() { kind=$1; shift; whiptail --backtitle "LwkOS" --title " $title " "$kind" "$@"; }
+tell() { box --msgbox "$1" 14 66; }
+ask() { box --yes-button "$2" --no-button "Back" --yesno "$1" 14 66; }
+busy() { box --infobox "$1" 9 66; }
+do_it() { echo "+ $*" >> "$log"; "$@" >> "$log" 2>&1; }
+
+finish() {
+    title="Finish what was cut off"
+    busy "This can take some minutes. Please leave the PC on."
+    bad=
+    do_it dpkg --force-confdef --force-confold --configure -a || bad=1
+    do_it apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -f install || bad=1
+    do_it update-initramfs -u -k all || bad=1
+    do_it update-grub || bad=1
+    if [ -z "$bad" ]; then
+        tell "All packages are complete, and the files that start LwkOS are new. Restart now and see."
+    else
+        tell "Not everything worked. Plug in an internet cable and try again, or go back to an older copy of the system.\n\nThe details are in $log"
+    fi
+}
+
+look() {
+    title="Look for damage on the disk"
+    if [ "$(findmnt -no FSTYPE /)" != btrfs ]; then tell "This only works with the kind of disk that the installer of LwkOS makes."; return; fi
+    busy "Reading everything once. Nothing is changed.\n\nA large or slow disk takes a long time."
+    do_it btrfs scrub start -B -r /
+    if tail -12 "$log" | grep -qi 'no errors found'; then
+        tell "No damage was found."
+    else
+        tell "Something on the disk cannot be read as it was written. Copy your files to another disk soon.\n\nThe details are in $log"
+    fi
+}
+
+room() {
+    title="Make room"
+    free() { df --output=avail -h / | tail -1 | tr -d ' '; }
+    before=$(free)
+    ask "A full disk can keep the desktop from starting. Free now: $before\n\nThis deletes downloaded packages that are installed already, old logs, and the older versions of files. Your files stay." "Make room" || return
+    busy "One moment."
+    do_it apt-get clean
+    do_it journalctl --vacuum-size=50M
+    do_it /usr/libexec/lwk-history clear
+    do_it btrfs subvolume sync /home
+    tell "Free before: $before\nFree now: $(free)"
+}
+
+desk() {
+    title="Start with a fresh desktop"
+    ask "The settings of the desktop go back to how they were on the first day: dock, menu bar, notch, windows and wallpaper.\n\nThe old ones are kept in a folder beside them. Your files and apps stay." "Do it" || return
+    for home in /home/*; do
+        [ -d "$home/.config" ] && [ ! -L "$home/.config" ] || continue
+        old=$home/.config/before-$(date +%Y-%m-%d_%H-%M)
+        who=$(stat -c %U "$home")
+        # As the one who owns it, so that nothing else can be meant.
+        do_it runuser -u "$who" -- mkdir -p "$old"
+        for name in lwkos kwinrc kdeglobals kglobalshortcutsrc kwinoutputconfig.json; do
+            [ -e "$home/.config/$name" ] && do_it runuser -u "$who" -- mv "$home/.config/$name" "$old/"
+        done
+    done
+    tell "Done. The old settings are in .config, in a folder that starts with \"before\"."
+}
+
+back() {
+    title="Go back to an older copy"
+    set --
+    for id in $(ls -r /.snapshots 2> /dev/null | grep -xE '[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}(-[0-9]{2})?'); do
+        set -- "$@" "$id" "$(head -c 40 "/.snapshots/$id.txt" 2> /dev/null)"
+    done
+    if [ $# = 0 ]; then tell "There is no older copy yet. The first one is made before the first update."; return; fi
+    id=$(box --ok-button "Restart into it" --cancel-button "Back" --menu "Your files stay as they are now. If all is well, you can keep it in LwkSettings, under Updates." 16 66 3 "$@" 3>&1 1>&2 2>&3) || return
+    do_it update-grub
+    if do_it grub-reboot "lwk-older-$id"; then systemctl reboot; sleep 60; else tell "That did not work. Pick it yourself: hold Escape while the PC starts."; fi
+}
+
+title="Repair LwkOS"
+while :; do
+    title="Repair LwkOS"
+    pick=$(box --nocancel --ok-button "Do it" --menu "Pick with the arrow keys and Enter. From the top is a good order. Your files are never touched." 18 66 7 \
+        1 "Finish what was cut off, like an update" \
+        2 "Look for damage on the disk" \
+        3 "Make room on a full disk" \
+        4 "Start with a fresh desktop" \
+        5 "Go back to an older copy of the system" \
+        6 "Restart" \
+        7 "Turn off" 3>&1 1>&2 2>&3) || { sleep 1; continue; }
+    case $pick in
+        1) finish ;;
+        2) look ;;
+        3) room ;;
+        4) desk ;;
+        5) back ;;
+        6) clear; systemctl reboot; sleep 60 ;;
+        7) clear; systemctl poweroff; sleep 60 ;;
+    esac
+done

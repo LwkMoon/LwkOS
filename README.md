@@ -2,7 +2,7 @@
 
 A Linux desktop in black and gold, where the dock, the notch and the buddy are the system itself and not apps on top of it.
 
-**Status: the desktop runs, live from a USB stick.** There is no installer and no release yet, and nothing here should go on a computer you need.
+**Status: the desktop runs, live from a USB stick.** There is an installer, but so far it has only been used in a virtual machine. There is no release yet, and nothing here should go on a computer you need.
 
 LwkOS is built on Debian 13. The kernel, the drivers and the packages come from Debian, the windows are managed by KWin. The desktop on top is LwkOS's own.
 
@@ -14,6 +14,12 @@ LwkOS is built on Debian 13. The kernel, the drivers and the packages come from 
 | `glass/` | **LwkGlass**, an effect for KWin: glass that bends and blurs what is behind it, with a light that follows the cursor |
 | `views/` | **LwkViews**, an effect for KWin: all windows and desktops at a glance |
 | `switcher/` | **LwkSwitcher**: the open apps in a row while you hold the keys |
+| `monitor/` | **LwkMonitor**, the task manager: live graphs, every app with its parts, end, force, pause |
+| `store/` | **LwkStore**, the app store: everything on Flathub, searched on the PC, one click to get, open, update and remove. Opera GX, Claude, VS Code and the developer tools come straight from their makers or from Debian |
+| `files/` | **LwkExplorer**, the file explorer: tabs, two panes, search by name and by the words inside, a quick look with Space, archives, sticks, the trash |
+| `settings/` | **LwkSettings**, everything that can be changed in one window, with a search. Updates, backups and printers are in here as well |
+| `ask/` | **LwkAsk**, the window that asks for the password, and before a downloaded program is opened |
+| `buddy/` | **LwkBuddy**, the one who lives in it |
 | `windows/` | **LwkWindows**, a script for KWin: small videos stay in a corner |
 | `iso/` | The recipe for the ISO |
 | `scripts/` | Builds the packages and the ISO, and tests it in a virtual machine |
@@ -26,6 +32,14 @@ LwkOS is built on Debian 13. The kernel, the drivers and the packages come from 
 - **Windows**: halves and quarters at the edges, picture in picture, and Stage Manager, which keeps one app in the middle
 - **From the screen**: screenshots, recordings with sound, the text in any picture without the internet, and colors
 - **On the desktop**: a clock with the weather, a calendar, the music and the battery
+- **Lwk, the buddy**: he walks on your dock and your windows, shows you around, opens apps, finds files, flips every switch, tells you what your day looks like, finds out why the PC is slow, runs your own shortcuts, translates, types what you say, reminds you, and quizzes you. To talk he needs a brain: Gemini with a free key, or your own Claude Code. You can also just talk: words you pick yourself wake him, and your voice is understood on the PC, without the internet. He can use your apps for you: open, press, type, scroll, with either brain. That is off until you allow it. Then he asks before he starts, and again before anything is sent, paid or deleted. The screen glows while he does it, grabbing the mouse stops him, and passwords are always yours to type
+- **Updates that can be undone**: before each one LwkOS keeps a copy of the system, and the menu at the start of the PC offers the older ones. Your files never go back
+- **Repair LwkOS**: an entry in the menu at the start of the PC, for when the desktop does not come up
+- **Backups**: pick a disk, and your files are copied to it once a day. Older versions open like folders
+- **Older versions of a file**: LwkOS keeps how your files were, for a week: every hour, every six or once a day, as you like. Right click one in LwkExplorer to see them
+- **Programs from elsewhere**: many Windows programs open with a double click, with Wine, which is fetched when the first one is opened. AppImages and `.deb` packages open too. It always asks first
+- **Android apps**: an `.apk` opens with a double click and gets a window like every other app. Android itself is fetched when the first one is opened, through Waydroid. Apps that only exist for the processors in phones can't run
+- **The disk of Windows** can be looked into, for reading only
 - **A second screen or a TV**: side by side, the same picture, or alone
 - **Launcher**: apps, sums, your projects, and emoji with their own window
 
@@ -46,9 +60,19 @@ The Windows key is Command, like on a Mac. Nothing needs Alt.
 | Windows + Shift + 6 | A color from the screen |
 | Windows + Shift + 7 | The text from a part of the screen |
 | Windows + Shift + P | Picture in picture for the window in front, and back |
+| Control + Windows + = | The magnifier, around the cursor |
+| Control + Windows + -, 0 | Less of it, and back to normal |
 | Control + Windows + Space | Emoji and symbols |
 | Control + Shift + Windows + arrows | Half of the screen. Two arrows: a quarter |
 | Control + Windows + F | Fill the screen |
+| Control + Windows + B | Lwk, the buddy, comes to you |
+| Windows + Shift + Space | Say something to him |
+| Windows + Shift + 8 | He translates the text you marked |
+| Windows + Shift + 9 | He types what you say |
+| Windows + Shift + 0 | Reads the marked text out loud, or stops |
+| Control + Shift + Escape | LwkMonitor |
+| Control + Windows + Q | Lock |
+| Control + Windows + K | The next language of the keyboard |
 
 In a terminal, Control and C still stops a program. `lwk off mac_keys` gives the normal keys back.
 
@@ -62,6 +86,9 @@ lwk off halo
 lwk on corners      # the lower corners show all windows
 lwk glass frost     # bend, frost or solid
 lwk on stage        # one app in the middle
+lwk power quiet     # quiet, normal or fast
+lwk store discord   # looks for it in LwkStore
+lwk rest 10         # dark after 10 minutes without you, or never
 lwk weather Karachi
 lwk screens same    # beside, same, other or own
 lwk reset

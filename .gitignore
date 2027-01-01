@@ -1,3 +1,10 @@
 /out/
 /shell/target/
 /glass/build/
+/buddy/target/
+/monitor/target/
+/store/target/
+/settings/target/
+/ask/target/
+/files/target/
+__pycache__/

@@ -1,0 +1,6 @@
+[Unit]
+Description=Says that there are updates
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/lwk-news

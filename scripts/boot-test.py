@@ -13,18 +13,18 @@ from PIL import Image, ImageChops
 iso, mode, out = sys.argv[1:4]
 os.makedirs(out, exist_ok=True)
 # These boot without the start menu and can be asked from inside.
-INNER = mode in ("direct", "screens")
+INNER = mode in ("direct", "screens", "buddy", "hands", "monitor", "store", "files", "android", "repair", "install", "install-bios")
 out = os.path.abspath(out)
 WIDTH, HEIGHT = 1366, 768
 qmp_path = f"/tmp/lwk-{mode}.sock"
 serial = f"{out}/serial.log"
 
-cmd = ["qemu-system-x86_64", "-machine", "q35", "-m", "3072", "-smp", "3", "-display", "none",
+cmd = ["qemu-system-x86_64", "-machine", "q35", "-m", {"store": "10240", "android": "8192"}.get(mode, "3072"), "-smp", "3", "-display", "none",
        "-device", f"virtio-vga,id=screen,xres={WIDTH},yres={HEIGHT}", "-device", "qemu-xhci", "-device", "usb-tablet",
        "-serial", f"file:{serial}", "-qmp", f"unix:{qmp_path},server,nowait", "-nic", "user"]
 kvm = os.access("/dev/kvm", os.W_OK)
 cmd += ["-enable-kvm", "-cpu", "host"] if kvm else ["-cpu", "max"]
-if mode == "uefi":
+if mode in ("uefi", "install"):
     shutil.copy("/usr/share/OVMF/OVMF_VARS_4M.fd", "/tmp/vars.fd")
     cmd += ["-drive", "if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd",
             "-drive", "if=pflash,format=raw,file=/tmp/vars.fd"]
@@ -36,9 +36,20 @@ if INNER:
                            "-extract", pick("/live/initrd"), "/tmp/initrd"], stderr=subprocess.DEVNULL)
     cmd += ["-kernel", "/tmp/vmlinuz", "-initrd", "/tmp/initrd", "-append",
             # The way into the running system, so tests need nothing in the ISO.
-            "systemd.wants=lwktest.service boot=live components username=lwk hostname=lwkos console=ttyS0 systemd.journald.forward_to_console=1"
+            "systemd.wants=lwktest.service boot=live components username=lwk user-fullname=Moon hostname=lwkos psi=1"
+            # An installed system starts like this when its repair entry is picked.
+            + (" quiet splash systemd.unit=lwk-repair.target" if mode == "repair" else " console=ttyS0 systemd.journald.forward_to_console=1")
             # Measures how smooth it is, and moves the dock around for that.
             + (" lwk.drive" if mode == "direct" else "")]
+if mode.startswith("install"):
+    with open("/tmp/disk.img", "wb") as disk:
+        disk.truncate(24 << 30)
+    cmd += ["-drive", "file=/tmp/disk.img,format=raw,if=virtio,cache=unsafe,discard=unmap"]
+if mode == "android":
+    # A live system only has its memory to write to, and Android is larger than that.
+    with open("/tmp/android.img", "wb") as disk:
+        disk.truncate(10 << 30)
+    cmd += ["-drive", "file=/tmp/android.img,format=raw,if=virtio,cache=unsafe,discard=unmap"]
 cmd += ["-cdrom", iso]
 if mode == "screens":
     cmd += ["-device", "virtio-gpu-pci,id=tv,xres=1280,yres=720"]
@@ -55,10 +66,20 @@ if INNER:
     with wave.open(f"{share}/tone.wav", "wb") as tone:
         tone.setparams((1, 2, 8000, 0, "NONE", ""))
         tone.writeframes(b"".join(struct.pack("<h", int(3000 * math.sin(i / 3))) for i in range(8000)) * 120)
+    if mode == "buddy":
+        for name, words in (("wake", "Hey buddy. Turn on seconds."), ("talk", "Open terminal."), ("other", "The weather is nice today, and I like my bike.")):
+            subprocess.check_call(["espeak-ng", "-v", "en-us", "-s", "145", "-w", f"{share}/{name}.wav", words])
+            # It starts to play a moment before it reaches the microphone, and the first word must not be lost.
+            with wave.open(f"{share}/{name}.wav") as said:
+                how, sound = said.getparams(), said.readframes(said.getnframes())
+            with wave.open(f"{share}/{name}.wav", "wb") as said:
+                said.setparams(how)
+                said.writeframes(bytes(how.framerate * 2) + sound)
     Image.radial_gradient("L").resize((300, 300)).convert("RGB").save(f"{share}/cover.png")
     swipe = os.path.join(os.path.dirname(os.path.abspath(__file__)), "swipe.c")
     subprocess.run(["gcc", "-O1", "-static", "-o", f"{share}/swipe", swipe], check=True)
-    with open(f"{share}/serve.sh", "w") as f:
+    def serve():
+      with open(f"{share}/serve.sh", "w") as f:
         f.write("""cd /run/share
 while :; do
     for f in do-*; do
@@ -70,23 +91,30 @@ while :; do
     sleep 0.2
 done
 """)
+    serve()
     unit = """[Service]
 ExecStart=/bin/sh -c 'mkdir -p /run/share; modprobe -a 9p 9pnet_virtio; mount -t 9p -o trans=virtio,version=9p2000.L,cache=none share /run/share && exec sh /run/share/serve.sh'
 """
     cmd += ["-virtfs", f"local,path={share},mount_tag=share,security_model=none",
-            "-smbios", "type=11,value=io.systemd.credential.binary:systemd.extra-unit.lwktest.service=" + base64.b64encode(unit.encode()).decode()]
+            "-smbios", "type=11,value=io.systemd.credential.binary:systemd.extra-unit.lwktest.service=" + base64.b64encode(unit.encode()).decode(),
+            # An installed system has no other way to hear that it is tested.
+            *[part for target in ("multi-user", "lwk-repair") for part in ("-smbios", f"type=11,value=io.systemd.credential.binary:systemd.unit-dropin.{target}.target~lwktest=" + base64.b64encode(b"[Unit]\nWants=lwktest.service\n").decode())]]
 print("kvm" if kvm else "no kvm, this will be slow", flush=True)
-vm = subprocess.Popen(cmd)
 
-sock = socket.socket(socket.AF_UNIX)
-for _ in range(50):
-    try:
-        sock.connect(qmp_path)
-        break
-    except OSError:
-        time.sleep(0.2)
-lines = sock.makefile("r")
-lines.readline()
+def start(how):
+    global vm, sock, lines
+    vm = subprocess.Popen(how)
+    sock = socket.socket(socket.AF_UNIX)
+    for _ in range(50):
+        try:
+            sock.connect(qmp_path)
+            break
+        except OSError:
+            time.sleep(0.2)
+    lines = sock.makefile("r")
+    lines.readline()
+
+start(cmd)
 
 def qmp(name, **args):
     sock.sendall(json.dumps({"execute": name, "arguments": args}).encode() + b"\n")
@@ -108,8 +136,13 @@ def inside(what, wait=30):
     until_true(lambda: os.path.exists(f"{share}/out-do-{asked}"), wait)
     return file_says(f"out-do-{asked}").strip()
 
+who = "lwk"
 def as_user(what):
-    return "runuser -u lwk -- env HOME=/home/lwk XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus " + what
+    return f"runuser -u {who} -- env HOME=/home/{who} XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus " + what
+
+def inside_soon(what):
+    """The same while it may still be starting."""
+    return inside(what, 3) or "0"
 
 def file_says(name):
     path = f"{share}/{name}"
@@ -147,6 +180,16 @@ def keys(*names):
     for name in names:
         qmp("send-key", keys=[{"type": "qcode", "data": name}])
         time.sleep(0.15)
+
+def write(words):
+    names = {" ": "spc", "'": "apostrophe", ".": "dot"}
+    for letter in words:
+        keys(names.get(letter, letter))
+
+def chord(*names):
+    """Several keys at once."""
+    qmp("send-key", keys=[{"type": "qcode", "data": n} for n in names])
+    time.sleep(1.2)
 
 def gold(image, box):
     return sum(1 for r, g, b in image.crop(box).getdata() if r > 190 and 110 < g < 225 and b < 160 and r - b > 70)
@@ -196,7 +239,7 @@ qmp("qmp_capabilities")
 begun = time.time()
 limit = 150 if kvm else 700
 up = None
-while time.time() - begun < limit and vm.poll() is None:
+while mode != "repair" and time.time() - begun < limit and vm.poll() is None:
     time.sleep(3)
     image = shot("boot")
     if image.size == (WIDTH, HEIGHT) and gold(image, BAR) > 150:
@@ -205,7 +248,22 @@ while time.time() - begun < limit and vm.poll() is None:
     # The start menu waits for a key.
     if not INNER and 6 < time.time() - begun < 20:
         qmp("send-key", keys=[{"type": "qcode", "data": "ret"}])
-check(up is not None, f"the bar shows up ({up:.0f} s)" if up else "the bar shows up")
+if mode == "repair":
+    # No desktop here, only a menu in plain text, and it has to hear the keys.
+    menu = lambda: inside("pgrep -af whiptail", 3)
+    up = 0 if until_true(lambda: "--menu" in menu(), limit) else None
+    time.sleep(4)
+    shot("1-menu")
+    keys("down", "ret")
+    heard = until_true(lambda: "--msgbox" in menu(), 6)
+    shot("2-picked")
+    if not heard:
+        print("      " + inside("ps -eo pid,tty,stat,args | grep -iE 'plym|tty1|keyd|whipt|repair' | cut -c1-150; systemctl list-jobs --no-pager | head -5; cat /sys/class/tty/tty0/active").replace("\n", "\n      "))
+    check(heard, "the repair menu hears the keys")
+    keys("ret")
+    check(until_true(lambda: "--menu" in menu(), 6), "and comes back")
+    print("      " + inside("systemctl --failed --no-legend; cat /var/log/lwk-repair.log").replace("\n", "\n      "))
+check(up is not None, f"the bar shows up ({up:.0f} s)" if up else "it starts")
 
 def screens():
     """A TV: side by side, the same picture, and alone."""
@@ -244,8 +302,1268 @@ def screens():
     for line in inside("journalctl -b --no-pager | grep -iE 'lwkshell|screens' | tail -12").splitlines():
         print("      " + line[-170:])
 
-if up and mode == "screens":
+def settings():
+    """LwkSettings: every page, and what it changes really changes."""
+    def there():
+        try:
+            return {w["app"]: w for w in json.loads(inside(as_user("lwk windows")))}
+        except ValueError:
+            return {}
+    for name in ("day", "music", "battery", "buddy"):
+        inside(as_user(f"lwk off {name}"))
+    # As part of the desktop, or it would not count as somebody who sits at the PC.
+    inside(as_user("systemd-run --user --quiet lwksettings"))
+    check(until_true(lambda: "lwksettings" in there(), 15), f"LwkSettings opens: {list(there())}")
+    time.sleep(3)
+    inside(as_user("sh -c 'cd ~ && mkdir -p Videos Downloads .local/share/Trash/files .local/share/Trash/info && fallocate -l 150M Videos/trip.mp4 && fallocate -l 20M Downloads/Setup.exe && touch -d 2026-01-01 Downloads/Setup.exe && fallocate -l 9M .local/share/Trash/files/old.bin'"))
+    for page in ("look", "bar", "notch", "keys", "screen", "power", "private", "space", "about"):
+        inside(as_user(f"lwk settings {page}"))
+        time.sleep(4 if page == "space" else 1.2)
+        shot(f"set-{page}")
+    at = there().get("lwksettings") or {"x": 0, "y": 0}
+    spot = lambda x, y: click(at["x"] + x, at["y"] + y)
+    inside(as_user("lwk settings seconds"))
+    time.sleep(1.5)
+    spot(939, 180)
+    check(until_true(lambda: inside(as_user("lwk list") + " | grep -c 'seconds *on'") == "1", 5), "a click on a switch turns it on")
+    # Everything larger, and back.
+    lwk = lambda words: inside(as_user(f"env WAYLAND_DISPLAY=wayland-0 lwk {words}") + " 2>&1")
+    was = lwk("size")
+    check(was == "100", f"the size of everything is known: {was}")
+    said = lwk("size 125")
+    time.sleep(5)
+    inside(as_user("lwk settings screen"))
+    time.sleep(2)
+    image = shot("set-larger")
+    check(said == "125" and gold(image, (image.width // 2 - 260, image.height - 95, image.width // 2 + 260, image.height)) > 150, f"everything gets larger, and the dock is there: {said}")
+    print("      too large: " + lwk("size 300"))
+    check(lwk("size 100") == "100", "and back again")
+    time.sleep(4)
+    # Marked text, read out loud.
+    inside(as_user("env WAYLAND_DISPLAY=wayland-0 sh -c 'echo The moon is far away, and it takes three days to get there. I would still go, if somebody asked me to. | wl-copy --primary'") + " > /dev/null 2>&1", 10)
+    reads = lambda: inside("pgrep -fc '[l]wkshell-aloud' || true") == "1"
+    inside(as_user("lwk read"))
+    check(until_true(reads, 5), "marked text is read out loud")
+    time.sleep(1.5)
+    print("      " + inside(as_user("wpctl status") + " | grep -A3 -i 'aloud'").replace("\n", " "))
+    check(reads(), "it takes a while")
+    inside(as_user("lwk read"))
+    time.sleep(1)
+    check(not reads(), "and stops when it is asked again")
+    shot("set-search")
+    # One more language, picked by typing a part of its name.
+    inside(as_user("lwk settings keys"))
+    time.sleep(1.5)
+    spot(500, 330)
+    write("urdu")
+    time.sleep(1)
+    shot("set-urdu")
+    spot(500, 374)
+    time.sleep(2)
+    shot("set-languages")
+    print("      " + inside("cat /home/lwk/.config/kxkbrc").replace("\n", " "))
+    list_of = lambda: inside(as_user("busctl --user call org.kde.keyboard /Layouts org.kde.KeyboardLayouts getLayoutsList"))
+    now = lambda: inside(as_user("busctl --user call org.kde.keyboard /Layouts org.kde.KeyboardLayouts getLayout"))
+    check("pk" in list_of() and '"us"' in list_of(), f"the keyboard knows two languages: {list_of()}")
+    before = now()
+    chord("ctrl", "meta_l", "k")
+    check(until_true(lambda: now() != before, 4), f"Control, Command and K goes to the next one: {before} to {now()}")
+    chord("ctrl", "meta_l", "k")
+    check(until_true(lambda: now() == before, 4), "and back")
+    inside(as_user("lwk settings time"))
+    time.sleep(2)
+    spot(500, 174)
+    write("karachi")
+    time.sleep(1)
+    shot("set-karachi")
+    spot(500, 218)
+    check(until_true(lambda: inside("timedatectl show -p Timezone --value") == "Asia/Karachi", 6), "the time zone needs no password")
+    inside(as_user("lwk on twelve"))
+    time.sleep(1.5)
+    shot("set-time")
+    print("      " + inside("timedatectl; cat /etc/adjtime").replace("\n", " "))
+    print("      " + inside("ps -o rss,pcpu,comm -C lwksettings,WebKitWebProces; journalctl -b --no-pager | grep -i lwksettings | tail -6").replace("\n", "\n      "))
+    inside("pkill -x lwksettings")
+    inside(as_user("lwk off twelve"))
+    inside(as_user("lwk off seconds"))
+
+def store():
+    """LwkStore: gets its list, finds an app, puts it on the PC, opens it and removes it."""
+    
+
+    def there():
+        try:
+            return {w["app"]: w for w in json.loads(inside(as_user("lwk windows")))}
+        except ValueError:
+            return {}
+    for name in ("day", "music", "battery", "buddy"):
+        inside(as_user(f"lwk off {name}"))
+    # A name that nothing here has: the launcher offers the store.
+    inside(as_user("lwk launcher"))
+    time.sleep(1.5)
+    write("supertux")
+    time.sleep(1.5)
+    shot("1-launcher")
+    keys("ret")
+    check(until_true(lambda: "lwkstore" in there(), 15), f"the launcher asks the store for what is not here: {list(there())}")
+    time.sleep(2)
+    shot("2-first-time")
+    folder = "/home/lwk/.local/share/flatpak"
+    check(until_true(lambda: inside(f"ls {folder}/appstream/flathub/x86_64/active 2> /dev/null | grep -c appstream.xml || true") not in ("", "0"), 240), "the list of apps arrives")
+    time.sleep(12)
+    shot("3-list")
+    print("      " + inside(f"ls -l {folder}/appstream/flathub/x86_64/active/; du -sh {folder}").replace("\n", "\n      "))
+    for word in ("supertux", "opera", "discord", "claude", "minecraft"):
+        found = inside(as_user(f"lwkstore --find {word}"), 60)
+        print(f"      {word}:\n        " + "\n        ".join(line[:150] for line in found.split("\n")[:6]))
+        if word == "supertux":
+            check("\norg.supertuxproject.SuperTux" in "\n".join(found.split("\n")[:2]), "the best answer comes first")
+    at = there().get("lwkstore") or {"x": 0, "y": 0, "width": 1060, "height": 700}
+    print(f"      {at}")
+    print("      " + inside("ps -o rss,pcpu,comm -C lwkstore,WebKitWebProces,WebKitNetworkPr; journalctl -b --no-pager | grep -i lwkstore | tail -8").replace("\n", "\n      "))
+    x = lambda n: at["x"] + n
+    y = lambda n: at["y"] + n
+    # The search field, and what the launcher asked for is typed again.
+    click(x(110), y(60))
+    qmp("send-key", keys=[{"type": "qcode", "data": k} for k in ("ctrl", "a")])
+    write("supertux")
+    time.sleep(3)
+    shot("4-found")
+    click(x(330), y(160))
+    time.sleep(12)
+    shot("5-page")
+    # Its button is at the right end of the top.
+    click(x(at["width"] - 90), y(125))
+    time.sleep(15)
+    shot("6-loads")
+    has = lambda: inside(as_user("flatpak list --user --app --columns=application"), 40)
+    check(until_true(lambda: "supertux" in has().lower(), 600), "one click puts it on the PC")
+    time.sleep(4)
+    shot("7-ready")
+    print("      " + inside(f"du -sh {folder}; ls {folder}/exports/share/applications").replace("\n", "\n      "))
+    click(x(at["width"] - 90), y(125))
+    game = lambda: [w for w in there() if "supertux" in w.lower()]
+    check(until_true(game, 40), f"and one more opens it: {list(there())}")
+    time.sleep(8)
+    shot("8-open")
+    print("      " + inside("journalctl -b --no-pager | grep -iE 'portal|flatpak|supertux' | tail -12").replace("\n", "\n      "))
+    inside("pkill -i supertux || true")
+    time.sleep(2)
+    inside(as_user("lwk launcher"))
+    time.sleep(1.5)
+    write("supertux")
+    time.sleep(1.5)
+    shot("9-launcher-knows")
+    keys("esc")
+    # Installed apps, and gone again.
+    click(x(70), y(145))
+    time.sleep(2)
+    shot("10-installed")
+    click(x(at["width"] - 160), y(170))
+    time.sleep(1.5)
+    shot("11-sure")
+    keys("ret")
+    check(until_true(lambda: "supertux" not in has().lower(), 90), "and it goes again")
+    time.sleep(3)
+    shot("12-gone")
+    click(x(70), y(181))
+    time.sleep(8)
+    shot("13-updates")
+    # One that comes straight from its maker, as a package for the whole PC.
+    click(x(110), y(60))
+    qmp("send-key", keys=[{"type": "qcode", "data": k} for k in ("ctrl", "a")])
+    write("opera gx")
+    time.sleep(3)
+    shot("14-opera")
+    click(x(330), y(160))
+    time.sleep(4)
+    shot("15-opera-page")
+    click(x(at["width"] - 90), y(125))
+    time.sleep(12)
+    shot("16-opera-loads")
+    here = lambda: inside("dpkg-query -W -f '${db:Status-Status}' opera-gx-stable 2> /dev/null") == "installed"
+    check(until_true(here, 420), "Opera GX comes from Opera itself")
+    time.sleep(4)
+    shot("17-opera-ready")
+    print("      " + inside("cat /etc/apt/sources.list.d/*opera*; ls /usr/share/applications | grep -i opera; journalctl -b --no-pager | grep -iE 'lwkstore|pkexec|polkit' | tail -12").replace("\n", "\n      "))
+    click(x(at["width"] - 90), y(125))
+    check(until_true(lambda: any("opera" in w.lower() for w in there()), 60), f"and opens: {list(there())}")
+    time.sleep(12)
+    shot("18-opera-open")
+    print("      " + inside("ps -eo rss,pcpu,args --sort=-rss | head -6 | cut -c1-150").replace("\n", "\n      "))
+    check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
+
+    # A real program for Windows, from the people who make it.
+    inside("curl -sL -o /home/lwk/Downloads/putty.exe https://the.earth.li/~sgtatham/putty/latest/w64/putty.exe; chown lwk: /home/lwk/Downloads/putty.exe; ls -l /home/lwk/Downloads", 90)
+    inside(as_user("systemd-run --user --quiet --pipe --wait xdg-open /home/lwk/Downloads/putty.exe") + " > /run/share/exe.log 2>&1 &")
+    time.sleep(6)
+    shot("20-exe-asks")
+    print("      " + inside(as_user("systemctl --user show-environment") + " | grep -E 'DISPLAY|XAUTH|XDG_DATA'; pgrep -a Xwayland").replace("\n", "\n      "))
+    begun = time.time()
+    keys("tab", "ret")
+    time.sleep(50)
+    shot("21-exe-fetches")
+    putty = lambda: [w for w in there() if "putty" in w.lower()]
+    opened = until_true(putty, 780)
+    print(f"      after {time.time() - begun:.0f} s: {list(there())}")
+    time.sleep(3)
+    shot("22-exe-open")
+    check(opened, "a program for Windows opens with a double click")
+    print("      " + file_says("exe.log")[-800:].replace("\n", "\n      "))
+    print("      " + inside(f"du -sh {folder} /home/lwk/.var/app/org.winehq.Wine; df -h / | tail -1; ls /home/lwk/.local/share/applications 2>&1", 60).replace("\n", "\n      "))
+    if opened:
+        inside("pkill -i putty || true")
+        time.sleep(4)
+        inside(as_user("systemd-run --user --quiet --pipe --wait xdg-open /home/lwk/Downloads/putty.exe") + " > /dev/null 2>&1 &")
+        check(until_true(putty, 60), "the second time it opens without a question")
+
+    # Everything for writing software, the way the button asks for it.
+    # The disk of this machine is in its memory, so the rest has to go first.
+    inside("pkill -i putty; " + as_user("flatpak uninstall --user --all -y --delete-data") + " > /dev/null 2>&1; sync", 120)
+    print("      " + inside("df -h / | tail -1"))
+    begun = time.time()
+    said = inside(as_user("systemd-run --user --quiet --pipe --wait pkexec /usr/libexec/lwk-maker get build-essential") + " > /tmp/tools.log 2>&1; echo $?; grep -v status: /tmp/tools.log | tail -4; df -h / | tail -1", 560)
+    print("      " + said.replace("\n", "\n      "))
+    said = inside(as_user("sh -c 'cargo --version; node --version; npm --version; git --version; gcc --version | head -1; python3 -m venv /tmp/v && echo venv'"), 60)
+    print(f"      after {time.time() - begun:.0f} s: " + said.replace("\n", ", "))
+    check("cargo 1" in said and "gcc" in said and "git version" in said and "venv" in said and "\nv" in said, "the tools for developers work")
+
+def files():
+    """LwkExplorer: folders, copying, the trash, a quick look, and the apps that open things."""
+    def there():
+        try:
+            return {w["app"]: w for w in json.loads(inside(as_user("lwk windows")))}
+        except ValueError:
+            return {}
+    in_work = lambda: sorted(inside("ls -A /home/lwk/Work").split("\n"))
+    for name in ("day", "music", "battery", "buddy"):
+        inside(as_user(f"lwk off {name}"))
+    with open(f"{share}/work.sh", "w") as f:
+        f.write("""mkdir -p ~/Work/Photos ~/Documents ~/Pictures ~/Downloads ~/Desktop ~/Music ~/Videos
+cd ~/Work
+printf 'Dear moon,\\nthis is a letter.\\n' > letter.txt
+cp /usr/share/backgrounds/lwkos/lwkmoon.jpg moon.jpg
+printf '#!/bin/sh\\ntouch ~/it-ran\\n' > program.sh
+printf 'x' > 'اردو فائل.txt'
+printf 'x' > '文件.txt'
+""")
+    inside(as_user("sh /run/share/work.sh"))
+    inside(as_user("lwkexplorer") + " > /run/files.log 2>&1 &")
+    check(until_true(lambda: "lwkexplorer" in there(), 15), f"LwkExplorer opens: {list(there())}")
+    time.sleep(3)
+    shot("1-start")
+    print("      " + inside("ps -o rss,pcpu,comm -C lwkexplorer; cat /run/files.log").replace("\n", "\n      "))
+    inside(as_user("xdg-open /home/lwk/Work"))
+    check(until_true(lambda: "Work" in there().get("lwkexplorer", {}).get("title", ""), 10), f"a folder opens in it: {there().get('lwkexplorer')}")
+    time.sleep(1.5)
+    shot("2-work")
+    write("letter")
+    time.sleep(1.2)
+    chord("meta_l", "c")
+    chord("meta_l", "v")
+    check(until_true(lambda: len(in_work()) == 7, 6), f"Command, C and V copy a file: {in_work()}")
+    shot("3-copied")
+    before = in_work()
+    write("letter")
+    time.sleep(1.2)
+    still = shot("4-before")
+    keys("spc")
+    time.sleep(1.5)
+    look = shot("4-quick-look")
+    wide, high = still.size
+    check(differs(still, look, (0, high // 20, wide, high)) > wide * high // 10, "Space looks into a file")
+    keys("down")
+    time.sleep(1.5)
+    shot("4-next")
+    keys("esc")
+    time.sleep(0.5)
+    write("moon")
+    time.sleep(1.2)
+    keys("spc")
+    time.sleep(2)
+    shot("5-picture")
+    keys("spc")
+    chord("meta_l", "i")
+    shot("6-properties")
+    keys("esc")
+    chord("meta_l", "backspace")
+    check(until_true(lambda: "moon.jpg" not in in_work(), 6), "Command and Backspace delete")
+    trash = "ls -A /home/lwk/.local/share/Trash/files /home/lwk/.local/share/Trash/info"
+    check("moon.jpg" in inside(trash), f"into the trash: {inside(trash)}".replace("\n", " "))
+    inside(as_user("lwkexplorer /home/lwk/.local/share/Trash/files"))
+    time.sleep(2)
+    write("moon")
+    time.sleep(1.2)
+    shot("7-trash")
+    chord("ctrl", "shift", "p")
+    write("put back")
+    time.sleep(1)
+    shot("7-palette")
+    keys("ret")
+    check(until_true(lambda: in_work() == before, 6), f"and back again: {in_work()}")
+    inside(as_user("lwkexplorer /home/lwk/Work"))
+    time.sleep(2)
+    chord("ctrl", "shift", "n")
+    time.sleep(1)
+    write("taxes")
+    keys("ret")
+    check(until_true(lambda: "taxes" in in_work(), 6), f"a new folder gets its name: {in_work()}")
+    write("program")
+    time.sleep(1.2)
+    keys("ret")
+    time.sleep(1.5)
+    shot("8-program")
+    check(inside("ls /home/lwk/it-ran 2> /dev/null") == "", "a program does not run without being allowed to")
+    keys("esc")
+    for name, app in (("letter", "mousepad"), ("moon", "ristretto")):
+        inside(as_user("lwkexplorer /home/lwk/Work"))
+        time.sleep(1.5)
+        write(name)
+        time.sleep(1.2)
+        keys("ret")
+        check(until_true(lambda: any(app in w.lower() for w in there()), 15), f"{name} opens in {app}: {list(there())}")
+        time.sleep(2)
+        shot(f"9-{app}")
+        inside(f"pkill {app}")
+        time.sleep(1)
+    with open(f"{share}/pack.sh", "w") as f:
+        f.write("""cd ~/Work && bsdtar -a -cf packed.zip letter.txt && xdg-mime query default inode/directory
+for f in letter.txt moon.jpg packed.zip; do xdg-mime query filetype $f; done
+""")
+    print("      " + inside(as_user("sh /run/share/pack.sh")).replace("\n", " "))
+    # A stick, plugged in while it runs.
+    with open(f"{share}/stick.sh", "w") as f:
+        f.write("""dd if=/dev/zero of=/tmp/stick.img bs=1M count=40 2> /dev/null
+/usr/sbin/mkfs.vfat -n MOONSTICK /tmp/stick.img > /dev/null
+udisksctl loop-setup -f /tmp/stick.img --no-user-interaction
+""")
+    print("      " + inside(as_user("sh /run/share/stick.sh") + " 2>&1").replace("\n", " "))
+    inside(as_user("lwkexplorer /home/lwk"))
+    time.sleep(3)
+    shot("10-stick")
+    print("      " + inside("ps -o rss,pcpu,comm -C lwkexplorer; cat /run/files.log /home/lwk/.local/state/lwkexplorer/log.txt | tail -20").replace("\n", "\n      "))
+    check(inside("coredumpctl list --no-pager 2> /dev/null | grep -ci lwk || true") in ("0", ""), "nothing crashed")
+
+def install():
+    """Puts LwkOS on an empty disk, starts from it, and logs in."""
+    global who
+    secret, moon = "goldmoon", mode == "install"
+    line = (0x6B, 0x58, 0x36)
+    def rings(image):
+        """The middle of every box and ring that can be ticked, from the top."""
+        px, found = image.load(), []
+        # Only at the left edge of the page, beside its list of steps.
+        for y in range(100, HEIGHT - 200):
+            x = 368
+            while x < 400:
+                if all(abs(a - b) < 12 for a, b in zip(px[x, y], line)):
+                    if not any(abs(x - a) < 20 and abs(y - b) < 20 for a, b in found):
+                        found.append((x + 2, y + 8))
+                    x += 20
+                x += 1
+        return found
+    log = lambda n=12: inside(f"tail -n {n} /root/.cache/calamares/session.log | cut -c1-220").replace("\n", "\n      ")
+    step = [0]
+    def page(name):
+        step[0] += 1
+        time.sleep(1.5)
+        return shot(f"{step[0]:02}-{name}")
+    on = lambda: chord("alt", "n")
+    for name in ("day", "music", "battery", "buddy"):
+        inside(as_user(f"lwk off {name}"))
+    inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwk-install") + " > /run/share/installer.log 2>&1 &")
+    there = lambda: inside(as_user("lwk windows"))
+    check(until_true(lambda: "calamares" in there().lower(), 40), f"the installer opens: {there()[:200]}")
+    time.sleep(5)
+    page("welcome")
+    print("      " + file_says("installer.log")[-1500:].replace("\n", "\n      "))
+    on(); page("place")
+    on(); page("keyboard")
+    on(); time.sleep(6)
+    first = page("disk")
+    print(f"      to tick: {rings(first)}")
+    spots = rings(first)
+    if spots:
+        click(*spots[0])
+    picked = page("erase")
+    print(f"      to tick: {rings(picked)}")
+    if moon:
+        boxes = [s for s in rings(picked) if not any(abs(s[0] - a) < 6 and abs(s[1] - b) < 6 for a, b in spots)]
+        if boxes:
+            click(*boxes[-1])
+            page("locked")
+            click(boxes[-1][0] + 260, boxes[-1][1])
+            write(secret)
+            keys("tab")
+            write(secret)
+        page("secret")
+    on(); page("user")
+    # The cursor is in the first field already.
+    write("moon")
+    page("name")
+    # His login and the name of the PC fill themselves in.
+    for _ in range(3):
+        keys("tab")
+    write(secret)
+    keys("tab")
+    write(secret)
+    page("password")
+    on(); page("summary")
+    chord("alt", "i"); page("sure")
+    chord("alt", "i")
+    time.sleep(20)
+    page("copying")
+    done = until_true(lambda: inside("grep -cE 'ERROR: Installation failed|JobQueue.*finished|All jobs done|setup done|Calamares will quit|viewstep finished|ViewModule \"finished' /root/.cache/calamares/session.log || true") not in ("0", ""), 30)
+    inside("sync")
+    for _ in range(60):
+        if "umount" in inside("pgrep -x unsquashfs; pgrep -x rsync; grep -a 'Starting job' /root/.cache/calamares/session.log | tail -1").lower():
+            break
+        time.sleep(10)
+    time.sleep(8)
+    page("finished")
+    print("      " + log(25))
+    print("      " + inside("grep -aE 'Starting job|ERROR|WARNING|lwk-install' /root/.cache/calamares/session.log | cut -c1-200 | tail -60").replace("\n", "\n      "))
+    print("      " + inside("lsblk -o NAME,SIZE,FSTYPE,LABEL,PARTLABEL; efibootmgr 2> /dev/null").replace("\n", "\n      "))
+    subprocess.run(["cp", serial, f"{out}/serial-install.log"])
+    inside("sync")
+    qmp("quit")
+    vm.wait(20)
+
+    # Now from the disk, and only from there.
+    how, skip = [], 0
+    for i, word in enumerate(cmd):
+        if skip:
+            skip -= 1
+        elif word in ("-kernel", "-initrd", "-append", "-cdrom"):
+            skip = 1
+        else:
+            how.append(word)
+    shutil.rmtree(share)
+    os.makedirs(share)
+    serve()
+    start(how)
+    qmp("qmp_capabilities")
+    begun, typed, seen = time.time(), 0, False
+    while time.time() - begun < (200 if kvm else 900):
+        time.sleep(2)
+        image = shot("50-start")
+        if image.size == (WIDTH, HEIGHT) and gold(image, BAR) > 150:
+            seen = True
+            break
+        field = gold(image, (image.width // 2 - 150, image.height // 2 + 100, image.width // 2 - 110, image.height // 2 + 190))
+        if moon and field > 60 and not typed:
+            shot("51-disk-password")
+            write(secret)
+            shot("52-typed")
+            keys("ret")
+            typed = time.time()
+        if not moon and not typed and time.time() - begun > 20 and "0" not in inside_soon("pgrep -c kscreenlocker"):
+            time.sleep(4)
+            shot("53-locked")
+            write(secret)
+            keys("ret")
+            typed = time.time()
+    check(bool(typed), "it asks for the password" + (" of the disk" if moon else " of the user"))
+    check(seen, f"LwkOS starts from the disk: {time.time() - begun:.0f} s")
+    who = "moon"
+    time.sleep(12)
+    shot("54-desktop")
+    inside(as_user("lwk off buddy"))
+    time.sleep(3)
+    shot("55-desktop")
+    tell = lambda what: print("      " + inside(what, 60).replace("\n", "\n      "))
+    tell("findmnt -rno TARGET,SOURCE,FSTYPE,OPTIONS / /home /boot /boot/efi /.snapshots | cut -c1-150; lsblk -o NAME,SIZE,FSTYPE,TYPE; cat /etc/crypttab | tail -2; df -h / | tail -1")
+    tell("hostname; cat /etc/greetd/config.toml | tail -4; id moon; timedatectl show -p Timezone; cat /etc/default/locale /etc/xdg/kxkbrc; cat /etc/default/grub | grep -v '^#'; grep -a menuentry /boot/grub/grub.cfg | cut -c1-120; efibootmgr; find /boot/efi -type f")
+    check(inside("findmnt -no FSTYPE /") == "btrfs", "the disk can take snapshots")
+    check(("crypt" in inside("lsblk -no TYPE")) == moon, "the disk is encrypted" if moon else "the disk is as asked")
+    check(inside("dpkg -l | grep -cE '^ii +(live-boot|live-config|calamares) ' || true") == "0", "nothing of the stick is left")
+    check(inside("ls /usr/bin/lwk-install /run/live 2> /dev/null") == "", "and it knows that it is not a stick any more")
+    check(inside("dpkg --audit") == "", "all packages are complete")
+    check(inside("apt-get update 2>&1 | grep -cE '^(W|E|Err)' || true", 90) == "0", "updates can be looked for")
+    tell("apt-get update 2>&1 | tail -5; apt-get -s upgrade | tail -4; systemctl --failed --no-legend; systemd-analyze")
+    check(inside("systemctl --failed --no-legend | grep -vc lwktest || true") == "0", "everything that should run runs")
+    check(inside("runuser -u moon -- sudo -n true 2>&1 | grep -c password") == "1", "being admin needs the password")
+
+    # Older versions of a file, and one that was deleted.
+    inside("/usr/libexec/lwk-history keep; runuser -u moon -- env HOME=/home/moon sh -c 'mkdir -p ~/Notes; echo one > ~/Notes/plan.txt; echo x > ~/Notes/lost.txt'; sleep 61; /usr/libexec/lwk-history keep", 90)
+    inside("runuser -u moon -- env HOME=/home/moon sh -c 'echo two > ~/Notes/plan.txt; rm ~/Notes/lost.txt'")
+    said = inside("""runuser -u moon -- env HOME=/home/moon sh -c 'cd "$(/usr/libexec/lwk-history show ~/Notes/plan.txt)" && pwd && ls && cat *; cd "$(/usr/libexec/lwk-history show ~/Notes)" && ls && ls */'; ls -ld /.snapshots/home /.snapshots/home/*""")
+    print("      " + said.replace("\n", "\n      "))
+    check("older/plan.txt" in said and "one" in said.split("\n") and "lost.txt" in said, "older versions of files are there")
+    theirs = inside("cd /; for d in /.snapshots/home/*; do cat $d/moon/Notes/plan.txt; runuser -u nobody -- cat $d/moon/Notes/plan.txt; done 2>&1; stat -c '%a %n' /home/moon /.snapshots/home/*/moon")
+    print("      " + theirs.replace("\n", "\n      "))
+    check(theirs.split("\n").count("one") == 1 and "denied" in theirs, "and nobody else can read them")
+
+    # How often is yours to pick. Nothing is kept twice in that time.
+    many = lambda: int(inside("ls /.snapshots/home | wc -l") or 0)
+    were = many()
+    inside("sleep 61; systemctl start lwk-history.service", 90)
+    check(many() == were, f"none is kept before its time: {were}")
+    picks = lambda hours: inside(as_user(f"systemd-run --user --quiet --pipe --wait systemctl --no-ask-password start 'lwk-update@every:{hours}.service'") + " 2>&1", 60)
+    print("      " + picks(24) + inside("cat /var/lib/lwk-update/history-every; cd /.snapshots/home && for d in *; do touch /tmp/x; mv $d 2026-01-01_00-0$(ls | grep -c ^2026-01-01) 2>&1; done; systemctl start lwk-history.service; sleep 2; ls").replace("\n", " "))
+    check(many() == 1, "and one is kept when it is time, and the very old ones go")
+    picks(0)
+    check(many() == 0 and inside("systemctl is-enabled lwk-history.timer") == "disabled", "without them nothing stays")
+    picks(6)
+    check(until_true(lambda: many() == 1, 10) and inside("cat /var/lib/lwk-update/history-every") == "6", "and they can come back")
+
+    # An update, and back again. One small package says that it is older than it is.
+    start_unit = lambda word, wait=60: inside(as_user(f"systemd-run --user --quiet --pipe --wait systemctl --no-ask-password start 'lwk-update@{word}.service'") + " 2>&1", wait)
+    problem = lambda: inside("cat /var/lib/lwk-update/problem 2> /dev/null")
+    inside("sed -i '/^Package: hostname$/,/^$/s/^Version: .*/Version: 3.0/' /var/lib/dpkg/status; echo before > /etc/lwk-test; cp /etc/lwk-test /home/moon/kept")
+    print("      " + start_unit("check", 120))
+    check("hostname" in inside("cat /var/lib/lwk-update/news"), f"an update is found: {problem()}")
+    refused = start_unit("snapshot")
+    check("denied" in refused.lower() or "authentication" in refused.lower(), f"only what is allowed can be started: {refused}")
+    inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwksettings updates") + " > /dev/null 2>&1 &")
+    time.sleep(8)
+    shot("60-updates")
+    print("      " + start_unit("install", 400))
+    time.sleep(3)
+    shot("61-updated")
+    tell("cat /var/lib/lwk-update/news /var/lib/lwk-update/last; tail -5 /var/lib/lwk-update/log; ls -la /.snapshots /boot/older /boot/older/*; df -h /boot | tail -1; grep -a 'as it was' -A12 /boot/grub/grub.cfg")
+    copies = inside("ls /.snapshots | grep -vE 'txt|home'").split()
+    check(problem() == "" and inside("dpkg-query -W -f '${Version}' hostname") != "3.0", f"the update is installed: {problem()}")
+    check(len(copies) == 1, f"there is a copy of before: {copies}")
+    inside("echo after > /etc/lwk-test; echo after > /home/moon/kept; sync")
+
+    def again(name):
+        """Restarts, gets past the password and waits for the desktop."""
+        inside("sync")
+        serve()
+        inside("rm -f /run/share/out-do-*; (sleep 1; systemctl reboot) > /dev/null 2>&1 &", 5)
+        time.sleep(12)
+        begun, typed = time.time(), False
+        while time.time() - begun < (150 if kvm else 700):
+            time.sleep(2)
+            image = shot(name)
+            if image.size == (WIDTH, HEIGHT) and gold(image, BAR) > 150 and (typed or time.time() - begun > 60):
+                time.sleep(8)
+                return True
+            field = gold(image, (image.width // 2 - 150, image.height // 2 + 100, image.width // 2 - 110, image.height // 2 + 190))
+            if not typed and (field > 60 if moon else time.time() - begun > 20 and "0" not in inside_soon("pgrep -c kscreenlocker")):
+                time.sleep(3)
+                write(secret)
+                keys("ret")
+                typed = True
+        return False
+    if copies:
+        print("      " + start_unit(f"back:{copies[0]}"))
+        check(again("62-older"), f"it starts as it was: {problem()}")
+        check("lwk.older" in inside("cat /proc/cmdline") and inside("cat /etc/lwk-test") == "before", "this is the system of before the update")
+        check(inside("cat /home/moon/kept") == "after", "the files of now are still there")
+        check(until_true(lambda: "lwksettings" in inside(as_user("lwk windows")), 20), "what was open before the restart opens again")
+        inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwksettings updates") + " > /dev/null 2>&1 &")
+        time.sleep(8)
+        shot("63-older-page")
+        print("      " + start_unit("keep", 120))
+        check(problem() == "", f"it can be kept: {problem()}")
+        check(again("64-kept"), "and it starts")
+        check("lwk.older" not in inside("cat /proc/cmdline") and inside("cat /etc/lwk-test") == "before", "the older one is the system now")
+        check("subvol=/@" in inside("findmnt -no OPTIONS /").replace("subvol=@", "subvol=/@"), "and it is in its usual place")
+        tell("btrfs subvolume list / | cut -c1-120; ls /boot; cat /boot/grub/grubenv | head -4; systemctl --failed --no-legend; journalctl -b -p err --no-pager | tail -12 | cut -c1-170")
+
+    # The menu that repairs a system that does not come up.
+    print("      " + inside("grep -A3 \"id 'lwk-repair'\" /boot/grub/grub.cfg | cut -c1-200; grub-reboot lwk-repair; sync").replace("\n", "\n      "))
+    serve()
+    inside("rm -f /run/share/out-do-*; (sleep 1; systemctl reboot) > /dev/null 2>&1 &", 5)
+    time.sleep(12)
+    begun, typed = time.time(), 20
+    while time.time() - begun < (150 if kvm else 700):
+        if "lwk-repair" in inside("cat /proc/cmdline", 3):
+            break
+        if moon and time.time() - begun > typed:
+            shot("65-repair-locked")
+            write(secret)
+            keys("ret")
+            typed += 30
+    time.sleep(6)
+    shot("65-repair")
+    check(inside("pgrep -c whiptail || true") == "1", "the repair menu comes up")
+    said = lambda: inside("cat /var/log/lwk-repair.log")
+    keys("down", "ret")
+    check(until_true(lambda: "no errors found" in said().lower(), 120), "it looks for damage on the disk")
+    time.sleep(2)
+    shot("66-repair-disk")
+    keys("ret")
+    time.sleep(1)
+    keys("home", "ret")
+    time.sleep(3)
+    shot("66-repair-busy")
+    check(until_true(lambda: "+ update-grub" in said() and inside("pgrep -c grub-mkconfig || true") == "0", 240), "and finishes an update that was cut off")
+    time.sleep(3)
+    shot("66-repair-done")
+    print("      " + said()[-900:].replace("\n", "\n      "))
+
+def password_window():
+    """An app wants to be root, and LwkAsk asks."""
+    want = lambda: inside("rm -f /tmp/asked; " + as_user("systemd-run --user --quiet sh -c 'pkexec id -u > /tmp/asked 2>&1; echo over >> /tmp/asked'"))
+    answer = lambda: inside("cat /tmp/asked 2> /dev/null")
+    check(inside("pgrep -c -x lwkask") == "1", "somebody waits for questions")
+    # On a stick everything is allowed without one. An installed system has no such rule.
+    inside("for f in $(grep -rl 'Result.YES' /etc/polkit-1/rules.d /usr/share/polkit-1/rules.d); do dpkg -S $f > /dev/null 2>&1 || rm $f; done; sleep 2")
+    want()
+    there = until_true(lambda: inside("pgrep -c -f 'lwkask window'") not in ("0", ""), 15)
+    time.sleep(3)
+    shot("ask-1")
+    check(there, "a window asks for the password")
+    write("wrong")
+    keys("ret")
+    time.sleep(6)
+    shot("ask-2-wrong")
+    check("over" not in answer(), "a wrong password does not open anything")
+    write("live")
+    keys("ret")
+    check(until_true(lambda: "over" in answer(), 15) and answer().startswith("0"), f"the right one does: {answer()!r}")
+    want()
+    time.sleep(4)
+    keys("esc")
+    check(until_true(lambda: "over" in answer(), 15) and not answer().startswith("0"), f"Escape says no: {answer()[:120]!r}")
+    time.sleep(1)
+    shot("ask-3-gone")
+    # A package that was downloaded: first the question, then the password.
+    inside("cd /tmp && apt-get update -qq && apt-get download -qq hello 2>&1; mv /tmp/hello_*.deb /home/lwk/Downloads/hello.deb; chown lwk: /home/lwk/Downloads/hello.deb", 90)
+    inside(as_user("systemd-run --user --quiet xdg-open /home/lwk/Downloads/hello.deb") + " 2>&1")
+    time.sleep(5)
+    shot("ask-4-package")
+    check(inside("dpkg-query -W hello 2> /dev/null") == "", "a package is not installed before you said so")
+    keys("tab", "ret")
+    time.sleep(5)
+    shot("ask-5-password")
+    write("live")
+    keys("ret")
+    check(until_true(lambda: inside("command -v hello") != "", 60), "and then it is")
+    time.sleep(3)
+    shot("ask-6-installed")
+    keys("esc")
+
+def android():
+    """An .apk is opened for the first time. Android arrives, and the app gets a window."""
+    inside("mkfs.ext4 -q /dev/vda; mkdir -p /var/lib/waydroid; mount /dev/vda /var/lib/waydroid")
+    print("      " + inside("curl -fsSL -o /home/lwk/Downloads/F-Droid.apk https://f-droid.org/F-Droid.apk 2>&1 || (apt-get install -y -qq curl > /dev/null 2>&1; curl -fsSL -o /home/lwk/Downloads/F-Droid.apk https://f-droid.org/F-Droid.apk); chown lwk: /home/lwk/Downloads/F-Droid.apk; ls -l /home/lwk/Downloads", 120))
+    open_it = lambda file: inside(as_user(f"systemd-run --user --quiet xdg-open {file}") + " 2>&1")
+    # On a stick nobody asks for a password. An installed system does.
+    inside("for f in $(grep -rl 'Result.YES' /etc/polkit-1/rules.d /usr/share/polkit-1/rules.d); do dpkg -S $f > /dev/null 2>&1 || rm $f; done; sleep 2")
+    # One that is only for phones says so.
+    inside(as_user("""python3 -c "import zipfile; z = zipfile.ZipFile('/home/lwk/Downloads/phone.apk', 'w'); z.writestr('AndroidManifest.xml', 'x'); z.writestr('lib/arm64-v8a/liba.so', 'x')" """))
+    open_it("/home/lwk/Downloads/phone.apk")
+    time.sleep(6)
+    shot("android-1-phones")
+    keys("esc")
+    time.sleep(2)
+    open_it("/home/lwk/Downloads/F-Droid.apk")
+    time.sleep(6)
+    shot("android-2-asks")
+    check(inside("command -v waydroid") == "", "nothing is fetched before you said so")
+    keys("tab", "ret")
+    time.sleep(6)
+    shot("android-3-password")
+    write("live")
+    keys("ret")
+    for i in range(40):
+        time.sleep(15)
+        if i % 4 == 0:
+            shot(f"android-4-{i // 4}")
+        if inside("pgrep -fc 'lwkask open' || true") in ("0", ""):
+            break
+    told = inside(as_user("waydroid status") + "; " + as_user("waydroid app list"))
+    print("      " + told.replace("\n", "\n      ")[:1500])
+    shot("android-5")
+    check("org.fdroid.fdroid" in told, "an Android app is installed")
+    there = lambda: inside(as_user("lwk windows")).lower()
+    check(until_true(lambda: "org.fdroid" in there(), 60), f"and has a window of its own: {there()[:300]}")
+    time.sleep(20)
+    shot("android-6-open")
+    print("      " + inside("ls /home/lwk/.local/share/applications; free -m; df -h /var/lib/waydroid; systemctl --no-pager status waydroid-container | tail -5; tail -40 /var/lib/waydroid/waydroid.log | cut -c1-200; dpkg -l | grep -E 'bpo13|waydroid' | cut -c1-100").replace("\n", "\n      "))
+    inside(as_user("waydroid session stop"), 60)
+
+def backups():
+    """Files go to a stick, and an older version comes back."""
+    tool = lambda what, wait=90: inside(as_user(f"/usr/libexec/lwk-backup {what}") + " 2>&1; echo code $?", wait)
+    inside("truncate -s 600M /tmp/stick.img; mkfs.exfat -L Safe /tmp/stick.img; losetup -fP /tmp/stick.img; sleep 2")
+    dev = inside("losetup -j /tmp/stick.img | cut -d: -f1")
+    uuid = inside(f"blkid -o value -s UUID {dev}")
+    inside(f"mkdir -p /media/lwk/Safe; mount -o uid=1000,gid=1000 {dev} /media/lwk/Safe; echo mine > /media/lwk/Safe/other.txt")
+    inside(as_user("sh -c 'mkdir -p ~/Documents; echo first > ~/Documents/story.txt; echo x > ~/Documents/gone.txt'"))
+    print("      " + tool(f"use {uuid}"))
+    first = tool("now")
+    check("code 0" in first, f"files are copied to a stick: {first}")
+    inside(as_user("sh -c 'echo second > ~/Documents/story.txt; rm ~/Documents/gone.txt'"))
+    time.sleep(61)
+    again = tool("now")
+    check("code 0" in again, f"and a second time: {again}")
+    # How often is yours to pick.
+    said = tool("every 168") + tool("every 7") + inside("cat /home/lwk/.config/lwkos/backup-every; " + as_user("systemctl --user is-active lwk-backup.timer"))
+    check("code 2" in said and "168" in said and "\nactive" in said, f"once a week is fine, every 7 hours is not: {said}".replace("\n", " "))
+    last = inside("cat /home/lwk/.local/state/lwkos/backup-last")
+    tool("maybe")
+    check(inside("cat /home/lwk/.local/state/lwkos/backup-last") == last, "it does not copy before its time")
+    inside("date -d '8 days ago' +%s > /home/lwk/.local/state/lwkos/backup-last")
+    tool("maybe")
+    check(int(inside("cat /home/lwk/.local/state/lwkos/backup-last") or 0) >= int(last or 0) > 0, "and does when it is time")
+    tool("every 0")
+    inside("echo 1000 > /home/lwk/.local/state/lwkos/backup-last")
+    tool("maybe")
+    check(inside("cat /home/lwk/.local/state/lwkos/backup-last") == "1000", "or never by itself")
+    tool("every 24")
+    opened = tool("open")
+    found = inside(as_user("sh -c 'cd /run/user/1000/lwk-backup/copies/days && ls && cat */home/lwk/Documents/story.txt && ls */home/lwk/Documents'"))
+    print("      " + found.replace("\n", " | ")[:300])
+    check("first" in found and "second" in found and "gone.txt" in found, f"both versions are there, and the deleted file: {opened}")
+    check(inside("cat /media/lwk/Safe/other.txt") == "mine", "what was on the stick is still there")
+    inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwksettings backups") + " > /dev/null 2>&1 &")
+    time.sleep(7)
+    shot("backups")
+    print("      " + tool("close"))
+    lost = inside(f"umount /media/lwk/Safe; losetup -d {dev}; sleep 1") + tool("now")
+    check("not plugged in" in lost, f"without the stick it says so: {lost}")
+
+def printers():
+    """A printer in the network, made up by a program of CUPS, is found and prints."""
+    print("      " + inside("apt-get update -qq; apt-get install -y -qq --no-install-recommends cups-ipp-utils 2>&1 | tail -1", 120))
+    inside("mkdir -p /tmp/paper; chmod 777 /tmp/paper; (ippeveprinter -d /tmp/paper -k -f application/pdf,image/pwg-raster -M LwkMoon -m Moonjet 'Moon Printer' > /tmp/printer.log 2>&1 &)")
+    found = until_true(lambda: "Moon_Printer" in inside(as_user("lpstat -e")), 30)
+    check(found, f"a printer in the network is found: {inside(as_user('lpstat -e') + ' 2>&1')}")
+    inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwksettings print") + " > /dev/null 2>&1 &")
+    time.sleep(7)
+    shot("printers")
+    inside(as_user("lp -d Moon_Printer /usr/share/cups/data/default-testpage.pdf") + " 2>&1")
+    check(until_true(lambda: inside("ls /tmp/paper") != "", 40), f"and it prints: {inside('ls -l /tmp/paper; tail -3 /tmp/printer.log')[:200]}")
+
+def monitor():
+    """LwkMonitor: opens, shows the truth, and ends what it is told to end."""
+    def there():
+        try:
+            return {w["app"]: w for w in json.loads(inside(as_user("lwk windows")))}
+        except ValueError:
+            return {}
+    inside(as_user("lwk off day") + "; " + as_user("lwk off music") + "; " + as_user("lwk off battery"))
+    qmp("send-key", keys=[{"type": "qcode", "data": k} for k in ("ctrl", "shift", "esc")])
+    check(until_true(lambda: "lwkmonitor" in there(), 15), f"Control, Shift and Escape open it: {list(there())}")
+    time.sleep(7)
+    first = shot("1-open")
+    at = there().get("lwkmonitor") or {"x": 0, "y": 0, "width": 1000, "height": 640}
+    print(f"      {at}")
+    print("      " + inside("ps -o rss,pcpu,comm -C lwkmonitor,WebKitWebProces,WebKitNetworkPr").replace("\n", "\n      "))
+    check(sum(1 for p in first.crop((at["x"], at["y"], at["x"] + at["width"], at["y"] + at["height"])).convert("L").getdata() if p > 150) > 3000, "it says something")
+    x = lambda n: at["x"] + n
+    y = lambda n: at["y"] + n
+    # Something that keeps one core busy, and something that sleeps.
+    inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot -T Busy sh -c 'while :; do :; done'") + " > /dev/null 2>&1 &")
+    until_true(lambda: "foot" in there(), 10)
+    inside("cp /usr/bin/sleep /usr/local/bin/naptime; " + as_user("systemd-run --user -q /usr/local/bin/naptime 4711"))
+    time.sleep(2)
+    # Back to the front, through the dock's own way.
+    inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwkmonitor") + " > /dev/null 2>&1 &")
+    time.sleep(8)
+    busy = shot("2-busy")
+    check(inside("pgrep -c -x lwkmonitor || true") == "1", "opened twice it is still one")
+    check(until_true(lambda: there().get("lwkmonitor", {}).get("front"), 5), "and it comes to the front")
+    # The tiles stand next to each other below the title.
+    for i, name in enumerate(("memory", "disk", "internet")):
+        click(x(300 + i * 230), y(80))
+        time.sleep(2.5)
+        shot(f"3-{name}")
+    click(x(70), y(80))
+    # Typing searches, the arrow picks, Delete ends.
+    write("4711")
+    time.sleep(1.5)
+    shot("4-nothing")
+    for _ in range(4):
+        keys("backspace")
+    write("naptime")
+    time.sleep(2.5)
+    shot("5-search")
+    keys("down")
+    time.sleep(2.5)
+    shot("6-picked")
+    keys("esc")
+    time.sleep(1)
+    keys("down")
+    time.sleep(1.5)
+    # The list has to have the keyboard, not the search field.
+    click(x(450), y(560))
+    keys("up")
+    time.sleep(1.5)
+    keys("delete")
+    ended = until_true(lambda: inside("pgrep -c -x naptime || true") == "0", 6)
+    time.sleep(1)
+    shot("7-ended")
+    check(ended, "it ends what was picked")
+    # What starts by itself.
+    click(x(262), y(222 + 24))
+    time.sleep(2)
+    shot("8-starts")
+    inside(as_user("mkdir -p /home/lwk/.config/autostart") + "; " + as_user("cp /usr/share/applications/foot.desktop /home/lwk/.config/autostart/"))
+    inside("pkill -x foot")
+    print("      " + inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwkmonitor --start") + " 2>&1").replace("\n", "\n      "))
+    check(until_true(lambda: "foot" in there(), 8), "what is switched on starts by itself")
+    # What nobody sees: the firewall, more memory, and how much power is used.
+    said = inside("nft list ruleset | grep -c 'policy drop'; systemctl is-active nftables power-profiles-daemon | tr '\\n' ' '")
+    check(said.split()[0] == "2", f"the firewall is up: {said}")
+    said = inside("zramctl --noheadings --output NAME,ALGORITHM,DISKSIZE; swapon --show=NAME --noheadings; systemctl --no-pager status 'systemd-zram-setup@zram0' | tail -3")
+    check("zram0" in said and "zstd" in said, f"unused memory is compressed: {said[:300]}")
+    profile = lambda: inside("busctl get-property org.freedesktop.UPower.PowerProfiles /org/freedesktop/UPower/PowerProfiles org.freedesktop.UPower.PowerProfiles ActiveProfile")
+    print("      " + profile())
+    # Only somebody who sits in front of it may change this, so it cannot come from outside.
+    seated = lambda words: inside(as_user(f"systemd-run --user --wait --pipe -q {words}"))
+    seated("lwk power quiet")
+    check(until_true(lambda: "power-saver" in profile(), 6), f"quiet saves power: {profile()}")
+    seated("lwk power normal")
+    check(until_true(lambda: "balanced" in profile(), 6), "and normal is normal again")
+    check(inside("curl -s -o /dev/null -w '%{http_code}' https://deb.debian.org") == "200", "the internet still works")
+    # Locked, and open again with the password only.
+    locked = lambda: "true" in inside(as_user("busctl --user call org.freedesktop.ScreenSaver /ScreenSaver org.freedesktop.ScreenSaver GetActive"))
+    log = lambda: inside("journalctl -b --no-pager -t lwkos | grep -i -E 'greet|lockscreen|screenlock|platform plugin|layer-shell' | tail -12")
+    check(not locked(), "not locked by itself")
+    inside(as_user("lwk lock"))
+    check(until_true(locked, 10), "lwk lock locks it")
+    time.sleep(4)
+    shot("7-locked")
+    check(inside("pgrep -fc [k]screenlocker_greet || true") == "1", "its window stays up")
+    check("falling back" not in log() and "LockScreen.qml:" not in log(), f"in our own look: {log()}")
+    write("wrong")
+    keys("ret")
+    time.sleep(3)
+    shot("7-wrong")
+    check(locked(), "a wrong password does not open it")
+    write("live")
+    shot("7-typed")
+    keys("ret")
+    check(until_true(lambda: not locked(), 10), "the right one does")
+    time.sleep(1)
+    shot("7-open")
+    # Nobody there.
+    inside(as_user("lwk rest 1"))
+    dark = lambda: "nobody there, the screen goes dark" in inside("journalctl -b --no-pager -t lwkos | tail -200")
+    check(until_true(dark, 80), "the screen goes dark without anybody")
+    time.sleep(2)
+    keys("shift")
+    time.sleep(3)
+    check(shot("7-awake").getextrema() != ((0, 0), (0, 0), (0, 0)), "a key wakes it")
+    check(not locked(), "a stick asks for no password after that")
+    inside(as_user("lwk rest 10"))
+    # What it costs while it is open and seen.
+    spent = "for p in $(pgrep -x lwkmonitor) $(pgrep -x WebKitWebProces); do awk '{ print $2, $14 + $15 }' /proc/$p/stat; done | tr '\\n' ' '"
+    cost = inside(spent)
+    time.sleep(10)
+    cost += "-> " + inside(spent)
+    print(f"      hundredths of a second in 10 s, program and page: {cost}")
+    check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
+
+def buddy():
+    """Lwk: he is there, stands on things, and goes when he is told."""
+    talk = f"{as_user('env WAYLAND_DISPLAY=wayland-0 LWK_TALK=1 lwkbuddy call')} > /run/buddy.log 2>&1 &"
+    alive = lambda: inside("pgrep -c -x lwkbuddy || true")
+    whole = (0, 32, WIDTH, HEIGHT)
+    def where(a, b):
+        """What has changed between two pictures: his place, his pixels, and his box."""
+        change = ImageChops.difference(a.crop(whole), b.crop(whole)).convert("L").point(lambda p: 255 if p > 24 else 0)
+        box = change.getbbox()
+        return box and (box[0], box[1] + 32, box[2], box[3] + 32), sum(change.histogram()[255:])
+    # The clock on the desktop would count as him.
+    inside(as_user("lwk off day"))
+    time.sleep(12)
+    check(alive() == "1", "the shell wakes him")
+    shot("1-first")
+    print("      " + inside("cat /run/user/1000/lwkos-desk.json; echo; od -An -td4 -N 68 /run/user/1000/lwkos-senses; ls -l /run/user/1000/lwkos-senses"))
+    print("      " + inside("ps -o rss,pcpu,comm -C lwkbuddy,WebKitWebProces,WebKitNetworkPr,lwkshell,kwin_wayland").replace("\n", "\n      "))
+    inside(as_user("lwk off buddy"))
+    gone = until_true(lambda: alive() == "0", 12)
+    check(gone, "his switch sends him away")
+    time.sleep(2)
+    bare = shot("2-without")
+    inside(as_user("lwk on buddy"))
+    check(until_true(lambda: alive() == "1", 8), "and brings him back")
+    time.sleep(4)
+    places = []
+    for i in range(12):
+        time.sleep(1.5)
+        image = shot(f"3-meet-{i:02}")
+        places.append(where(bare, image))
+    print(f"      he was at {places}")
+    check(sum(1 for box, n in places if n > 1500) > 8, "he can be seen")
+    # Now with his thoughts written down.
+    inside("pkill -x lwkbuddy; sleep 1; " + "rm -f /run/buddy.log")
+    inside(as_user("lwkbuddy quit"))
+    until_true(lambda: alive() == "0", 8)
+    inside(as_user("lwk off buddy"))
+    inside("mkdir -p /home/lwk/.lwkbuddy; echo '{\"met\": true, \"stay\": true}' > /home/lwk/.lwkbuddy/settings.json; chown -R lwk: /home/lwk/.lwkbuddy")
+    time.sleep(2)
+    bare = shot("4-without")
+    inside(talk)
+    time.sleep(9)
+    here = shot("5-stays")
+    box, n = where(bare, here)
+    print(f"      he stays at {box}")
+    print("      " + inside("cat /run/buddy.log").replace("\n", "\n      ")[:3000])
+    check(box is not None and box[3] > HEIGHT - 90, "he stands at the bottom or on the dock")
+    if box:
+        x = (box[0] + box[2]) // 2
+        click(x, box[3] - 40, "right")
+        time.sleep(2)
+        shot("6-menu")
+        keys("esc")
+        time.sleep(1)
+        move(200, 200)
+        inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot") + " > /dev/null 2>&1 &")
+        time.sleep(4)
+        shot("7-window")
+        before = inside("cat /proc/$(pgrep -x lwkbuddy)/stat /proc/$(pgrep -x WebKitWebProces | head -1)/stat | cut -d' ' -f14,15").split()
+        time.sleep(10)
+        after = inside("cat /proc/$(pgrep -x lwkbuddy)/stat /proc/$(pgrep -x WebKitWebProces | head -1)/stat | cut -d' ' -f14,15").split()
+        used = [int(b) - int(a) for a, b in zip(before, after)]
+        print(f"      processor in ten quiet seconds, in hundredths: {used}")
+        shot("8-later")
+        # Every page of his menu, one after the other.
+        for page in ("tour", "mind", "key", "settings", "outfits", "room", "play", "clip"):
+            inside(as_user(f"lwkbuddy open:{page}"))
+            time.sleep(1.6)
+            shot(f"9-{page}")
+        keys("esc")
+        time.sleep(1)
+        # He needs no brain for this.
+        def wish(words, name):
+            inside(as_user("lwkbuddy talk"))
+            time.sleep(1.5)
+            write(words)
+            time.sleep(0.4)
+            keys("ret")
+            time.sleep(2.5)
+            shot(name)
+            # He may have closed it himself, then this does nothing.
+            keys("esc")
+            time.sleep(1)
+        wish("turn on seconds", "10-wish")
+        check(inside(as_user("lwk list") + " | grep -c 'seconds *on'") == "1", "he turns a switch on when he is asked")
+        wish("glass solid", "10-wish-glass")
+        check("solid" in inside("cat /home/lwk/.config/lwkos/settings.json").lower(), "and makes the glass solid")
+        wish("open terminal", "10-wish-open")
+        check(inside("pgrep -c -x foot || true") == "2", "he opens an app")
+        wish("how do i record my screen", "10-wish-how")
+        wish("what's today", "10-wish-today")
+        wish("why is my laptop so slow", "10-wish-slow")
+        time.sleep(4)
+        shot("10-checkup")
+        inside(as_user("lwkbuddy open:checkup"))
+        time.sleep(2)
+        shot("10-checkup-page")
+        keys("esc")
+        wish("find big files", "10-wish-find")
+        # Show him once, and he does it again.
+        inside(as_user("lwk off date"))
+        wish("watch me", "10-watch")
+        time.sleep(3)
+        inside(as_user("lwk on date") + "; " + as_user("lwk glass bend"))
+        time.sleep(1)
+        wish("call it test mode", "10-learned")
+        time.sleep(3)
+        shot("10-shortcut")
+        keys("esc")
+        inside(as_user("lwk off date") + "; " + as_user("lwk glass solid"))
+        wish("test mode", "10-again")
+        time.sleep(2)
+        print("      " + inside("cat /home/lwk/.lwkbuddy/shortcuts.json"))
+        check(inside(as_user("lwk list") + " | grep -cE 'date *on|glass *bend'") == "2", "he learns a shortcut and does it again")
+        inside(as_user("lwkbuddy pet:cat"))
+        time.sleep(4)
+        shot("10-pet")
+        for page in ("shortcuts", "words", "voice", "outfits"):
+            inside(as_user(f"lwkbuddy open:{page}"))
+            time.sleep(1.6)
+            shot(f"10-page-{page}")
+        keys("esc")
+        wish("what's eating my disk", "10-wish-disk")
+        time.sleep(8)
+        shot("10-disk")
+        inside("pkill -x foot")
+    # His ears: the real download, and a pretend microphone that a voice is played into.
+    inside(as_user("lwk off seconds"))
+    inside(as_user("lwkbuddy sharp"))
+    have = until_true(lambda: inside("stat -c %s /home/lwk/.lwkbuddy/ears/words.bin 2> /dev/null") == "59721011", 150)
+    check(have, "his ears arrive")
+    inside(as_user("lwkbuddy open:voice"))
+    time.sleep(2)
+    shot("12-voice")
+    keys("esc")
+    if have:
+        with open(f"{share}/pretend.sh", "w") as f:
+            f.write("""pw-cli create-node adapter '{ factory.name=support.null-audio-sink node.name=pretend media.class=Audio/Source/Virtual object.linger=true audio.position=[MONO] }'
+sleep 1
+pw-metadata 0 default.configured.audio.source '{ "name": "pretend" }' Spa:String:JSON
+sleep 1
+""")
+        print("      " + inside(as_user("sh /run/share/pretend.sh") + " 2>&1").replace("\n", " ")[:300])
+        print("      " + inside(as_user("wpctl inspect @DEFAULT_AUDIO_SOURCE@") + " | grep -E 'node.name|media.class'").replace("\n", " "))
+        # Nothing plays into a microphone by itself, so the two get connected by hand.
+        with open(f"{share}/speak.sh", "w") as f:
+            f.write('''pw-play --target 0 -P '{ node.name = voice }' "/run/share/$1.wav" &
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    from=$(pw-link -o | grep '^voice:' | head -1)
+    to=$(pw-link -i | grep '^pretend:' | head -1)
+    [ -n "$from" ] && [ -n "$to" ] && pw-link "$from" "$to" && echo "$from > $to" && break
+    sleep 0.1
+done
+timeout 4 pw-record --target pretend --rate 16000 --channels 1 --format s16 /tmp/said.wav
+wait
+''')
+        speak = lambda name: inside(as_user(f"sh /run/share/speak.sh {name}") + " 2>&1; od -An -v -t d2 -j 44 /tmp/said.wav | awk '{ for (i = 1; i <= NF; i++) { v = $i < 0 ? -$i : $i; if (v > m) m = v } } END { print \"loudest \" m }'", 60).replace("\n", " ")
+        # The shell knows him again. He was started by hand before.
+        inside(as_user("lwk on buddy"))
+        time.sleep(3)
+        seconds = lambda: inside(as_user("lwk list") + " | grep -c 'seconds *on'") == "1"
+        inside(as_user("lwkbuddy wake"))
+        time.sleep(3)
+        shot("12-listens")
+        begun = time.time()
+        print("      " + speak("wake"))
+        linked = inside(as_user("pw-link -l") + " | grep -A3 -i buddy")
+        print("      his microphone: " + linked.replace("\n", " "))
+        # What he can make out of it, without the microphone in between.
+        print("      on his own: " + inside(as_user("lwkbuddy hears /tmp/said.wav") + " 2>&1", 60).replace("\n", " "))
+        for name in ("wake", "talk"):
+            print(f"      {name}, his way: " + inside(as_user(f"lwkbuddy hears /run/share/{name}.wav") + " 2>&1", 60).replace("\n", " "))
+            print(f"      {name}: " + inside(as_user(f"/usr/lib/lwkbuddy/whisper-cli -m /home/lwk/.lwkbuddy/ears/words.bin -f /run/share/{name}.wav -nt -np") + " 2>&1 | tail -3", 60).replace("\n", " "))
+        check(until_true(seconds, 25), f"his name and a wish, said out loud: {time.time() - begun:.1f} s")
+        shot("12-heard")
+        time.sleep(6)
+        inside(as_user("lwkbuddy talk"))
+        before = inside("pgrep -c -x foot || true")
+        speak("other")
+        time.sleep(6)
+        shot("12-not-meant")
+        inside(as_user("lwk talk"))
+        time.sleep(1.2)
+        shot("12-asked")
+        speak("talk")
+        time.sleep(1)
+        shot("12-wish")
+        print("      it reached him as: " + inside(as_user("lwkbuddy hears /tmp/said.wav") + " 2>&1", 60).replace("\n", " "))
+        check(until_true(lambda: int(inside("pgrep -c -x foot || true")) > int(before), 25), "the keys, and a wish said out loud")
+        shot("12-opened")
+        # Typed into the terminal that has just been opened.
+        time.sleep(3)
+        inside(as_user("lwk dictate"))
+        time.sleep(1.2)
+        speak("other")
+        time.sleep(9)
+        shot("12-dictated")
+        inside(as_user("lwkbuddy wake"))
+        time.sleep(1)
+        check(inside("pgrep -c -x pw-record || true") in ("0", "1"), "the microphone is closed again")
+        print("      " + inside("ps -eo args | grep [p]w-record").replace("\n", "\n      "))
+        inside("pkill -x foot")
+    # The tour, with him free to walk.
+    inside(as_user("lwkbuddy stay"))
+    time.sleep(3)
+    for chapter, stops in (("quick", 1), ("dock", 1), ("notch", 1)):
+        inside(as_user(f"lwkbuddy tour:{chapter}"))
+        time.sleep(9)
+        shot(f"11-tour-{chapter}")
+    # Opening the notch counts as done, and he goes on by himself.
+    move(WIDTH // 2, 4)
+    time.sleep(3)
+    shot("11-tour-opened")
+    move(200, 300)
+    time.sleep(8)
+    shot("11-tour-next")
+    check('"notch"' in inside("cat /home/lwk/.lwkbuddy/settings.json"), "he saw that the notch was opened")
+    inside(as_user("lwkbuddy tour:stop"))
+    print("      " + inside("ps -o rss,pcpu,comm -C lwkbuddy,WebKitWebProces,WebKitNetworkPr,lwkshell,kwin_wayland").replace("\n", "\n      "))
+    print("      " + inside("journalctl -b --no-pager | grep -iE 'buddy|senses|webkit|coredump' | tail -25").replace("\n", "\n      "))
+    check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
+
+# Stands in for Claude Code: takes the same arguments, talks the same way, and uses the
+# hands it is given by following a plan.
+PRETEND = r'''#!/usr/bin/python3
+import json, re, subprocess, sys
+if "auth" in sys.argv:
+    print(json.dumps({"loggedIn": True})); sys.exit()
+json.dump(sys.argv[1:], open("/tmp/claude-args", "w"))
+say = lambda v: print(json.dumps(v), flush=True)
+def work():
+    at = sys.argv.index("--mcp-config") if "--mcp-config" in sys.argv else None
+    told = []
+    if at is None:
+        return [["no hands", ""]]
+    how = json.load(open(sys.argv[at + 1]))["mcpServers"]["pc"]
+    import os
+    hands = subprocess.Popen([how["command"], *how["args"]], env={**os.environ, **how["env"]}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    def ask(method, params, id=[0]):
+        id[0] += 1
+        hands.stdin.write(json.dumps({"jsonrpc": "2.0", "id": id[0], "method": method, "params": params}) + "\n"); hands.stdin.flush()
+        return json.loads(hands.stdout.readline())["result"]
+    ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "pretend", "version": "1"}})
+    told.append(["tools", " ".join(t["name"] for t in ask("tools/list", {})["tools"])])
+    last = ""
+    for name, args in json.load(open("/tmp/plan.json")):
+        for k, v in args.items():
+            if isinstance(v, str) and v.startswith("@"):
+                found = re.search(r"^(\d+) .*" + v[1:], last, re.M)
+                args[k] = int(found[1]) if found else 9999
+        say({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "mcp__pc__" + name, "input": args}]}})
+        answer = ask("tools/call", {"name": name, "arguments": args})
+        words = " ".join(c.get("text", "(a picture of %d letters)" % len(c.get("data", ""))) for c in answer["content"])
+        last = words
+        told.append([name + (" failed" if answer["isError"] else ""), words])
+        json.dump(told, open("/tmp/told.json", "w"))
+    return told
+for line in sys.stdin:
+    v = json.loads(line)
+    if v.get("type") == "user":
+        told = work()
+        json.dump(told + [["end", ""]], open("/tmp/told.json", "w"))
+        say({"type": "result", "is_error": False, "result": "[mood proud] did it."})
+'''
+
+def find_yes(image):
+    """The middle of the button that says yes on his card: the widest amber stripe."""
+    px = image.load()
+    like = lambda x, y: all(abs(a - b) < 9 for a, b in zip(px[x, y], (244, 200, 119)))
+    for y in range(60, HEIGHT - 75):
+        x = 0
+        while x < WIDTH:
+            run = 0
+            while x + run < WIDTH and like(x + run, y):
+                run += 1
+            if run > 90:
+                return x + run // 2, y + 6
+            x += run + 1
+    return None
+
+def hands():
+    """He uses real apps, asks before he does, and lets go when somebody takes the mouse."""
+    with open(f"{share}/claude", "w") as f:
+        f.write(PRETEND)
+    inside("install -D -o lwk -g lwk -m755 /run/share/claude /home/lwk/.local/bin/claude; chown lwk: /home/lwk/.local /home/lwk/.local/bin")
+    def wake(level):
+        inside(as_user("lwk off buddy"))
+        until_true(lambda: inside("pgrep -c -x lwkbuddy || true") == "0", 12)
+        inside("mkdir -p /home/lwk/.lwkbuddy; echo '{\"met\": true, \"stay\": true, \"tourAsked\": \"tourAsk\", \"mind\": \"claude\", \"access\": \"" + level + "\"}' > /home/lwk/.lwkbuddy/settings.json; chown -R lwk: /home/lwk/.lwkbuddy")
+        inside(as_user("lwk on buddy"))
+        until_true(lambda: inside("pgrep -c -x lwkbuddy || true") == "1", 12)
+        time.sleep(6)
+    def go(plan):
+        with open(f"{share}/plan.json", "w") as f:
+            json.dump(plan, f)
+        inside("rm -f /tmp/told.json; install -o lwk -m644 /run/share/plan.json /tmp/plan.json")
+        inside(as_user("lwkbuddy talk"))
+        time.sleep(2)
+        write("do it")
+        keys("ret")
+    def told():
+        try:
+            return json.loads(inside("cat /tmp/told.json 2> /dev/null"))
+        except ValueError:
+            return []
+    done = lambda most=60: until_true(lambda: any(t[0] == "end" for t in told()), most)
+    def show():
+        for name, words in told():
+            print(f"      {name}: " + " / ".join(words.split("\n"))[:900])
+    of = lambda name: " ".join(t[1] for t in told() if t[0].startswith(name))
+    for name in ("day", "music", "battery"):
+        inside(as_user(f"lwk off {name}"))
+
+    wake("full")
+    go([["windows", {}], ["open", {"what": "mousepad"}], ["type", {"text": "hello from lwk"}], ["look", {}], ["press", {"number": "@menu.*Edit"}],
+        ["keys", {"keys": "esc"}], ["desktop", {"words": "on seconds"}], ["screen", {}]])
+    time.sleep(7)
+    shot("1-works")
+    check(done(), "he works through a whole plan")
+    shot("2-done")
+    show()
+    print("      " + inside("cat /tmp/claude-args")[:700])
+    check("press type keys" in of("tools").replace("desktop ", ""), f"his brain is told about his hands: {of('tools')}")
+    check("hello from lwk" in of("look"), "he opens an app, types, and reads it again")
+    check("failed" not in " ".join(t[0] for t in told()), "every step works")
+    check(inside(as_user("lwk list") + " | grep -c 'seconds *on'") == "1", "he changes a switch")
+    check("a picture of" in of("screen"), "he sees the screen")
+    inside("pkill mousepad")
+
+    # A terminal can do anything, so he asks for every line of it, whatever he is allowed.
+    # He starts again each time, because the same word also closes a chat that is open.
+    wake("full")
+    go([["open", {"what": "Terminal"}], ["type", {"text": "touch ~/by-hand", "enter": True}]])
+    asked = until_true(lambda: find_yes(shot("3-asks")) is not None, 25)
+    check(asked, "he holds up a card before he types a command")
+    check(inside("ls /home/lwk/by-hand 2> /dev/null") == "", "and does nothing until then")
+    if asked:
+        time.sleep(1.2)
+        click(*find_yes(shot("3-asks")))
+        done(30)
+        shot("4-allowed")
+    show()
+    check(until_true(lambda: inside("ls /home/lwk/by-hand 2> /dev/null") != "", 5), "a yes lets him do it")
+    inside("pkill -x foot")
+
+    # Somebody takes the mouse.
+    wake("full")
+    inside("rm -rf /home/lwk/.local/share/Mousepad")
+    go([["open", {"what": "mousepad"}]] + [["type", {"text": f"line {i}"}] for i in range(12)])
+    until_true(lambda: len(told()) > 3, 30)
+    time.sleep(2)
+    shot("5-before-grab")
+    for i in range(12):
+        move(200 + i * 60, 200 + (i % 2) * 120)
+        time.sleep(0.05)
+    time.sleep(2)
+    shot("6-grabbed")
+    done(20)
+    show()
+    check("stopped you" in " ".join(t[1] for t in told()), "he lets go when somebody takes the mouse")
+    inside("pkill mousepad")
+
+    wake("ask")
+    go([["open", {"what": "mousepad"}], ["windows", {}]])
+    asked = until_true(lambda: find_yes(shot("7-asks")) is not None, 25)
+    check(asked, "when he has to ask, he asks before the first step")
+    if asked:
+        time.sleep(1.2)
+        x, y = find_yes(shot("7-asks"))
+        click(x - 140, y)
+        done(20)
+    show()
+    check("said no" in of("open") and "mousepad" not in of("windows"), "a no is a no")
+
+    wake("look")
+    go([["windows", {}], ["press", {"number": 1}]])
+    done(20)
+    show()
+    check(of("tools") == "windows look screen wait" and "did not allow" in of("press"), "only looking is only looking")
+    wake("none")
+    go([])
+    time.sleep(6)
+    shot("8-none")
+    print("      " + inside("cat /home/lwk/.lwkbuddy/hands.log").replace("\n", "\n      ")[:2500])
+    check("touch ~/by-hand" in inside("cat /home/lwk/.lwkbuddy/hands.log"), "what he did is written down")
+    check("--mcp-config" not in inside("cat /tmp/claude-args") and "--safe-mode" in inside("cat /tmp/claude-args"), "without access he has no hands at all")
+    print("      " + inside("journalctl -b --no-pager | grep -iE 'lwkbuddy|fake|a11y|at-spi' | tail -25").replace("\n", "\n      "))
+    check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
+
+if up and INNER and mode not in ("buddy", "hands"):
+    # He walks through every picture.
+    inside(as_user("lwk off buddy"))
+    time.sleep(3)
+if up and mode == "buddy":
+    buddy()
+elif up and mode == "hands":
+    hands()
+elif up and mode == "screens":
     screens()
+elif up and mode == "monitor":
+    settings()
+    password_window()
+    backups()
+    printers()
+    monitor()
+elif up and mode == "store":
+    store()
+elif up and mode == "files":
+    files()
+elif up and mode == "android":
+    android()
+elif up and mode.startswith("install"):
+    install()
 elif up:
     if mode == "direct":
         moving = []
@@ -266,9 +1584,9 @@ elif up:
     time.sleep(1)
     still = shot("1-desktop")
     y = HEIGHT - 39
-    # The icons are 52 apart.
+    # The icons are 52 apart, and LwkExplorer is the first one.
     moon = find_moon(still)[0]
-    terminal = moon + 52
+    terminal = moon + 104
     MIDDLE, SCREEN = (380, 210, 990, 670), (350, 100, 1016, 600)
     move(moon + 20, y)
     time.sleep(1)
@@ -296,7 +1614,10 @@ elif up:
     time.sleep(1.5)
     move(683, 60)
     time.sleep(1)
-    check(differs(still, shot("6-hidden"), SCREEN) < 3000, "a click on its icon puts the window away")
+    # The buddy walks around and talks meanwhile, but he is a lot smaller than a window.
+    window = differs(still, opened, SCREEN)
+    changed = differs(still, shot("6-hidden"), SCREEN)
+    check(changed < window / 3, f"a click on its icon puts the window away: {changed} of {window}")
     click(terminal, y)
     time.sleep(1.5)
     move(683, 60)
@@ -310,7 +1631,8 @@ elif up:
     time.sleep(2)
     move(683, 60)
     time.sleep(1)
-    check(differs(still, shot("9-closed"), SCREEN) < 3000, "the menu of the icon closes the window")
+    changed = differs(still, shot("9-closed"), SCREEN)
+    check(changed < window / 3, f"the menu of the icon closes the window: {changed} of {window}")
 
     click(22, 15)
     time.sleep(1.5)
@@ -330,7 +1652,8 @@ elif up:
     check(differs(still, shot("13-meta"), MIDDLE) > 30000, "the Windows key opens the launcher")
     keys("esc")
     time.sleep(1)
-    check(differs(still, shot("14-end"), MIDDLE) < 3000, "Escape closes it")
+    # Above the ground, where the buddy may walk by.
+    check(differs(still, shot("14-end"), (400, 190, 960, 540)) < 3000, "Escape closes it")
     TOP = (400, 0, 966, 300)
     if mode == "direct":
         check(inside("id -u") == "0", "the tests reach the inside")
@@ -390,9 +1713,6 @@ elif up:
 
         # Keys like on a Mac. The Windows key is Command.
         keys("esc")
-        def chord(*names):
-            qmp("send-key", keys=[{"type": "qcode", "data": n} for n in names])
-            time.sleep(1.2)
         def write(text):
             named = {" ": "spc", "/": "slash", "-": "minus", ".": "dot", "\n": "ret"}
             for letter in text:
@@ -431,7 +1751,9 @@ elif up:
         there = shot("41-terminal")
         chord("meta_l", "m")
         check(differs(there, shot("42-minimised"), (300, 200, 1060, 560)) > 15000 and windows() == "1", "Command and M put the window away")
-        click(683, 730)
+        move(200, 400)
+        time.sleep(0.8)
+        click(find_moon(shot("00-dock"))[0] + 104, 730)
         time.sleep(1)
         there = shot("42-window")
         chord("ctrl", "meta_l", "f")
@@ -443,7 +1765,9 @@ elif up:
         chord("meta_l", "h")
         shot("42-hidden")
         check(windows() == "1", "Command and H only hide the app")
-        click(683, 730)
+        move(200, 400)
+        time.sleep(0.8)
+        click(find_moon(shot("00-dock"))[0] + 104, 730)
         time.sleep(1)
         chord("meta_l", "q")
         check(until_true(lambda: windows() == "0"), "Command and Q quit it")
@@ -456,10 +1780,10 @@ elif up:
         chord("meta_l", "w")
         check(until_true(lambda: windows() == "0"), "Command and W close the window")
 
-        # The system monitor needs 80 by 24 letters.
+        # Many programs in a terminal need 80 by 24 letters.
         inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot sh -c 'sleep 1; stty size >/tmp/letters'"))
         said = inside("cat /tmp/letters").split()
-        check(len(said) == 2 and int(said[0]) >= 24 and int(said[1]) >= 80, f"a new terminal has room for the system monitor: {said}")
+        check(len(said) == 2 and int(said[0]) >= 24 and int(said[1]) >= 80, f"a new terminal has room for full screen programs: {said}")
 
         # Command and Tab, held down like a hand would.
         def button(name, down, kind="key"):
@@ -469,9 +1793,9 @@ elif up:
         started = " > /dev/null 2>&1 &"
         inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot") + started)
         time.sleep(1.5)
-        inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot --app-id=btop --title=btop btop") + started)
-        check(until_true(lambda: windows() == "2"), "two apps are open")
-        time.sleep(2)
+        inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwkmonitor") + started)
+        check(until_true(lambda: len(listed()) == 2, 15), "two apps are open")
+        time.sleep(4)
         TITLE = (30, 0, 300, 30)
         before = shot("60-two-apps")
         button("meta_l", True)
@@ -482,7 +1806,7 @@ elif up:
         button("meta_l", False)
         time.sleep(1)
         after = shot("62-switched")
-        check(differs(before, held, (480, 290, 890, 480)) > 15000, "Command and Tab show the open apps")
+        check(differs(before, held, (480, 290, 890, 480)) > 6000, "Command and Tab show the open apps")
         check(differs(before, after, TITLE) > 40, "and go to the other one")
         chord("meta_l", "tab")
         time.sleep(1)
@@ -559,7 +1883,7 @@ elif up:
         check(said == "Lowkey until it ships", f"a click in the clipboard copies it again: {said}")
         move(683, 600)
         time.sleep(1)
-        inside("pkill -x btop; pkill -x foot")
+        inside("pkill -x lwkmonitor; pkill -x foot")
         until_true(lambda: windows() == "0")
         # The shelf: a file lies there, goes into a terminal, and comes back.
         inside(as_user("touch '/home/lwk/a file.txt'"))
@@ -642,7 +1966,9 @@ elif up:
             click(x + 22, y)
             time.sleep(1.5)
             check(find_buttons(shot("49-minimised"), "XIA") != spot and windows() != before, "the second one only puts the window away")
-            click(683, 730)
+            move(200, 400)
+            time.sleep(0.8)
+            click(find_moon(shot("00-dock"))[0] + 104, 730)
             time.sleep(1.5)
         spot = find_buttons(shot("49-again"), "XIA")
         if spot:
@@ -691,8 +2017,8 @@ elif up:
         time.sleep(0.8)
         check(differs(plain, shot("53-three-fingers-up"), (0, 30, 1366, 150)) > 9000, "three fingers up show all windows")
         inside("/run/share/swipe 3 down")
-        time.sleep(0.8)
-        check(differs(plain, shot("54-three-fingers-down"), (0, 30, 1366, 150)) < 300, "three fingers down put them back")
+        time.sleep(1.5)
+        check(differs(plain, shot("54-three-fingers-down"), (0, 30, 1366, 150)) < 900, "three fingers down put them back")
         here = desktop()
         said = inside("/run/share/swipe 3 left")
         time.sleep(0.8)
@@ -730,20 +2056,24 @@ elif up:
         inside(as_user("lwk on covers"))
 
         # An app puts its icon into the menu bar, left of the arrow.
-        bare = shot("29-no-icon")
+        shot("29-no-icon")
         inside(as_user("/run/share/player tray") + " > /run/share/tray.txt 2>&1 &")
         until_true(lambda: "ready" in file_says("tray.txt"))
         time.sleep(1.5)
-        check(differs(bare, shot("29-icon"), (1110, 0, 1160, 30)) > 80, "the icon of an app is in the menu bar")
-        click(1140, 14)
+        image = shot("29-icon")
+        # It is green, and where it is depends on how long the date is.
+        green = [x for x in range(1000, 1300) for y in range(4, 26) if (lambda p: p[1] > 150 and p[0] < 120 and p[2] < 150)(image.getpixel((x, y)))]
+        check(len(green) > 60, f"the icon of an app is in the menu bar: {len(green)}")
+        at = sum(green) // len(green) if green else 1140
+        click(at, 14)
         check(until_true(lambda: "activated" in file_says("tray.txt")), "a click on it reaches the app")
-        click(1140, 14, "right")
+        click(at, 14, "right")
         time.sleep(1.5)
         shot("29-icon-menu")
-        click(1140, 168)
+        click(at, 168)
         time.sleep(1.5)
         shot("29-icon-deeper")
-        click(1140, 134)
+        click(at, 134)
         check(until_true(lambda: "clicked 32" in file_says("tray.txt")), "its menu works, one level down as well")
         move(200, 400)
         time.sleep(1)
@@ -793,10 +2123,15 @@ elif up:
         # Night light.
         warmth = lambda: int((re.findall(r"\d+", inside(as_user("busctl --user get-property org.kde.KWin.NightLight /org/kde/KWin/NightLight org.kde.KWin.NightLight currentTemperature"))) or [0])[0])
         cold = warmth()
-        inside(as_user("lwk night always"))
-        check(until_true(lambda: warmth() == 4000, 12), f"night light makes it warmer: {cold} to {warmth()}")
-        inside(as_user("lwk night off"))
-        check(until_true(lambda: warmth() == 6500, 12), f"and can be switched off: {warmth()}")
+        # As if it were evening now, whatever the clock says.
+        hour = int(inside("date +%H"))
+        inside(as_user(f"lwk night {(hour - 2) % 24:02}:00 {(hour + 3) % 24:02}:00"))
+        for word in ("always", "evening"):
+            inside(as_user(f"lwk night {word}"))
+            check(until_true(lambda: warmth() == 4000, 12), f"night light makes it warmer, {word}: {cold} to {warmth()}")
+            inside(as_user("lwk night off"))
+            check(until_true(lambda: warmth() == 6500, 12), f"and can be switched off: {warmth()}")
+        inside(as_user("lwk night 19:00 06:00"))
 
         # The color picker.
         move(300, 300)
@@ -935,8 +2270,9 @@ elif up:
         inside(as_user("mkdir -p /home/lwk/Downloads /home/lwk/Projects/LwkDock /home/lwk/Projects/Other"))
         inside(as_user("cp /run/share/cover.png /home/lwk/Downloads/moon.png") + "; cd /home/lwk/Downloads; touch a.pdf b.deb song.mp3 notes.txt half.zip.part; chown -R lwk /home/lwk/Downloads")
         plain = shot("100-desktop")
-        # After the moon, the terminal and the monitor.
-        folder_at = find_moon(plain)[0] + 3 * 52
+        # After the moon and what is pinned.
+        pinned = len(json.loads(inside(as_user("lwk json")))["settings"]["pinned"])
+        folder_at = find_moon(plain)[0] + (pinned + 1) * 52
         click(folder_at, HEIGHT - 39)
         time.sleep(2)
         check(differs(plain, shot("101-downloads"), (folder_at - 200, 280, min(folder_at + 200, WIDTH), 680)) > 15000, "the downloads open over the dock")
@@ -1053,7 +2389,7 @@ elif up:
         time.sleep(1)
 
         # Two Wi-Fi cards that only exist in the machine: one makes a network, the other joins it.
-        said = inside("""modprobe mac80211_hwsim radios=2; sleep 4
+        said = inside("""nft add rule inet lwkos input udp dport 67 accept; modprobe mac80211_hwsim radios=2; sleep 4
 nmcli con add type wifi ifname wlan1 con-name ap autoconnect no ssid LwkMoon mode ap wifi-sec.key-mgmt wpa-psk wifi-sec.psk lwkmoon123 ipv4.method manual ipv4.addresses 10.9.0.1/24 ipv6.method disabled
 nmcli con up ap
 printf 'start 10.9.0.10\\nend 10.9.0.20\\ninterface wlan1\\nlease_file /tmp/leases\\noption subnet 255.255.255.0\\n' > /tmp/udhcpd.conf

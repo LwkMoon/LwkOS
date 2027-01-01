@@ -1,15 +1,19 @@
 //! The dock, the menu bar, the menus and the wallpaper.
 
+mod again;
+mod buddy;
 mod cards;
 mod clips;
 mod files;
 mod film;
 mod notch;
 mod pick;
+mod rest;
 mod stage;
 mod walls;
 
 use crate::air::{self, Air, Lock, Net, Radio};
+use crate::aloud;
 use crate::apps::run as spawn;
 use crate::clips::{Clip, keep as keep_clip};
 use crate::emoji::{self, Picker};
@@ -27,7 +31,7 @@ use crate::pace::Pace;
 use crate::paint::{Canvas, Rect, Type};
 use crate::projects;
 use crate::screens::{self, Way};
-use crate::settings::{MORE_PAGE, Settings, path};
+use crate::settings::{self, MORE_PAGE, Settings, path};
 use crate::shot::{self, Seen};
 use crate::signs;
 use crate::sounds::{self, Sound};
@@ -266,6 +270,7 @@ pub fn run(drive: bool) -> Fallible<()> {
     let pool = SlotPool::new(1920 * 1080 * 4, &shm)?;
     let settings = Settings::load();
     settings.apply();
+    let again = again::Again::new(settings.again);
     let mut shell = Shell {
         registry: RegistryState::new(&globals),
         outputs: OutputState::new(&globals, &qh),
@@ -323,6 +328,8 @@ pub fn run(drive: bool) -> Fallible<()> {
         cover: (String::new(), None),
         ears: clips::Ears::new(&globals, &qh),
         reels: film::Reels::new(&globals, &qh),
+        rest: rest::Rest::new(&globals, &qh),
+        again,
         hands: files::Hands::new(&globals, &qh),
         tray: Vec::new(),
         menu: tray::Menu::default(),
@@ -333,6 +340,7 @@ pub fn run(drive: bool) -> Fallible<()> {
         downloads: Stack::default(),
         cards: None,
         stage: stage::Stage::default(),
+        buddy: buddy::Buddy::default(),
         main: None,
         walls: Vec::new(),
         way: None,
@@ -586,6 +594,8 @@ struct Shell {
     ears: clips::Ears,
     /// The recording of the screen.
     reels: film::Reels,
+    rest: rest::Rest,
+    again: again::Again,
     hands: files::Hands,
     /// The apps with an icon in the menu bar.
     tray: Vec<tray::Item>,
@@ -605,6 +615,7 @@ struct Shell {
     way: Option<Way>,
     /// One app in the middle, the others on the left.
     stage: stage::Stage,
+    buddy: buddy::Buddy,
     /// The cards on the desktop, and whether they are on the right.
     cards: Option<(Sheet, Widgets, bool)>,
     /// Where the cursor is on the dock.
@@ -645,6 +656,7 @@ impl Shell {
                 "launcher" => self.toggle(Kind::Launcher),
                 "switches" => self.toggle(Kind::Switches(0)),
                 "drive" if self.drive.is_none() => self.start_drive(),
+                "lock" => self.lock(),
                 "notch" => self.toggle_notch(),
                 "wifi" => self.toggle(Kind::Nets),
                 "quit" => {
@@ -676,10 +688,20 @@ impl Shell {
                 "record" => self.shoot(pick::Ask::Film, Duration::ZERO),
                 "text" => self.shoot(pick::Ask::Text, Duration::ZERO),
                 "emoji" => self.toggle(Kind::Emoji),
+                "buddy" => self.call_buddy(),
+                "talk" => self.ask_buddy("listen"),
+                "translate" => self.ask_buddy("translate"),
+                "dictate" => self.ask_buddy("dictate"),
+                "read" => drop(thread::spawn(aloud::toggle)),
                 "screens" => self.arrange(None),
                 "stage" => {
                     self.settings.stage = !self.settings.stage;
                     self.save();
+                }
+                w if w.starts_with("front ") => {
+                    let id = &w[6..];
+                    let window = self.windows_of(id).last().map(|w| w.0);
+                    window.into_iter().for_each(|i| self.windows[i].handle.set_state(ACTIVE | MINIMIZED, ACTIVE));
                 }
                 w if w.starts_with("screens ") => self.arrange(Way::parse(&w[8..])),
                 "windows" => {
@@ -874,11 +896,12 @@ impl Shell {
         self.front_key().is_some_and(|k| is_terminal(&k))
     }
 
-    /// In a terminal, Command and C must not stop the program.
+    /// In a terminal, Command and C must not stop the program. In LwkExplorer, Command and Backspace delete the file.
     fn fit_keys(&mut self) {
         let keys = match self.settings.mac_keys {
             false => "windows",
             true if self.in_terminal() => "terminal",
+            true if self.front_key().is_some_and(|k| k.contains("lwkexplorer")) => "files",
             true => "mac",
         };
         if keys != self.keys {
@@ -914,7 +937,7 @@ impl Shell {
     }
 
     fn tick(&mut self) {
-        let time = chrono::Local::now().format(if self.settings.seconds { "%H:%M:%S" } else { "%H:%M" }).to_string();
+        let time = settings::time(self.settings.twelve, self.settings.seconds);
         if time != self.time {
             self.time = time;
             self.dirty_cards();
@@ -924,11 +947,14 @@ impl Shell {
         }
         self.tick_notch();
         self.tick_film();
+        self.tick_buddy();
+        self.tick_again();
         // `lwk` may have changed the file.
         let now = changed();
         if now != self.read_at {
             self.read_at = now;
             self.settings = Settings::load();
+            self.fit_rest();
             self.dress_track();
             self.fit_top();
             self.wish();
@@ -959,6 +985,7 @@ impl Shell {
         }
         self.settings.apply();
         self.fit_keys();
+        self.fit_rest();
         self.dress_track();
         self.read_at = changed();
         self.time.clear();
@@ -1140,6 +1167,10 @@ impl Shell {
     fn act(&mut self, act: Act) {
         match act {
             Act::Switches => self.open(Kind::Switches(0)),
+            Act::Settings => {
+                self.close();
+                spawn(&mut Command::new("lwksettings"));
+            }
             Act::Wallpaper => self.next_wallpaper(),
             Act::TestDrive => self.start_drive(),
             Act::Shot => {
@@ -1157,6 +1188,7 @@ impl Shell {
                 self.close();
                 self.shoot(pick::Ask::Color, Duration::from_millis(350));
             }
+            Act::Lock => self.lock(),
             Act::Sleep => {
                 self.close();
                 spawn(Command::new("systemctl").arg("suspend"));
@@ -1181,6 +1213,7 @@ impl Shell {
             Order::Cancel => self.close(),
             Order::Leave(act) => {
                 self.close();
+                self.remember();
                 spawn(Command::new("systemctl").arg(if act == Act::Off { "poweroff" } else { "reboot" }));
             }
             Order::New(id) => {
@@ -1282,6 +1315,10 @@ impl Shell {
                 path.iter().for_each(|p| projects::open(p));
             }
             Some(Hit::Sum(sum)) => self.launcher.write(sum),
+            Some(Hit::Store(what)) => {
+                self.close();
+                spawn(Command::new("lwkstore").arg(what));
+            }
             None => {}
         }
     }
@@ -1373,6 +1410,7 @@ impl Shell {
             Row::Glass(_) => self.settings.glass = self.settings.glass.next(),
             Row::Screens(way) => return self.arrange(Some(way.next())),
             Row::Night(_) => self.settings.night = self.settings.night.next(),
+            Row::Power(..) => self.settings.power = self.settings.power.next(),
             Row::Wallpaper(_) => return self.next_wallpaper(),
             Row::Switch(name, ..) => {
                 if let Some(on) = self.settings.switch(name) {
@@ -1589,6 +1627,7 @@ impl Shell {
             eprintln!("lwkshell could not draw: {e}");
             self.signal.stop();
         }
+        self.tell_buddy();
     }
 
     fn show_back(&mut self) -> Fallible<()> {
@@ -1629,7 +1668,10 @@ impl Shell {
         }
 
         let items = self.items();
-        let clock = self.font.width(if self.settings.seconds { "00:00:00" } else { "00:00" }, 15.0) + 14.0;
+        let clock = self.font.width(
+            &format!("{}{}", if self.settings.seconds { "00:00:00" } else { "00:00" }, if self.settings.twelve { " PM" } else { "" }),
+            15.0,
+        ) + 14.0;
         let slots: Vec<Slot> = items
             .iter()
             .map(|i| Slot { width: if *i == Item::Clock { clock } else { ICON }, grow: 1.0, swells: *i != Item::Clock })
@@ -1691,7 +1733,7 @@ impl Shell {
                 }
                 Item::Downloads => {
                     c.tile(r);
-                    signs::folder(&mut c, r.cx(), r.cy() - 1.0, side / 40.0, rgb(GOLD, 1.0));
+                    signs::downloads(&mut c, r, rgb(GOLD, 1.0));
                     if under {
                         label = Some(("Downloads".to_string(), r));
                     }
@@ -2111,6 +2153,8 @@ impl SeatHandler for Shell {
     fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
     fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat, capability: Capability) {
         self.ears.listen(&seat, qh);
+        self.rest.meet(&seat);
+        self.fit_rest();
         self.hands.reach(&seat, qh);
         if capability == Capability::Pointer && self.pointer.is_none() {
             let surface = self.compositor.create_surface(qh);
@@ -2179,7 +2223,14 @@ impl Dispatch<OrgKdePlasmaWindow, ()> for Shell {
         let about = &mut shell.windows[at].about;
         match event {
             Event::TitleChanged { title } => about.title = title,
-            Event::AppIdChanged { app_id } => about.app = app_id,
+            Event::AppIdChanged { app_id } => {
+                about.app = app_id;
+                // Nobody knows it: it may have been installed a moment ago.
+                let app = about.app.clone();
+                if shell.shelf_at.elapsed() > Duration::from_secs(3) && !shell.shelf.apps.iter().any(|a| a.owns(&app)) {
+                    shell.look_for_apps();
+                }
+            }
             Event::StateChanged { flags } => about.flags = flags,
             Event::Geometry { x, y, width, height } => about.at = (x, y, width as i32, height as i32),
             Event::VirtualDesktopEntered { id } => about.desks.push(id),

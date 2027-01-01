@@ -1,0 +1,64 @@
+// A crescent that fills with gold while LwkOS starts.
+Window.SetBackgroundTopColor(0.043, 0.039, 0.035);
+Window.SetBackgroundBottomColor(0.043, 0.039, 0.035);
+
+LAST = 32;
+for (i = 0; i <= LAST; i++)
+    moon[i] = Image("moon-" + i + ".png");
+
+middle.x = Window.GetX() + Window.GetWidth() / 2;
+middle.y = Window.GetY() + Window.GetHeight() / 2;
+
+sprite = Sprite(moon[0]);
+sprite.SetX(Math.Int(middle.x - moon[0].GetWidth() / 2));
+sprite.SetY(Math.Int(middle.y - moon[0].GetHeight() / 2));
+goal = 0;
+now = 0;
+age = 0;
+
+fun refresh() {
+    global.age++;
+    global.now = now + (goal - now) * 0.05;
+    at = Math.Int(now * LAST);
+    if (at > LAST) at = LAST;
+    sprite.SetImage(moon[at]);
+    sprite.SetOpacity(Math.Min(1, age / 25));
+}
+Plymouth.SetRefreshFunction(refresh);
+
+fun progress(seconds, part) {
+    if (part > goal) global.goal = part;
+}
+Plymouth.SetBootProgressFunction(progress);
+
+// The password of an encrypted disk.
+field.image = Image("field.png");
+field.sprite = Sprite(field.image);
+field.sprite.SetX(Math.Int(middle.x - field.image.GetWidth() / 2));
+field.sprite.SetY(Math.Int(middle.y + moon[0].GetHeight() / 2 + 30));
+field.sprite.SetZ(5);
+field.sprite.SetOpacity(0);
+dot = Image("dot.png");
+MOST = 18;
+
+fun ask(words, letters) {
+    field.sprite.SetOpacity(1);
+    for (i = 0; i < MOST; i++) {
+        if (!global.dots[i]) {
+            global.dots[i] = Sprite(dot);
+            global.dots[i].SetX(Math.Int(middle.x - field.image.GetWidth() / 2 + 52 + i * 13));
+            global.dots[i].SetY(Math.Int(middle.y + moon[0].GetHeight() / 2 + 30 + field.image.GetHeight() / 2 - dot.GetHeight() / 2));
+            global.dots[i].SetZ(6);
+        }
+        if (i < letters) global.dots[i].SetOpacity(1);
+        else global.dots[i].SetOpacity(0);
+    }
+}
+Plymouth.SetDisplayPasswordFunction(ask);
+
+fun carry_on() {
+    field.sprite.SetOpacity(0);
+    for (i = 0; i < MOST; i++)
+        if (global.dots[i]) global.dots[i].SetOpacity(0);
+}
+Plymouth.SetDisplayNormalFunction(carry_on);

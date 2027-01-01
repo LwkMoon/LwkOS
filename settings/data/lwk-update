@@ -1,0 +1,192 @@
+#!/bin/sh
+# Keeps the system fresh, and keeps a copy of how it was. Runs as root, started as lwk-update@<word>.service.
+#
+#   check          asks Debian what is new
+#   install        keeps a copy of the system, then installs it
+#   snapshot       only keeps a copy
+#   back:<copy>    the next start is that copy
+#   keep           the copy that runs now becomes the system
+#   forget:<copy>  deletes a copy
+#   daily | never  looks once a day, or only when asked
+#   every:<hours>  how often older versions of your files are kept, see lwk-history. With 0, those that are there go
+#
+# A copy has the system and the apps of Debian. Your files and the logs are not in it, so they never go back.
+set -u
+export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
+word=${1%%:*} id=
+case $1 in *:*) id=${1#*:} ;; esac
+state=/run/lwk-update/state
+store=/var/lib/lwk-update
+most=3
+mkdir -p /run/lwk-update "$store"
+
+tell() { # what, percent
+    printf '%s\n%s\n' "$1" "${2:-}" > "$state.new" && mv "$state.new" "$state"
+}
+stop() {
+    echo "lwk-update: $1" >&2
+    printf '%s\n' "$1" > "$store/problem"
+    rm -f /run/lwk-update/state
+    exit 1
+}
+done_well() {
+    rm -f /var/lib/lwk-update/problem /run/lwk-update/state
+    exit 0
+}
+live() { [ -d /run/live ]; }
+can_copy() { [ "$(findmnt -no FSTYPE /)" = btrfs ] && mountpoint -q /.snapshots; }
+a_name() { # a name made by this program, and nothing else
+    printf '%s' "$1" | grep -qxE '[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}(-[0-9]{2})?'
+}
+is_copy() { a_name "$1" && btrfs subvolume show "/.snapshots/$1" > /dev/null 2>&1; }
+running() { sed -n 's/.*lwk\.older=\([0-9_-]*\).*/\1/p' /proc/cmdline; }
+menu() { [ ! -e /boot/grub/grub.cfg ] || update-grub > /dev/null 2>&1; }
+
+drop_kernel() { # the folder of one copy, and only what is in it
+    a_name "$1" || return 1
+    rm -f "/boot/older/${1:?}"/vmlinuz-* "/boot/older/${1:?}"/initrd.img-*
+    rmdir "/boot/older/${1:?}"
+}
+forget() {
+    is_copy "$1" || return 1
+    btrfs subvolume delete "/.snapshots/$1" > /dev/null && rm -f "/.snapshots/${1:?}.txt" && drop_kernel "$1"
+}
+
+snapshot() { # why
+    can_copy || return 0
+    name=$(date +%Y-%m-%d_%H-%M)
+    [ ! -e "/.snapshots/$name" ] || name=$(date +%Y-%m-%d_%H-%M-%S)
+    # The kernel is on a disk of its own, so the copy gets its own of it. It takes no room: both names are one file.
+    found=
+    for kernel in $(ls /boot/vmlinuz-* 2> /dev/null | sed 's/.*vmlinuz-//' | sort -rV); do
+        [ -d "/usr/lib/modules/$kernel" ] && [ -e "/boot/initrd.img-$kernel" ] && found=$kernel && break
+    done
+    [ -n "$found" ] || return 1
+    mkdir -p "/boot/older/$name" &&
+        cp -l "/boot/vmlinuz-$found" "/boot/initrd.img-$found" "/boot/older/$name/" &&
+        sync && btrfs subvolume snapshot / "/.snapshots/$name" > /dev/null || {
+        drop_kernel "$name"
+        return 1
+    }
+    printf '%s\n' "$1" > "/.snapshots/$name.txt"
+    # Only the newest ones stay, and never the one that runs.
+    ls /.snapshots | grep -E '^[0-9_-]+$' | sort -r | tail -n "+$((most + 1))" | while read -r old; do
+        [ "$old" = "$(running)" ] || forget "$old"
+    done
+}
+
+news() {
+    apt-get -s --with-new-pkgs upgrade 2> /dev/null |
+        sed -nE 's/^Inst ([^ ]+) (\[([^]]*)\] )?\(([^ ]+) .*/\1 \4 \3/p' > "$store/news.new" && mv "$store/news.new" "$store/news"
+}
+
+check() {
+    tell "Asking Debian what is new"
+    apt-get update -qq -o APT::Update::Error-Mode=any > /dev/null 2>&1 || stop "Debian could not be reached. Is there internet?"
+    news
+    date +%s > "$store/checked"
+}
+
+install() {
+    if live; then stop "Nothing is installed on a stick. It would be gone after a restart."; fi
+    [ -z "$(running)" ] || stop "This is an older copy of the system. Keep it first, or restart."
+    [ "$(df --output=avail -BM / | tail -1 | tr -dc 0-9)" -gt 2500 ] || stop "The disk is too full. Make 3 GB free and try again."
+    [ "$(df --output=avail -BM /boot | tail -1 | tr -dc 0-9)" -gt 200 ] || stop "There is no room for a new kernel. Delete an older copy and try again."
+    if grep -q 0 /sys/class/power_supply/A*/online 2> /dev/null; then
+        left=$(cat /sys/class/power_supply/BAT*/capacity 2> /dev/null | sort -n | head -1)
+        [ "${left:-100}" -ge 25 ] || stop "The battery is too low for this. Plug in the charger."
+    fi
+    dpkg --configure -a > /dev/null 2>&1
+    check
+    [ -s "$store/news" ] || done_well
+    tell "Keeping a copy of how it is now"
+    count=$(wc -l < "$store/news")
+    snapshot "Before $count updates" || stop "No copy of the system could be made, so nothing was changed."
+    tell "Fetching" 0
+    echo 1 > /run/lwk-update/end
+    {
+        apt-get -y --with-new-pkgs -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 \
+            -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade 3>&1 > "$store/log" 2>&1
+        echo "end:$?"
+    } | while IFS=: read -r kind one part rest; do
+        case $kind in
+            dlstatus) tell "Fetching" "${part%%.*}" ;;
+            pmstatus) tell "Installing" "${part%%.*}" ;;
+            end) echo "$one" > /run/lwk-update/end ;;
+        esac
+    done
+    [ "$(cat /run/lwk-update/end)" = 0 ] || {
+        dpkg --configure -a > /dev/null 2>&1
+        menu
+        stop "An update could not be installed. The system as it was before is in the list of copies."
+    }
+    # These only change with a restart.
+    grep -qE '^(linux-image|systemd|libc6|dbus|kwin|mesa|libgl|libwayland|firmware|intel-microcode|amd64-microcode|lwk)' "$store/news" && touch /run/lwk-update/restart
+    cp "$store/news" "$store/last"
+    news
+    menu
+}
+
+keep() {
+    now=$(running)
+    is_copy "$now" || stop "The system that runs is not an older copy."
+    tell "Making this copy the system"
+    top=/run/lwk-update/top new=/run/lwk-update/new
+    mkdir -p "$top" "$new"
+    mount -o subvolid=5 "$(findmnt -nvo SOURCE /)" "$top" || stop "The disk could not be opened."
+    before=@before-$(date +%s)
+    mv "$top/@" "$top/$before" && btrfs subvolume snapshot / "$top/@" > /dev/null || {
+        [ -e "$top/@" ] || mv "$top/$before" "$top/@"
+        umount "$top"
+        stop "That did not work, and nothing was changed."
+    }
+    # A kernel without its drivers must not be what starts.
+    cp -l --update=none "/boot/older/$now"/* /boot/
+    for kernel in $(ls /boot/vmlinuz-* | sed 's/.*vmlinuz-//'); do
+        [ -d "$top/@/usr/lib/modules/$kernel" ] || rm -f "/boot/vmlinuz-$kernel" "/boot/initrd.img-$kernel" "/boot/config-$kernel" "/boot/System.map-$kernel"
+    done
+    mount -o subvol=@ "$(findmnt -nvo SOURCE /)" "$new"
+    for dir in dev proc sys boot .snapshots; do mount --rbind --make-rslave "/$dir" "$new/$dir"; done
+    chroot "$new" update-grub > /dev/null 2>&1
+    good=$?
+    umount -R -l "$new"
+    [ $good = 0 ] && btrfs subvolume delete "$top/$before" > /dev/null
+    umount "$top"
+    touch /run/lwk-update/restart
+    [ $good = 0 ] || stop "The start menu could not be written. Start this copy once more and try again."
+}
+
+case $word in
+    check) check; done_well ;;
+    install) install; done_well ;;
+    snapshot) snapshot "Made by hand" && menu; done_well ;;
+    keep) keep; done_well ;;
+    back)
+        is_copy "$id" || stop "That copy is not there any more."
+        menu
+        grub-reboot "lwk-older-$id" || stop "The start menu could not be told."
+        touch /run/lwk-update/restart
+        done_well
+        ;;
+    forget)
+        is_copy "$id" && [ "$id" != "$(running)" ] || stop "That copy cannot be deleted."
+        forget "$id" || stop "That copy could not be deleted."
+        menu
+        done_well
+        ;;
+    daily) systemctl enable --now -q lwk-update.timer; done_well ;;
+    never) systemctl disable --now -q lwk-update.timer; done_well ;;
+    every)
+        case $id in
+            0) systemctl disable --now -q lwk-history.timer; /usr/libexec/lwk-history clear ;;
+            1 | 6 | 24)
+                echo "$id" > "$store/history-every"
+                systemctl enable --now -q lwk-history.timer
+                systemctl start --no-block lwk-history.service
+                ;;
+            *) exit 2 ;;
+        esac
+        done_well
+        ;;
+    *) echo "lwk-update: unknown: $1" >&2; exit 2 ;;
+esac

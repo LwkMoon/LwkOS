@@ -1,0 +1,13 @@
+#!/bin/sh
+# If it did not come up the last time, the menu waits, so that an older copy can be picked.
+cat << 'END'
+if [ -s $prefix/grubenv ]; then
+	load_env lwk_trying
+	if [ "${lwk_trying}" = 1 ]; then
+		set timeout_style=menu
+		set timeout=20
+	fi
+	set lwk_trying=1
+	save_env lwk_trying
+fi
+END

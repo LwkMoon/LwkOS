@@ -1,0 +1,13 @@
+#!/bin/sh
+# Says once that there are updates, and is quiet about the same ones.
+news=/var/lib/lwk-update/news told=${XDG_CACHE_HOME:-$HOME/.cache}/lwk-news
+[ -s "$news" ] || exit 0
+# While they are being installed you know it already.
+if grep -qE '^(Fetch|Install|Keep)' /run/lwk-update/state 2> /dev/null; then exit 0; fi
+mark=$(sha256sum < "$news")
+[ "$mark" != "$(cat "$told" 2> /dev/null)" ] || exit 0
+mkdir -p "$(dirname "$told")"
+echo "$mark" > "$told"
+count=$(wc -l < "$news")
+[ "$count" = 1 ] && what="One update is" || what="$count updates are"
+exec notify-send -a LwkSettings -i lwksettings "$what ready" "They are in LwkSettings, under Updates. You pick when."

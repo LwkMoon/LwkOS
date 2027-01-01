@@ -1,0 +1,8 @@
+[Unit]
+Description=Copies your files to the disk you picked
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/lwk-backup maybe
+Nice=15
+IOSchedulingClass=idle

@@ -1,0 +1,32 @@
+---
+componentName: lwkos
+welcomeStyleCalamares: false
+welcomeExpandingLogo: false
+windowExpanding: normal
+windowSize: 940px,600px
+windowPlacement: center
+sidebar: widget
+navigation: widget
+strings:
+    productName: "LwkOS"
+    shortProductName: "LwkOS"
+    version: ""
+    shortVersion: ""
+    versionedName: "LwkOS"
+    shortVersionedName: "LwkOS"
+    bootloaderEntryName: "LwkOS"
+    productUrl: "https://github.com/LwkMoon/LwkOS"
+    supportUrl: "https://github.com/LwkMoon/LwkOS/issues"
+    knownIssuesUrl: "https://github.com/LwkMoon/LwkOS/issues"
+    releaseNotesUrl: "https://github.com/LwkMoon/LwkOS"
+images:
+    productLogo: "moon.png"
+    productIcon: "moon.png"
+    productWelcome: "welcome.png"
+slideshow: "show.qml"
+slideshowAPI: 2
+style:
+    SidebarBackground: "#12100E"
+    SidebarText: "#9C9CA3"
+    SidebarTextCurrent: "#0B0A09"
+    SidebarBackgroundCurrent: "#E9A23D"

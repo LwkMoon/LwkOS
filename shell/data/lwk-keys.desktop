@@ -5,7 +5,12 @@ Exec=/usr/bin/lwk
 StartupNotify=false
 X-KDE-StartupNotify=false
 X-KDE-GlobalShortcutType=Service
-Actions=louder;quieter;mute;mic;brighter;darker;play;next;previous;notch;quit;hide;screenshot;snip;capture;color;emoji;text;
+Actions=lock;louder;quieter;mute;mic;brighter;darker;play;next;previous;notch;quit;hide;screenshot;snip;capture;color;emoji;text;buddy;talk;translate;dictate;read;monitor;
+
+[Desktop Action lock]
+Name=Lock
+Exec=/usr/bin/lwk lock
+X-KDE-Shortcuts=Meta+Ctrl+Q
 
 [Desktop Action louder]
 Name=Louder
@@ -96,3 +101,33 @@ X-KDE-Shortcuts=Meta+Ctrl+Space,Meta+.
 Name=Copy text from the screen
 Exec=/usr/bin/lwk text
 X-KDE-Shortcuts=Meta+Shift+7,Meta+&
+
+[Desktop Action buddy]
+Name=Call the buddy
+Exec=/usr/bin/lwk buddy
+X-KDE-Shortcuts=Meta+Ctrl+B
+
+[Desktop Action talk]
+Name=Say something to the buddy
+Exec=/usr/bin/lwk talk
+X-KDE-Shortcuts=Meta+Shift+Space
+
+[Desktop Action translate]
+Name=Translate the marked text
+Exec=/usr/bin/lwk translate
+X-KDE-Shortcuts=Meta+Shift+8,Meta+*
+
+[Desktop Action dictate]
+Name=Type what you say
+Exec=/usr/bin/lwk dictate
+X-KDE-Shortcuts=Meta+Shift+9,Meta+(
+
+[Desktop Action read]
+Name=Read the marked text out loud
+Exec=/usr/bin/lwk read
+X-KDE-Shortcuts=Meta+Shift+0,Meta+)
+
+[Desktop Action monitor]
+Name=LwkMonitor
+Exec=/usr/bin/lwkmonitor
+X-KDE-Shortcuts=Ctrl+Shift+Esc

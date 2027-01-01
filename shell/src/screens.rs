@@ -166,6 +166,45 @@ pub fn arrange(way: Way) -> io::Result<Vec<Screen>> {
     if done.success() { read() } else { Err(io::Error::other(format!("kscreen-doctor {}: {done}", words.join(" ")))) }
 }
 
+/// How large everything is on the main screen, in percent.
+pub fn size() -> io::Result<u32> {
+    main(&read()?).map(percent).ok_or_else(|| io::Error::other("there is no screen"))
+}
+
+fn main(all: &[Screen]) -> Option<&Screen> {
+    all.iter().find(|s| s.on)
+}
+
+fn percent(s: &Screen) -> u32 {
+    (s.scale * 100.0).round() as u32
+}
+
+/// Everything larger or smaller on the main screen. Gives what it is afterwards.
+pub fn enlarge(to: u32) -> io::Result<u32> {
+    let words = larger(&read()?, to)?;
+    let done = Command::new("kscreen-doctor").args(&words).stdin(Stdio::null()).stdout(Stdio::null()).status()?;
+    if done.success() { size() } else { Err(io::Error::other(format!("kscreen-doctor {}: {done}", words.join(" ")))) }
+}
+
+fn larger(all: &[Screen], to: u32) -> io::Result<Vec<String>> {
+    if !(100..=300).contains(&to) {
+        return Err(io::Error::other("Between 100 and 300 percent."));
+    }
+    let mut all = all.to_vec();
+    let Some(s) = all.iter_mut().find(|s| s.on) else { return Err(io::Error::other("there is no screen")) };
+    s.scale = f64::from(to) / 100.0;
+    // Windows need some room, or their buttons end up outside.
+    if s.mode.as_ref().is_some_and(|m| (m.size.0 as f64 / s.scale) < 800.0 || (m.size.1 as f64 / s.scale) < 500.0) {
+        return Err(io::Error::other("That is too large for this screen."));
+    }
+    let mut words = vec![format!("output.{}.scale.{}", s.name, s.scale)];
+    // The one beside it has to move.
+    if way(&all) == Some(Way::Beside) {
+        words.extend(orders(&all, Way::Beside));
+    }
+    Ok(words)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -180,6 +219,17 @@ mod tests {
              "preferredModes": ["1"], "modes": [mode("1", 1366, 768), mode("2", 1280, 720)]},
             {"name": "DP-1", "enabled": false, "connected": false, "modes": []}
         ]}))
+    }
+
+    #[test]
+    fn everything_larger() {
+        let all = some((1366, true));
+        assert_eq!(main(&all).map(percent), Some(150));
+        let words = larger(&all, 125).unwrap();
+        assert_eq!(words[0], "output.eDP-1.scale.1.25");
+        assert!(words.contains(&"output.HDMI-A-1.position.1093,0".to_string()), "{words:?}");
+        assert_eq!(larger(&all[..1], 100).unwrap(), ["output.eDP-1.scale.1"]);
+        assert!(larger(&all, 200).is_err() && larger(&all, 20).is_err() && larger(&[], 100).is_err());
     }
 
     #[test]

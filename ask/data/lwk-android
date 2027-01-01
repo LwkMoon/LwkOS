@@ -1,0 +1,45 @@
+#!/bin/sh
+# Fetches what runs Android apps: Waydroid, as Debian itself packs it, and its Android.
+# Only ever started by LwkAsk, after a question and a password.
+set -eu
+fail() { echo "$1" >&2; exit 4; }
+
+mkdir -p /var/lib/waydroid
+room=$(df --output=avail -B1M /var/lib/waydroid | tail -1)
+[ "$room" -ge 5000 ] || fail "There is not enough room. Android needs about 5 GB on the disk."
+
+echo "@2 Asking Debian"
+cat > /etc/apt/sources.list.d/lwk-backports.sources <<'END'
+# Debian's own newer packages. Nothing is taken from here unless it exists nowhere else.
+Types: deb
+URIs: http://deb.debian.org/debian
+Suites: trixie-backports
+Components: main
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+END
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq || fail "Debian could not be reached. Is there internet?"
+echo "@5 Getting Waydroid"
+apt-get install -y -qq --no-install-recommends waydroid/trixie-backports dnsmasq-base ca-certificates > /dev/null || fail "Waydroid could not be installed."
+
+echo "@15 Getting Android"
+systemctl stop waydroid-container.service 2> /dev/null || true
+if [ ! -s /var/lib/waydroid/images/system.img ] || [ ! -s /var/lib/waydroid/images/vendor.img ]; then
+    PYTHONUNBUFFERED=1 waydroid init -f -s VANILLA 2> /dev/null || fail "Android could not be fetched. Is there internet?"
+fi
+[ -s /var/lib/waydroid/images/system.img ] || fail "Android did not arrive completely."
+
+# Only these graphics chips can draw for Android. All others let the processor do it.
+draws=
+for card in /sys/class/drm/renderD*/device/driver; do
+    case $(basename "$(readlink -f "$card" 2> /dev/null)") in i915 | xe | amdgpu | radeon) draws=1 ;; esac
+done
+config=/var/lib/waydroid/waydroid.cfg
+if [ -z "$draws" ] && ! grep -q swiftshader "$config"; then
+    sed -i '/^\[properties\]/a ro.hardware.gralloc = default\nro.hardware.egl = swiftshader' "$config"
+    grep -q swiftshader "$config" || printf '\n[properties]\nro.hardware.gralloc = default\nro.hardware.egl = swiftshader\n' >> "$config"
+    waydroid upgrade -o > /dev/null 2>&1 || true
+fi
+echo "@90 Starting it"
+systemctl enable --now waydroid-container.service || fail "Android's part of the system did not start."
+echo "@95 Starting it"

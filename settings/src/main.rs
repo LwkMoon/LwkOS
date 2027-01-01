@@ -1,0 +1,190 @@
+//! LwkSettings: everything that can be changed, in one window. How it looks is
+//! a web page. The desktop's own things go through `lwk`, the same command
+//! that works in a terminal, so there is only one place that knows the rules.
+
+mod fresh;
+mod pc;
+mod save;
+mod space;
+
+#[path = "../../monitor/src/frame.rs"]
+mod frame;
+
+use serde_json::{Value, json};
+use std::fs;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::{Mutex, PoisonError};
+
+static PAGE: [(&str, &[u8]); 6] = [
+    ("base.css", include_bytes!("../../store/ui/style.css")),
+    ("host.js", include_bytes!("../../store/ui/host.js")),
+    ("index.html", include_bytes!("../ui/index.html")),
+    ("main.js", include_bytes!("../ui/main.js")),
+    ("places.js", include_bytes!("../ui/places.js")),
+    ("style.css", include_bytes!("../ui/style.css")),
+];
+
+static FRAME: frame::Frame = frame::Frame {
+    name: "lwksettings",
+    title: "LwkSettings",
+    id: "io.github.lwkmoon.LwkSettings",
+    icon: "preferences-system",
+    size: (1000, 680),
+    least: (600, 440),
+    page: &PAGE,
+    call,
+    picture,
+    busy: || false,
+};
+
+/// The wallpapers, in the order the page has them.
+static WALLS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+fn main() {
+    frame::run(&FRAME);
+}
+
+fn call(name: &str, args: &Value) -> Result<Value, String> {
+    let text = |key: &str| args[key].as_str().unwrap_or("");
+    let words = |key: &str| args[key].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>();
+    match name {
+        "word" => Ok(json!(frame::word())),
+        "desk" => desk(),
+        "lwk" if fitting(&words("words")) => {
+            run(Command::new("lwk").args(words("words")))?;
+            desk()
+        }
+        "open" => open(text("what")),
+        "wall" => add_wall(text("name"), text("data")),
+        "pads" => Ok(pc::pads()),
+        "pad" => pc::set_pad(text("kind"), text("what"), &args["value"]).map(|()| pc::pads()),
+        "keys" => Ok(pc::keys()),
+        "set_keys" => pc::set_keys(&words("list")).map(|()| pc::keys()),
+        "layouts" => Ok(pc::layouts()),
+        "size" => Ok(json!(run(Command::new("lwk").arg("size"))?.parse::<u32>().unwrap_or(100))),
+        "set_size" => run(Command::new("lwk").args(["size", text("to")])).map(|now| json!(now.parse::<u32>().unwrap_or(100))),
+        "zone" => Ok(json!(pc::zone())),
+        "zones" => Ok(json!(run(Command::new("timedatectl").arg("list-timezones"))?.lines().collect::<Vec<_>>())),
+        "set_zone" => pc::set_zone(text("name")).map(|()| json!(pc::zone())),
+        "printers" => Ok(pc::printers()),
+        "print" => pc::print(text("what"), text("name")).map(|()| pc::printers()),
+        "about" => Ok(pc::about()),
+        "updates" => Ok(fresh::state()),
+        "update" => fresh::start(text("what")).map(|()| fresh::state()),
+        "backups" => Ok(save::state()),
+        "backup" => save::act(text("what"), text("id")).map(|()| save::state()),
+        "space" => Ok(space::state()),
+        "make_space" => space::act(text("what"), text("path")).map(|()| if text("what") == "show" { json!(true) } else { space::state() }),
+        "restart" => run(Command::new("systemctl").args(["--no-ask-password", "reboot"])).map(|_| json!(true)),
+        _ => Err("no such thing".into()),
+    }
+}
+
+/// Runs something, and says what it answered or why it did not work.
+fn run(command: &mut Command) -> Result<String, String> {
+    let out = command.stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_string();
+    if out.status.success() { Ok(text(&out.stdout)) } else { Err(text(&out.stderr)) }
+}
+
+/// Everything the desktop remembers.
+fn desk() -> Result<Value, String> {
+    let mut all: Value = serde_json::from_str(&run(Command::new("lwk").arg("json"))?).map_err(|e| e.to_string())?;
+    let walls: Vec<PathBuf> = all["wallpapers"].as_array().into_iter().flatten().filter_map(Value::as_str).map(PathBuf::from).collect();
+    // The page only needs their names and which one it is.
+    let name = |p: &PathBuf| p.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    all["walls"] = json!(walls.iter().map(|p| json!({ "name": name(p), "path": p })).collect::<Vec<_>>());
+    *WALLS.lock().unwrap_or_else(PoisonError::into_inner) = walls;
+    Ok(all)
+}
+
+/// Only what changes a setting. `lwk` itself looks at the rest of it.
+fn fitting(words: &[&str]) -> bool {
+    match words {
+        ["on" | "off" | "glass" | "power" | "rest" | "github" | "wallpaper", _] | ["night", _] | ["night", _, _] | ["reset"] => true,
+        ["weather" | "projects", rest @ ..] => !rest.is_empty(),
+        _ => false,
+    }
+}
+
+/// Other windows this one points at.
+fn open(what: &str) -> Result<Value, String> {
+    let (program, word) = match what {
+        "screens" => ("lwk", "screens"),
+        "switches" => ("lwk", "switches"),
+        "drive" => ("lwk", "drive"),
+        "lock" => ("lwk", "lock"),
+        "install" => ("lwk-install", ""),
+        "lwkmonitor" | "lwkstore" => (what, ""),
+        "mind" | "voice" | "outfits" | "shortcuts" | "settings" | "tour" => ("lwkbuddy", what),
+        _ => return Err("no such window".into()),
+    };
+    let mut c = Command::new(program);
+    match program {
+        "lwkbuddy" => drop(c.arg(format!("open:{word}"))),
+        _ if !word.is_empty() => drop(c.arg(word)),
+        _ => {}
+    }
+    let mut child = c.stdin(Stdio::null()).stdout(Stdio::null()).spawn().map_err(|e| e.to_string())?;
+    std::thread::spawn(move || child.wait());
+    Ok(json!(true))
+}
+
+/// Keeps a picture of yours in Pictures/Wallpapers and shows it.
+fn add_wall(name: &str, data: &str) -> Result<Value, String> {
+    let bytes = gtk::glib::base64_decode(data);
+    let end = kind(&bytes).ok_or("Only JPG and PNG pictures can be the wallpaper.")?;
+    let home = std::env::var_os("HOME").ok_or("no home")?;
+    let folder = PathBuf::from(home).join("Pictures/Wallpapers");
+    fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let file = folder.join(format!("{}.{end}", tame(name)));
+    fs::write(&file, bytes).map_err(|e| e.to_string())?;
+    run(Command::new("lwk").arg("wallpaper").arg(&file))?;
+    desk()
+}
+
+fn kind(bytes: &[u8]) -> Option<&'static str> {
+    match bytes {
+        [0xFF, 0xD8, 0xFF, ..] => Some("jpg"),
+        [0x89, b'P', b'N', b'G', ..] => Some("png"),
+        _ => None,
+    }
+}
+
+/// A name for a file, without its ending and without anything that means a folder.
+fn tame(name: &str) -> String {
+    let stem = name.rsplit_once('.').map_or(name, |n| n.0);
+    let good: String = stem.chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { '-' }).take(60).collect();
+    let good = good.trim().trim_start_matches('-');
+    if good.is_empty() { "wallpaper".into() } else { good.into() }
+}
+
+fn picture(id: &str) -> Option<frame::Picture> {
+    let at: usize = id.parse().ok()?;
+    let file = WALLS.lock().unwrap_or_else(PoisonError::into_inner).get(at)?.clone();
+    let bytes = fs::read(file).ok()?;
+    let kind = if kind(&bytes)? == "png" { "image/png" } else { "image/jpeg" };
+    Some((bytes, kind))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_settings_can_be_changed() {
+        assert!(fitting(&["on", "halo"]) && fitting(&["night", "19:00", "06:00"]) && fitting(&["weather", "New", "Delhi"]));
+        assert!(!fitting(&["shelf", "/etc/passwd"]) && !fitting(&["weather"]) && !fitting(&[]) && !fitting(&["drive"]));
+        assert!(open("foot").is_err());
+    }
+
+    #[test]
+    fn names_of_pictures_stay_in_the_folder() {
+        assert_eq!(tame("../../my moon.final.png"), "my moon-final");
+        assert_eq!(tame(".."), "wallpaper");
+        assert_eq!(tame("Mond über Lahore.jpg"), "Mond über Lahore");
+        assert!(kind(b"<svg>").is_none() && kind(&[0xFF, 0xD8, 0xFF, 0xE0]) == Some("jpg"));
+        assert!(picture("0").is_none() && picture("../x").is_none());
+    }
+}

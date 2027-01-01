@@ -1,0 +1,7 @@
+# The folders everybody starts with. Apps save into them.
+DESKTOP=Desktop
+DOWNLOAD=Downloads
+DOCUMENTS=Documents
+MUSIC=Music
+PICTURES=Pictures
+VIDEOS=Videos

@@ -2,3 +2,8 @@
 _k_friendly_name=KWin
 Window Minimize=Meta+M,Meta+PgDown,Minimize Window
 Window Fullscreen=Meta+F,none,Make Window Fullscreen
+
+[KDE Keyboard Layout Switcher]
+_k_friendly_name=Keyboard Layout Switcher
+Switch to Next Keyboard Layout=Meta+Ctrl+K,none,Switch to Next Keyboard Layout
+Switch to Last-Used Keyboard Layout=none,none,Switch to Last-Used Keyboard Layout

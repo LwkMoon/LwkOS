@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Lwk
+Comment=The buddy who lives on your desktop
+Exec=/usr/bin/lwkbuddy
+NoDisplay=true
+X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2
+X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input

@@ -1,5 +1,10 @@
 //! Springs, and the row of icons that swells under the cursor.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Nothing glides, for people who get dizzy from it. Everything is where it belongs at once.
+pub static CALM: AtomicBool = AtomicBool::new(false);
+
 /// A value that is pulled towards `to`.
 #[derive(Clone, Copy, Debug)]
 pub struct Spring {
@@ -27,6 +32,9 @@ impl Spring {
     pub fn step(&mut self, dt: f32, rest: f32) {
         if !self.moving() {
             return;
+        }
+        if CALM.load(Ordering::Relaxed) {
+            return self.jump(self.to);
         }
         // Small steps keep it stable after a slow frame.
         let n = (dt * 240.0).ceil().max(1.0);
@@ -99,6 +107,9 @@ pub fn row(slots: &[Slot], gap: f32, center: f32, wave: &Wave) -> Vec<Placed> {
 
 /// Height of a hopping icon, 0 to 1, `t` seconds after it started.
 pub fn hop(t: f32) -> f32 {
+    if CALM.load(Ordering::Relaxed) {
+        return 0.0;
+    }
     (t / HOP * std::f32::consts::PI).sin().abs()
 }
 pub const HOP: f32 = 0.55;

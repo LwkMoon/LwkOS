@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=LwkStore
+GenericName=App store
+Comment=Find apps, get them and remove them
+Exec=/usr/bin/lwkstore %u
+Icon=system-software-install
+Categories=System;PackageManager;
+Keywords=app store;install;download;software;programs;get;update;uninstall;remove;flathub;
+StartupWMClass=lwkstore

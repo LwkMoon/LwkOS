@@ -1,0 +1,157 @@
+#!/bin/sh
+# Copies your files to a disk you picked. Only what changed is written, and older versions stay for a while.
+# The work is done by restic. Runs as you, never as root, and never touches anything else on that disk.
+#
+#   use <uuid>    this disk from now on
+#   now           copies
+#   every <hours> how often it does that by itself: 6, 24 or 168. With 0 only when you say so
+#   maybe         copies if the disk is there and the last copy is that old
+#   open          shows all copies as folders
+#   close         puts that away again
+set -u
+export LC_ALL=C.UTF-8
+settings=${XDG_CONFIG_HOME:-$HOME/.config}/lwkos
+mine=${XDG_STATE_HOME:-$HOME/.local/state}/lwkos
+run=$XDG_RUNTIME_DIR/lwk-backup
+shown=$run/copies
+name="LwkOS Backup"
+mkdir -p "$settings" "$mine" "$run"
+
+tell() { printf '%s\n%s\n' "$1" "${2:-}" > "$run/state.new" && mv "$run/state.new" "$run/state"; }
+over() { rm -f "$XDG_RUNTIME_DIR/lwk-backup/state"; }
+stop() {
+    echo "lwk-backup: $1" >&2
+    printf '%s\n' "$1" > "$mine/backup-problem"
+    over
+    exit 1
+}
+every() { head -1 "$settings/backup-every" 2> /dev/null | grep -xE '0|6|24|168' || echo 24; }
+disk() { head -1 "$settings/backup" 2> /dev/null | grep -xE '[A-Za-z0-9-]{4,40}'; }
+# Where the disk is, and it is made ready if it is only plugged in.
+place() {
+    id=$(disk) || return 1
+    dev=$(readlink -e "/dev/disk/by-uuid/$id") || return 1
+    at=$(findmnt -nro TARGET --source "$dev" | head -1)
+    if [ -z "$at" ]; then
+        udisksctl mount --no-user-interaction -b "$dev" > /dev/null 2>&1
+        at=$(findmnt -nro TARGET --source "$dev" | head -1)
+    fi
+    [ -n "$at" ] && printf '%b' "$at"
+}
+# The copies are not locked with a password. Whoever has the disk can read them, like any file on it.
+store() {
+    where=$1
+    shift
+    restic --insecure-no-password --no-cache -q -r "$where/$name" "$@"
+}
+list() {
+    store "$1" snapshots --json > "$mine/backups.new" 2> /dev/null && mv "$mine/backups.new" "$mine/backups"
+}
+
+now() {
+    exec 9> "$run/lock"
+    flock -n 9 || exit 0
+    tell "Looking for the disk"
+    at=$(place) || stop "The disk for the copies is not plugged in."
+    [ -w "$at" ] || stop "This disk does not let you write on it."
+    if [ ! -e "$at/$name/config" ]; then
+        tell "Getting the disk ready"
+        store "$at" init > /dev/null 2>&1 || stop "The folder for the copies could not be made."
+    fi
+    tell "Copying" 0
+    # A copy that was cut off leaves a mark behind.
+    store "$at" unlock > /dev/null 2>&1
+    echo 1 > "$run/end"
+    # Nothing that hangs in your folder from elsewhere. A stick cannot tell the two apart.
+    only=--one-file-system
+    [ "$(findmnt -no FSTYPE -T "$HOME")" != overlay ] || only=
+    {
+        restic --insecure-no-password --no-cache --json -r "$at/$name" backup "$HOME" $only --exclude-caches \
+            --exclude "$HOME/.cache" --exclude "$HOME/.local/share/Trash" --exclude "$HOME/.local/share/flatpak" \
+            --exclude "$HOME/.var/app/*/cache" --exclude "$HOME/.lwkbuddy/ears" --exclude node_modules 2> "$mine/backup-log"
+        echo "end:$?"
+    } | while read -r line; do
+        case $line in
+            end:*) echo "${line#end:}" > "$run/end" ;;
+            *'"percent_done"'*)
+                part=$(printf '%s' "$line" | sed -nE 's/.*"percent_done":([0-9.]+).*/\1/p' | awk '{ printf "%d", $1 * 100 }')
+                tell "Copying" "$part"
+                ;;
+        esac
+    done
+    code=$(cat "$run/end")
+    # 3 means that single files could not be read, and everything else is there.
+    [ "$code" = 0 ] || [ "$code" = 3 ] || stop "$(tail -1 "$mine/backup-log" | grep -qi 'no space' && echo "The disk for the copies is full." || echo "The copy was cut off. Is the disk still plugged in?")"
+    tell "Tidying up"
+    old=
+    [ -n "$(find "$mine/backup-tidy" -mtime -7 2> /dev/null)" ] || old=--prune
+    store "$at" forget --keep-last 3 --keep-hourly 24 --keep-daily 14 --keep-weekly 8 --keep-monthly 12 $old > /dev/null 2>&1 && [ -n "$old" ] && touch "$mine/backup-tidy"
+    sync -f "$at"
+    list "$at"
+    date +%s > "$mine/backup-last"
+    rm -f "$mine/backup-problem"
+    over
+}
+
+maybe() {
+    disk > /dev/null || exit 0
+    last=$(cat "$mine/backup-last" 2> /dev/null || echo 0)
+    age=$(($(date +%s) - last))
+    hours=$(every)
+    [ "$hours" != 0 ] || exit 0
+    # A little early, so that it does not move to a later hour every time.
+    [ "$age" -gt $((hours * 3000)) ] || exit 0
+    if [ ! -e "/dev/disk/by-uuid/$(disk)" ]; then
+        # A week is long, or two if it only happens once a week. It says so once a day, not every hour.
+        late=604800
+        [ "$hours" != 168 ] || late=1209600
+        if [ "$last" != 0 ] && [ "$age" -gt "$late" ] && [ -z "$(find "$mine/backup-told" -mmin -1200 2> /dev/null)" ]; then
+            touch "$mine/backup-told"
+            notify-send -a LwkSettings -i lwksettings "No copy of your files for $((age / 86400)) days" "Plug in the disk for them, and it happens by itself."
+        fi
+        exit 0
+    fi
+    if grep -q 0 /sys/class/power_supply/A*/online 2> /dev/null; then
+        left=$(cat /sys/class/power_supply/BAT*/capacity 2> /dev/null | sort -n | head -1)
+        [ "${left:-100}" -ge 30 ] || exit 0
+    fi
+    now
+}
+
+close() {
+    mountpoint -q "$shown" && fusermount3 -u "$shown" 2> /dev/null
+    return 0
+}
+
+case ${1:-} in
+    use)
+        printf '%s' "${2:-}" | grep -qxE '[A-Za-z0-9-]{4,40}' || stop "That is no disk."
+        echo "$2" > "$settings/backup"
+        rm -f "$mine/backup-problem" "$mine/backup-last" "$mine/backups"
+        at=$(place) && [ -e "$at/$name/config" ] && list "$at"
+        exit 0
+        ;;
+    every)
+        case ${2:-} in
+            # The timer goes on looking. It is one for everybody on this PC, so it cannot be switched off for one.
+            0 | 6 | 24 | 168) echo "$2" > "$settings/backup-every" ;;
+            *) exit 2 ;;
+        esac
+        ;;
+    now) now ;;
+    maybe) maybe ;;
+    open)
+        at=$(place) || stop "The disk for the copies is not plugged in."
+        mkdir -p "$shown"
+        close
+        # A folder for each time. Directly at the top restic does not show them. Nothing in there can be changed.
+        (restic --insecure-no-password --no-cache -q -r "$at/$name" mount --time-template "2006-01-02 15.04" --path-template "days/%T" "$shown" > "$mine/backup-log" 2>&1 &)
+        for _ in $(seq 50); do
+            mountpoint -q "$shown" && rm -f "$mine/backup-problem" && exit 0
+            sleep 0.2
+        done
+        stop "The copies could not be opened."
+        ;;
+    close) close ;;
+    *) echo "lwk-backup: unknown: ${1:-}" >&2; exit 2 ;;
+esac

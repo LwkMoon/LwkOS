@@ -1,0 +1,97 @@
+#!/bin/sh
+# Older versions of your files, on this PC. Not a backup: they live on the same disk.
+#
+#   maybe         looks every hour, as root: keeps one if the newest is old enough. Six hours, unless you picked something else
+#   keep          one more picture of /home now, and the old ones go
+#   show <path>   runs as you: puts the older versions of a file or folder into a folder, and says where that is
+#   clear         as root: all of them go
+#
+# All of the last day stay, then one for each of the last seven days.
+set -u
+export LC_ALL=C.UTF-8 PATH=/usr/sbin:/usr/bin:/sbin:/bin
+all=/.snapshots/home
+
+a_name() { printf '%s' "$1" | grep -qxE '[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}'; }
+list() { ls -r "$all" 2> /dev/null | grep -xE '[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}'; }
+drop() { a_name "$1" && btrfs subvolume delete "$all/${1:?}" > /dev/null; }
+# How many hours lie between two.
+every() { head -1 /var/lib/lwk-update/history-every 2> /dev/null | grep -xE '1|6|24' || echo 6; }
+full() { [ "$(df --output=avail -BM /home | tail -1 | tr -dc 0-9)" -lt 4000 ]; }
+
+keep() {
+    [ "$(findmnt -no FSTYPE /home)" = btrfs ] && mountpoint -q /.snapshots || exit 0
+    mkdir -p "$all"
+    chmod 755 "$all"
+    now=$(date +%Y-%m-%d_%H-%M)
+    [ -e "$all/$now" ] || btrfs subvolume snapshot -r /home "$all/$now" > /dev/null || exit 1
+    fresh=$(date -d '1 day ago' +%Y-%m-%d_%H-%M)
+    oldest=$(date -d '7 days ago' +%Y-%m-%d_%H-%M)
+    last=
+    list | while read -r name; do
+        day=${name%_*}
+        # Names of this kind sort like the time does.
+        if [ "$(printf '%s\n%s\n' "$name" "$fresh" | sort | head -1)" = "$fresh" ]; then
+            :
+        elif [ "$day" = "$last" ] || [ "$(printf '%s\n%s\n' "$name" "$oldest" | sort | head -1)" != "$oldest" ]; then
+            drop "$name"
+        fi
+        last=$day
+    done
+    # Room for what you do now is worth more than what was.
+    for name in $(list | sort); do
+        full || break
+        drop "$name"
+        btrfs subvolume sync /home > /dev/null 2>&1
+    done
+}
+
+maybe() {
+    newest=$(list | head -1)
+    if [ -n "$newest" ]; then
+        at=$(date -d "$(echo "$newest" | sed 's/_\(..\)-\(..\)/ \1:\2/')" +%s) || at=0
+        age=$(($(date +%s) - at))
+        # Ten minutes early is fine, an hour late is not. A clock that was wrong counts as old.
+        [ "$age" -lt 0 ] || [ "$age" -ge $(($(every) * 3600 - 600)) ] || exit 0
+    fi
+    keep
+}
+
+show() {
+    path=$(realpath -m -- "$1")
+    rest=${path#/home/}
+    [ "$rest" != "$path" ] && [ -n "$rest" ] || { echo "Only your own folders have older versions" >&2; exit 1; }
+    [ -n "$(list)" ] || { echo "There are no older versions yet" >&2; exit 1; }
+    older=${XDG_CACHE_HOME:-${HOME:?}/.cache}/lwkos/older
+    name=$(basename -- "$path")
+    into=$older/$name
+    mkdir -p "$older"
+    # What was looked at before today can go.
+    find "$older" -mindepth 1 -maxdepth 1 -mtime +0 -exec chmod -R u+w {} + -exec rm -rf {} + 2> /dev/null
+    rm -rf -- "${older:?}/${name:?}"
+    mkdir "$into" || exit 1
+    last=$(stat -c '%s %Y' -- "$path" 2> /dev/null)
+    found=
+    for id in $(list); do
+        from=$all/$id/$rest
+        at=$(echo "$id" | sed 's/_\(..\)-/ \1./')
+        if [ -d "$from" ]; then
+            ln -s -- "$from" "$into/$at" && found=1
+        elif [ -f "$from" ]; then
+            this=$(stat -c '%s %Y' -- "$from")
+            [ "$this" != "$last" ] || continue
+            last=$this
+            # It shares its room with the picture, so this takes none.
+            cp --preserve=timestamps --reflink=auto -- "$from" "$into/$at $name" && found=1
+        fi
+    done
+    [ -n "$found" ] || { rmdir "$into"; echo "It was not different in the last days" >&2; exit 1; }
+    echo "$into"
+}
+
+case ${1:-} in
+    maybe) maybe ;;
+    keep) keep ;;
+    show) show "${2:?}" ;;
+    clear) for name in $(list); do drop "$name"; done ;;
+    *) echo "lwk-history: unknown: ${1:-}" >&2; exit 2 ;;
+esac

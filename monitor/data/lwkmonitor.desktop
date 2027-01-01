@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=LwkMonitor
+GenericName=Task manager
+Comment=See what your PC is doing, and end what hangs
+Exec=/usr/bin/lwkmonitor
+Icon=utilities-system-monitor
+Categories=System;Monitor;
+Keywords=task manager;activity monitor;system monitor;processes;memory;cpu;slow;kill;
+StartupWMClass=lwkmonitor

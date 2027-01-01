@@ -1,9 +1,12 @@
 //! What is switched on. Kept in `~/.config/lwkos/settings.json`.
 
-use crate::screens::Way;
+use crate::apps;
+use crate::icons;
+use crate::motion::CALM;
+use crate::screens::{self, Way};
 use crate::today::{self, Place};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -46,6 +49,53 @@ pub enum Night {
     Always,
 }
 
+/// How much the PC may use. The names are ours, the work is done by power-profiles-daemon.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Power {
+    Quiet,
+    #[default]
+    Normal,
+    Fast,
+}
+
+impl Power {
+    const ALL: [(Power, &str, &str); 3] =
+        [(Power::Quiet, "quiet", "power-saver"), (Power::Normal, "normal", "balanced"), (Power::Fast, "fast", "performance")];
+
+    pub fn name(self) -> &'static str {
+        Self::ALL[self as usize].1
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.iter().find(|p| p.1 == s).map(|p| p.0)
+    }
+    pub fn next(self) -> Self {
+        Self::ALL[(self as usize + 1) % 3].0
+    }
+    fn apply(self) {
+        static LAST: Mutex<Option<Power>> = Mutex::new(None);
+        let Ok(mut last) = LAST.lock() else { return };
+        // Untouched, it is left as it is.
+        if *last == Some(self) || (last.is_none() && self == Power::Normal) {
+            return;
+        }
+        *last = Some(self);
+        self.set();
+    }
+    /// Right away, whatever it was before.
+    fn set(self) {
+        const AT: [&str; 6] = [
+            "set-property",
+            "org.freedesktop.UPower.PowerProfiles",
+            "/org/freedesktop/UPower/PowerProfiles",
+            "org.freedesktop.UPower.PowerProfiles",
+            "ActiveProfile",
+            "s",
+        ];
+        quiet(Command::new("busctl").args(AT).arg(Self::ALL[self as usize].2));
+    }
+}
+
 impl Night {
     pub fn name(self) -> &'static str {
         match self {
@@ -79,6 +129,11 @@ fn clock(text: &str) -> Option<String> {
 pub struct Settings {
     pub glass: Glass,
     pub night: Night,
+    pub power: Power,
+    /// Asks for the password after a break. Off on a stick, which has nothing to protect.
+    pub lock: bool,
+    /// After so many minutes without you the screen goes dark. Zero is never.
+    pub rest: u32,
     /// When the evening begins, and when it is over.
     pub night_from: String,
     pub night_to: String,
@@ -95,18 +150,26 @@ pub struct Settings {
     pub date: bool,
     pub percent: bool,
     pub seconds: bool,
+    /// Half past seven in the evening is 7:30 PM, not 19:30.
+    pub twelve: bool,
     /// Icons of apps in the menu bar.
     pub tray: bool,
     /// A light while an app uses the microphone or the camera.
     pub watch: bool,
     /// The Windows key works as Command.
     pub mac_keys: bool,
+    /// Less motion.
+    pub calm: bool,
+    /// What was open before a restart opens again.
+    pub again: bool,
     /// Close, minimise and maximise are on the left of a window.
     pub buttons_left: bool,
     /// Screenshots go to the clipboard too, not only to the folder.
     pub shot_copy: bool,
     /// One app in the middle, all others on the left.
     pub stage: bool,
+    /// Lwk, who lives on the desktop.
+    pub buddy: bool,
     /// Picture in picture goes into a corner and stays over everything.
     pub pip: bool,
     /// The cards on the desktop.
@@ -158,6 +221,9 @@ impl Default for Settings {
         Self {
             glass: Glass::Bend,
             night: Night::Off,
+            power: Power::Normal,
+            lock: !live(),
+            rest: 10,
             night_from: "19:00".into(),
             night_to: "06:00".into(),
             night_warmth: 4000,
@@ -172,9 +238,12 @@ impl Default for Settings {
             date: true,
             percent: true,
             seconds: false,
+            twelve: false,
             tray: true,
             watch: true,
             mac_keys: true,
+            calm: false,
+            again: true,
             buttons_left: true,
             shot_copy: true,
             day: true,
@@ -191,6 +260,7 @@ impl Default for Settings {
             corners: false,
             snap: true,
             stage: false,
+            buddy: true,
             pip: true,
             covers: true,
             clipboard: true,
@@ -207,7 +277,7 @@ impl Default for Settings {
             quiet: false,
             auto_hide: true,
             wallpaper: String::new(),
-            pinned: ["foot", "btop"].map(String::from).into(),
+            pinned: ["lwkexplorer", "foot", "lwkmonitor", "lwkstore", "lwksettings"].map(String::from).into(),
         }
     }
 }
@@ -218,12 +288,15 @@ pub const NOTCH_PAGE: usize = 3;
 pub const MORE_PAGE: usize = 4;
 
 /// Every switch: its name in the file, what the panel calls it, and its page.
-pub const SWITCHES: [(&str, &str, usize); 40] = [
+pub const SWITCHES: [(&str, &str, usize); 45] = [
     ("cursor_light", "Light under the cursor", 0),
     ("halo", "Gold halo", 0),
     ("stars", "Stars around the eclipse", 0),
     ("mac_keys", "Keys like on a Mac", 0),
+    ("calm", "Less motion", 0),
+    ("again", "Open my apps again after a restart", 0),
     ("buttons_left", "Window buttons on the left", 0),
+    ("lock", "Password after a break", 0),
     ("corners", "All windows from the lower corners", 0),
     ("swell", "Swelling icons", 1),
     ("labels", "Names over the icons", 1),
@@ -235,6 +308,7 @@ pub const SWITCHES: [(&str, &str, usize); 40] = [
     ("date", "Date", 2),
     ("percent", "Battery percentage", 2),
     ("seconds", "Seconds", 2),
+    ("twelve", "Clock with AM and PM", 2),
     ("tray", "Icons of apps", 2),
     ("watch", "Light for camera and microphone", 2),
     ("notch", "Notch", NOTCH_PAGE),
@@ -248,6 +322,7 @@ pub const SWITCHES: [(&str, &str, usize); 40] = [
     ("notices", "Pop-ups for notifications", NOTCH_PAGE),
     ("quiet", "Do not disturb", NOTCH_PAGE),
     ("auto_hide", "Hide it behind windows", NOTCH_PAGE),
+    ("buddy", "Lwk, the buddy", MORE_PAGE),
     ("day", "Clock and weather on the desktop", MORE_PAGE),
     ("calendar", "Calendar on the desktop", MORE_PAGE),
     ("music", "Music on the desktop", MORE_PAGE),
@@ -262,8 +337,9 @@ pub const SWITCHES: [(&str, &str, usize); 40] = [
 ];
 
 /// What `lwk` can tell the running desktop.
-pub const WORDS: [&str; 23] = [
+pub const WORDS: [&str; 29] = [
     "launcher",
+    "lock",
     "switches",
     "drive",
     "notch",
@@ -286,6 +362,11 @@ pub const WORDS: [&str; 23] = [
     "emoji",
     "record",
     "text",
+    "buddy",
+    "talk",
+    "translate",
+    "dictate",
+    "read",
 ];
 
 impl Settings {
@@ -302,9 +383,13 @@ impl Settings {
             "date" => &mut self.date,
             "percent" => &mut self.percent,
             "seconds" => &mut self.seconds,
+            "twelve" => &mut self.twelve,
             "tray" => &mut self.tray,
             "watch" => &mut self.watch,
+            "lock" => &mut self.lock,
             "mac_keys" => &mut self.mac_keys,
+            "calm" => &mut self.calm,
+            "again" => &mut self.again,
             "buttons_left" => &mut self.buttons_left,
             "shot_copy" => &mut self.shot_copy,
             "day" => &mut self.day,
@@ -328,6 +413,7 @@ impl Settings {
             "corners" => &mut self.corners,
             "snap" => &mut self.snap,
             "stage" => &mut self.stage,
+            "buddy" => &mut self.buddy,
             "pip" => &mut self.pip,
             "pops" => &mut self.pops,
             "notices" => &mut self.notices,
@@ -338,7 +424,10 @@ impl Settings {
     }
 
     pub fn load() -> Self {
-        fs::read_to_string(path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+        let mut s: Self = fs::read_to_string(path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        // LwkMonitor took the place of the one that was there first.
+        s.pinned.iter_mut().filter(|p| *p == "btop").for_each(|p| *p = "lwkmonitor".into());
+        s
     }
 
     /// Written next to the file and then moved, so it is never half there.
@@ -376,10 +465,14 @@ impl Settings {
                 "org.kde.KWin.reconfigure",
             ]));
         }
+        self.apply_calm();
         self.apply_night();
+        self.power.apply();
+        self.apply_lock();
         set("Effect-lwkglass", "Level", &(self.glass as i32).to_string());
         set("Effect-lwkglass", "CursorLight", if self.cursor_light { "true" } else { "false" });
         set("Effect-lwkviews", "Corners", if self.corners { "true" } else { "false" });
+        set("Effect-lwkviews", "Calm", if self.calm { "true" } else { "false" });
         for effect in ["string:lwkglass", "string:lwkviews"] {
             let call =
                 ["--session", "--type=method_call", "--dest=org.kde.KWin", "/Effects", "org.kde.kwin.Effects.reconfigureEffect", effect];
@@ -388,7 +481,55 @@ impl Settings {
     }
 }
 
+/// Whether this runs from a stick.
+pub fn live() -> bool {
+    Path::new("/run/live").exists()
+}
+
 impl Settings {
+    /// KWin locks, and looks for all of this in one file.
+    fn apply_lock(&self) {
+        let picture = match self.wallpaper.as_str() {
+            "" | "eclipse" => icons::wallpapers().into_iter().next().and_then(|p| p.to_str().map(String::from)).unwrap_or_default(),
+            path => path.into(),
+        };
+        const LOOK: [&str; 6] = ["--group", "Greeter", "--group", "LnF", "--group", "General"];
+        let hint = if live() { "On a stick the password is: live" } else { "" };
+        let wanted = [
+            (&["--group", "Daemon"][..], "Autolock", (self.lock && self.rest > 0).to_string()),
+            (&["--group", "Daemon"], "Timeout", self.rest.max(1).to_string()),
+            (&["--group", "Daemon"], "LockOnResume", self.lock.to_string()),
+            (&LOOK, "wallpaper", picture),
+            (&LOOK, "hint", hint.into()),
+            (&LOOK, "clock", if self.twelve { "h:mm AP" } else { "HH:mm" }.into()),
+        ];
+        static LAST: Mutex<String> = Mutex::new(String::new());
+        let Ok(mut last) = LAST.lock() else { return };
+        let now = format!("{wanted:?}");
+        if *last == now {
+            return;
+        }
+        for (group, key, value) in &wanted {
+            quiet(Command::new("kwriteconfig6").args(["--file", "kscreenlockerrc"]).args(*group).args(["--key", key, value]));
+        }
+        quiet(Command::new("busctl").args(["--user", "call", "org.kde.screensaver", "/ScreenSaver", "org.kde.screensaver", "configure"]));
+        *last = now;
+    }
+
+    fn apply_calm(&self) {
+        let before = CALM.swap(self.calm, Ordering::Relaxed);
+        // Untouched, KWin keeps what it has.
+        if before == self.calm {
+            return;
+        }
+        let factor = if self.calm { "0" } else { "1" };
+        quiet(Command::new("kwriteconfig6").args(["--file", "kdeglobals", "--group", "KDE", "--key", "AnimationDurationFactor", factor]));
+        let key = "AnimationDurationFactor";
+        let mut word = Command::new("busctl");
+        word.args(["--user", "emit", "/kdeglobals", "org.kde.kconfig.notify", "ConfigChanged", "a{saay}", "1", "KDE", "1"]);
+        quiet(word.arg(key.len().to_string()).args(key.bytes().map(|b| b.to_string())));
+    }
+
     fn apply_night(&self) {
         let from = clock(&self.night_from).unwrap_or_else(|| "1900".into());
         let to = clock(&self.night_to).unwrap_or_else(|| "0600".into());
@@ -405,11 +546,14 @@ impl Settings {
         if *last == now {
             return;
         }
-        let set = |key: &str, value: &str| {
-            // With `--notify` KWin hears about it by itself.
-            quiet(Command::new("kwriteconfig6").args(["--notify", "--file", "kwinrc", "--group", "NightColor", "--key", key, value]));
-        };
-        wanted.iter().for_each(|(key, value)| set(key, value));
+        for (key, value) in &wanted {
+            quiet(Command::new("kwriteconfig6").args(["--file", "kwinrc", "--group", "NightColor", "--key", key, value]));
+        }
+        // `kwriteconfig6 --notify` can be gone before its word is out, and then KWin
+        // stays warm. So it is told once, by something that waits until it is said.
+        let mut word = Command::new("busctl");
+        word.args(["--user", "emit", "/kwinrc", "org.kde.kconfig.notify", "ConfigChanged", "a{saay}", "1", "NightColor", "1", "6"]);
+        quiet(word.args(b"Active".map(|b| b.to_string())));
         *last = now;
     }
 }
@@ -418,6 +562,17 @@ fn quiet(command: &mut Command) {
     if let Err(e) = command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status() {
         eprintln!("could not run {:?}: {e}", command.get_program());
     }
+}
+
+/// The time, the way it was chosen.
+pub fn time(twelve: bool, seconds: bool) -> String {
+    let how = match (twelve, seconds) {
+        (false, false) => "%H:%M",
+        (false, true) => "%H:%M:%S",
+        (true, false) => "%-I:%M %p",
+        (true, true) => "%-I:%M:%S %p",
+    };
+    chrono::Local::now().format(how).to_string()
 }
 
 /// Everything LwkOS remembers is in here.
@@ -468,6 +623,8 @@ pub fn command(args: &[String]) -> i32 {
         [] | ["list"] => {
             println!("{:<14} {}", "glass", s.glass.name());
             println!("{:<14} {}, {} to {}, {}", "night", s.night.name(), s.night_from, s.night_to, s.night_warmth);
+            println!("{:<14} {}", "power", s.power.name());
+            println!("{:<14} {}", "rest", s.rest);
             for (name, ..) in SWITCHES {
                 println!("{name:<14} {}", if s.switch(name).is_some_and(|on| *on) { "on" } else { "off" });
             }
@@ -502,6 +659,24 @@ pub fn command(args: &[String]) -> i32 {
                 return 2;
             }
         },
+        ["power", word] => match Power::parse(word) {
+            Some(p) => {
+                s.power = p;
+                p.set();
+            }
+            None => {
+                eprintln!("Power can be quiet, normal or fast.");
+                return 2;
+            }
+        },
+        ["rest", "never"] => s.rest = 0,
+        ["rest", minutes] => match minutes.parse() {
+            Ok(m @ 0..=240) => s.rest = m,
+            _ => {
+                eprintln!("Say after how many minutes the screen goes dark, or never.");
+                return 2;
+            }
+        },
         ["weather", "off"] => s.place = None,
         ["weather", ref city @ ..] if !city.is_empty() => match today::find(&city.join(" ")) {
             Some(place) => s.place = Some(place),
@@ -533,14 +708,47 @@ pub fn command(args: &[String]) -> i32 {
             }
         },
         ["windows"] => return windows(),
+        // Everything at once, for LwkSettings.
+        ["json"] => {
+            let switches: Vec<_> = SWITCHES.iter().map(|(name, label, _)| serde_json::json!({ "name": name, "label": label })).collect();
+            let all = serde_json::json!({ "settings": s, "switches": switches, "wallpapers": icons::wallpapers(), "live": live() });
+            println!("{all}");
+            return 0;
+        }
+        ["store", ref what @ ..] => {
+            return i32::from(!apps::run(Command::new("lwkstore").arg(what.join(" "))));
+        }
+        ["settings", ref what @ ..] => {
+            return i32::from(!apps::run(Command::new("lwksettings").arg(what.join(" "))));
+        }
+        // For apps that are opened a second time.
+        ["front", id] => return said(&format!("front {id}")),
         ["screens"] => return said("screens"),
         ["stage"] => return said("stage"),
         ["screens", way] if Way::parse(way).is_some() => return said(&format!("screens {way}")),
+        // How large everything is, in percent. KWin remembers it.
+        ["size", ref what @ ..] => {
+            let done = match *what {
+                [] => screens::size(),
+                [percent] => percent.trim_end_matches('%').parse::<u32>().map_err(std::io::Error::other).and_then(screens::enlarge),
+                _ => Err(std::io::Error::other("one number is enough, like 125")),
+            };
+            return match done {
+                Ok(percent) => {
+                    println!("{percent}");
+                    0
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    1
+                }
+            };
+        }
         [word] if WORDS.contains(&word) => return said(word),
         ["reset"] => s = Settings::default(),
         _ => {
             eprintln!(
-                "lwk list\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk weather <city>|off\nlwk github <name>|off\nlwk projects <folder> ...\nlwk screens beside|same|other|own\nlwk stage\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
+                "lwk list\nlwk json\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk power quiet|normal|fast\nlwk rest <minutes>|never\nlwk weather <city>|off\nlwk github <name>|off\nlwk projects <folder> ...\nlwk screens beside|same|other|own\nlwk size <100 to 200>\nlwk store <what to look for>\nlwk settings <what to look for>\nlwk stage\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
                 WORDS.join("|")
             );
             return 2;
@@ -575,6 +783,16 @@ mod tests {
         assert_eq!(s, Settings { glass: Glass::Frost, ..Settings::default() });
         let text = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<Settings>(&text).unwrap(), s);
+    }
+
+    #[test]
+    fn powers() {
+        let mut p = Power::default();
+        for _ in 0..3 {
+            assert_eq!(Power::parse(p.name()), Some(p));
+            p = p.next();
+        }
+        assert_eq!((p, Power::parse("turbo")), (Power::Normal, None));
     }
 
     #[test]

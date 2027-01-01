@@ -1,0 +1,10 @@
+[Unit]
+Description=Looks every hour if it is time to keep how your files are
+ConditionKernelCommandLine=!boot=live
+
+[Timer]
+OnCalendar=hourly
+OnBootSec=5min
+
+[Install]
+WantedBy=timers.target

@@ -75,8 +75,10 @@ pub fn favourites(list: &[App], used: &Used, pinned: &[String], most: usize) -> 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
     Switches,
+    Settings,
     Wallpaper,
     TestDrive,
+    Lock,
     Sleep,
     Restart,
     Off,
@@ -94,10 +96,16 @@ struct Page {
     act: Act,
 }
 
-const PAGES: [Page; 11] = [
-    Page { name: "Switches", also: "settings options preferences glass halo clock stars dock", act: Act::Switches },
+const PAGES: [Page; 13] = [
+    Page {
+        name: "All settings",
+        also: "options preferences control panel keyboard language trackpad mouse time zone about",
+        act: Act::Settings,
+    },
+    Page { name: "Switches", also: "glass halo clock stars dock", act: Act::Switches },
     Page { name: "Next wallpaper", also: "background desktop picture", act: Act::Wallpaper },
     Page { name: "Test drive", also: "fps speed smooth benchmark", act: Act::TestDrive },
+    Page { name: "Lock", also: "password away screen", act: Act::Lock },
     Page { name: "Sleep", also: "suspend standby", act: Act::Sleep },
     Page { name: "Restart", also: "reboot", act: Act::Restart },
     Page { name: "Shut down", also: "power off poweroff", act: Act::Off },
@@ -122,6 +130,8 @@ pub enum Hit {
     Project(usize),
     /// What a sum comes to.
     Sum(String),
+    /// Nothing here is called that. LwkStore may have it.
+    Store(String),
 }
 
 pub fn search(list: &[App], folders: &[PathBuf], used: &Used, query: &str, most: usize) -> Vec<Hit> {
@@ -149,8 +159,12 @@ pub fn search(list: &[App], folders: &[PathBuf], used: &Used, query: &str, most:
             found.push(((fit * 2 + 1, Reverse(0), p.name.len()), Hit::Act(p.act)));
         }
     }
+    let sum = sum(&q);
+    if found.is_empty() && sum.is_none() && q.chars().count() > 1 && list.iter().any(|a| a.id == "lwkstore") {
+        return vec![Hit::Store(query.trim().into())];
+    }
     found.sort_by_key(|f| f.0);
-    sum(&q).map(Hit::Sum).into_iter().chain(found.into_iter().map(|f| f.1)).take(most).collect()
+    sum.map(Hit::Sum).into_iter().chain(found.into_iter().map(|f| f.1)).take(most).collect()
 }
 
 /// Works out something like "12*(3+4)". None if it is not a sum.
@@ -248,6 +262,7 @@ mod tests {
                 Hit::Act(a) => format!("[{}]", a.name()),
                 Hit::Project(i) => format!("project {i}"),
                 Hit::Sum(s) => format!("={s}"),
+                Hit::Store(s) => format!("store {s}"),
             })
             .collect()
     }

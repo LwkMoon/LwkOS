@@ -1,26 +1,32 @@
 #!/bin/sh
-# Builds LwkShell and LwkGlass, and packs them as .deb files into out/.
+# Builds LwkShell, LwkGlass and the Lwk apps, and packs them as .deb files into out/.
 # Runs inside Debian 13.
 #
-# packages.sh [--deps] [shell] [glass]
+# packages.sh [--deps] [shell] [glass] [buddy] [monitor] [store] [settings] [files] [ask]
 #
-# --deps installs what is needed first. Without a name it builds both.
+# --deps installs what is needed first. Without a name it builds all.
 set -eu
 cd "$(dirname "$0")/.."
 export DEBIAN_FRONTEND=noninteractive
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' shell/Cargo.toml | head -1)
 mkdir -p out
 
-deps= shell= glass=
+deps= shell= glass= buddy= monitor= store= settings= files= ask=
 for word in "$@"; do
     case $word in
         --deps) deps=1 ;;
         shell) shell=1 ;;
         glass) glass=1 ;;
+        buddy) buddy=1 ;;
+        monitor) monitor=1 ;;
+        store) store=1 ;;
+        settings) settings=1 ;;
+        files) files=1 ;;
+        ask) ask=1 ;;
         *) echo "unknown: $word" >&2; exit 2 ;;
     esac
 done
-[ -n "$shell$glass" ] || shell=1 glass=1
+[ -n "$shell$glass$buddy$monitor$store$settings$files$ask" ] || shell=1 glass=1 buddy=1 monitor=1 store=1 settings=1 files=1 ask=1
 
 if [ -n "$deps" ]; then
     # The font is in contrib.
@@ -32,6 +38,16 @@ if [ -n "$deps" ]; then
     [ -z "$glass" ] || apt-get install -y -qq --no-install-recommends \
         build-essential cmake extra-cmake-modules kwin-dev libdrm-dev libepoxy-dev libkdecorations3-dev \
         libwayland-dev ninja-build pkg-config qt6-base-private-dev >/dev/null
+    [ -z "$buddy" ] || apt-get install -y -qq --no-install-recommends \
+        build-essential cargo cmake git libgtk-layer-shell-dev libwebkit2gtk-4.1-dev ninja-build nodejs pkg-config rust-clippy rustc >/dev/null
+    [ -z "$monitor$store$settings" ] || apt-get install -y -qq --no-install-recommends \
+        build-essential cargo libwebkit2gtk-4.1-dev nodejs pkg-config rust-clippy rustc >/dev/null
+    [ -z "$ask" ] || apt-get install -y -qq --no-install-recommends \
+        build-essential cargo libgtk-3-dev libgtk-layer-shell-dev pkg-config rust-clippy rustc >/dev/null
+    # LwkExplorer needs a newer Rust, which Debian has for browsers. It takes the place of the other one.
+    [ -z "$files" ] || apt-get install -y -qq --no-install-recommends \
+        build-essential cargo-web libwayland-dev libxkbcommon-dev pkg-config rust-web-clippy rustc-web \
+        libarchive-tools shared-mime-info xdg-utils >/dev/null
 fi
 
 pack() { # name, section, depends, description
@@ -76,7 +92,7 @@ if [ -n "$shell" ]; then
     chmod 644 out/pack/lwkshell/usr/share/lwkos/emoji.txt
     grep -c . out/pack/lwkshell/usr/share/lwkos/emoji.txt
     grep -m3 -E 'tears of joy|Pakistan|red heart' out/pack/lwkshell/usr/share/lwkos/emoji.txt
-    pack lwkshell x11 "libc6, libxkbcommon0, dbus-bin, libkf6config-bin, fonts-ibm-plex, wl-clipboard, curl, xdg-utils, fonts-noto-color-emoji, pipewire-bin, wireplumber, libkscreen-bin, qt6-wayland, tesseract-ocr, gstreamer1.0-tools, gstreamer1.0-pipewire, gstreamer1.0-plugins-good, gstreamer1.0-plugins-ugly, gstreamer1.0-libav" "The desktop of LwkOS" LICENSE
+    pack lwkshell x11 "libc6, libxkbcommon0, dbus-bin, libkf6config-bin, fonts-ibm-plex, wl-clipboard, curl, xdg-utils, fonts-noto-color-emoji, pipewire-bin, wireplumber, libkscreen-bin, espeak-ng, qt6-wayland, tesseract-ocr, gstreamer1.0-tools, gstreamer1.0-pipewire, gstreamer1.0-plugins-good, gstreamer1.0-plugins-ugly, gstreamer1.0-libav" "The desktop of LwkOS" LICENSE
 fi
 
 if [ -n "$glass" ]; then
@@ -93,8 +109,117 @@ if [ -n "$glass" ]; then
     # KWin looks here first. The other place needs a plugin that Debian ships elsewhere.
     install -Dm644 switcher/WindowSwitcher.qml \
         out/pack/lwkglass/usr/share/plasma/look-and-feel/lwkswitcher/contents/windowswitcher/WindowSwitcher.qml
+    # What the lock screen looks like.
+    mkdir -p out/pack/lwkglass/usr/share/plasma/shells
+    cp -r lock out/pack/lwkglass/usr/share/plasma/shells/org.lwkmoon.lock
     # A KWin plugin only fits the KWin it was built for.
     kwin=$(dpkg-query -W -f '${Version}' kwin-dev)
-    pack lwkglass kde "kwin-wayland (= $kwin), qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtcore" "Glass for KWin that bends what is behind it" glass/COPYING
+    pack lwkglass kde "kwin-wayland (= $kwin), qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtcore, layer-shell-qt, libkscreenlocker6, plasma-desktoptheme, qt6-wayland" "Glass for KWin that bends what is behind it" glass/COPYING
+fi
+if [ -n "$buddy" ]; then
+    (
+        cd buddy
+        node --test tests/*.test.js
+        cargo clippy --release --locked --all-targets -- -D warnings
+        cargo test --release --locked
+        cargo build --release --locked
+    )
+    install -Dm755 buddy/target/release/lwkbuddy out/pack/lwkbuddy/usr/bin/lwkbuddy
+    # His ears: whisper.cpp 1.8.2, exactly this one. It picks the fastest way for each processor.
+    git init -q out/whisper
+    git -C out/whisper fetch -q --depth 1 https://github.com/ggml-org/whisper.cpp 4979e04f5dcaccb36057e059bbaed8a2f5288315
+    git -C out/whisper checkout -q FETCH_HEAD
+    cmake -S out/whisper -B out/whisper/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
+        -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_OPENMP=OFF \
+        -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON -DCMAKE_INSTALL_RPATH='$ORIGIN' >/dev/null
+    cmake --build out/whisper/build --target whisper-cli ggml-cpu 2>&1 | tail -3
+    cmake --build out/whisper/build 2>&1 | tail -1
+    ears=out/pack/lwkbuddy/usr/lib/lwkbuddy
+    mkdir -p "$ears"
+    cp out/whisper/build/bin/whisper-cli "$ears/"
+    find out/whisper/build \( -name 'libwhisper.so*' -o -name 'libggml.so*' -o -name 'libggml-base.so*' -o -name 'libggml-cpu*.so' \) ! -type l -exec cp {} "$ears/" \;
+    # The programs look for the short names.
+    for lib in "$ears"/lib*.so.*; do
+        name=$(objdump -p "$lib" | awk '/SONAME/ {print $2}')
+        [ "$(basename "$lib")" = "$name" ] || mv "$lib" "$ears/$name"
+    done
+    strip --strip-unneeded "$ears"/*
+    install -Dm644 out/whisper/LICENSE out/pack/lwkbuddy/usr/share/doc/lwkbuddy/whisper.LICENSE
+    ls -l "$ears"
+    ldd "$ears/whisper-cli" | grep -v 'not found' | grep -c "$ears"
+    "$ears/whisper-cli" --help 2>&1 | grep -m2 -E 'usage|audio-ctx'
+    # KWin only lets him look at the screen because this file asks for it.
+    install -Dm644 buddy/data/lwkbuddy.desktop out/pack/lwkbuddy/usr/share/applications/lwkbuddy.desktop
+    pack lwkbuddy x11 "at-spi2-core, libc6, libstdc++6, network-manager, libwebkit2gtk-4.1-0, libgtk-3-0t64, libgtk-layer-shell0, fonts-ibm-plex, fonts-noto-color-emoji, curl, foot, gstreamer1.0-plugins-good, libglib2.0-bin, lwkglass, lwkshell, pipewire-bin, unzip, wireplumber, wl-clipboard, xdg-utils" "Lwk, the buddy who lives on the desktop" LICENSE
+fi
+if [ -n "$monitor" ]; then
+    (
+        cd monitor
+        node --test tests/*.test.js
+        cargo clippy --release --locked --all-targets -- -D warnings
+        cargo test --release --locked
+        cargo build --release --locked
+    )
+    install -Dm755 monitor/target/release/lwkmonitor out/pack/lwkmonitor/usr/bin/lwkmonitor
+    install -Dm644 monitor/data/lwkmonitor.desktop out/pack/lwkmonitor/usr/share/applications/lwkmonitor.desktop
+    pack lwkmonitor x11 "libc6, libwebkit2gtk-4.1-0, libgtk-3-0t64, fonts-ibm-plex, xdg-utils" "The task manager of LwkOS" LICENSE
+fi
+if [ -n "$store" ]; then
+    (
+        cd store
+        sh -n data/lwk-maker
+        node --test tests/*.test.js
+        cargo clippy --release --locked --all-targets -- -D warnings
+        cargo test --release --locked
+        cargo build --release --locked
+    )
+    install -Dm755 store/target/release/lwkstore out/pack/lwkstore/usr/bin/lwkstore
+    install -Dm644 store/data/lwkstore.desktop out/pack/lwkstore/usr/share/applications/lwkstore.desktop
+    install -Dm755 store/data/lwk-maker out/pack/lwkstore/usr/libexec/lwk-maker
+    install -Dm644 store/data/io.github.lwkmoon.LwkStore.policy out/pack/lwkstore/usr/share/polkit-1/actions/io.github.lwkmoon.LwkStore.policy
+    pack lwkstore x11 "libc6, libwebkit2gtk-4.1-0, libgtk-3-0t64, curl, flatpak, fonts-ibm-plex, gpg, gzip, pkexec, polkitd, xdg-utils" "The app store of LwkOS" LICENSE
+fi
+if [ -n "$settings" ]; then
+    (
+        cd settings
+        for file in lwk-update lwk-news lwk-backup lwk-history lwk-repair 42_lwk_older 44_lwk_repair 06_lwk_started; do sh -n data/$file; done
+        node --test tests/*.test.js
+        cargo clippy --release --locked --all-targets -- -D warnings
+        cargo test --release --locked
+        cargo build --release --locked
+    )
+    install -Dm755 settings/target/release/lwksettings out/pack/lwksettings/usr/bin/lwksettings
+    install -Dm644 settings/data/lwksettings.desktop out/pack/lwksettings/usr/share/applications/lwksettings.desktop
+    install -Dm644 settings/data/49-lwk-time.rules out/pack/lwksettings/usr/share/polkit-1/rules.d/49-lwk-time.rules
+    for file in lwk-update lwk-news lwk-backup lwk-history lwk-repair; do install -Dm755 settings/data/$file out/pack/lwksettings/usr/libexec/$file; done
+    for file in 06_lwk_started 42_lwk_older 44_lwk_repair; do install -Dm755 settings/data/$file out/pack/lwksettings/etc/grub.d/$file; done
+    for file in lwk-update@.service lwk-update.service lwk-update.timer lwk-started.service lwk-history.service lwk-history.timer lwk-repair.target lwk-repair.service; do install -Dm644 settings/data/$file out/pack/lwksettings/usr/lib/systemd/system/$file; done
+    for file in lwk-news.path lwk-news.service lwk-backup.service lwk-backup.timer; do install -Dm644 settings/data/$file out/pack/lwksettings/usr/lib/systemd/user/$file; done
+    install -Dm644 settings/data/49-lwk-update.rules out/pack/lwksettings/usr/share/polkit-1/rules.d/49-lwk-update.rules
+    pack lwksettings x11 "libc6, libwebkit2gtk-4.1-0, libgtk-3-0t64, fonts-ibm-plex, libkf6config-bin, libnotify-bin, fuse3, lwkshell, pciutils, polkitd, restic, systemd, udisks2, whiptail, xkb-data" "Everything in LwkOS that can be changed" LICENSE
+fi
+if [ -n "$files" ]; then
+    (
+        cd files
+        cargo clippy --release --locked --all-targets -- -D warnings
+        cargo test --release --locked
+        cargo build --release --locked
+    )
+    install -Dm755 files/target/release/LwkExplorer out/pack/lwkexplorer/usr/bin/lwkexplorer
+    install -Dm644 files/data/lwkexplorer.desktop out/pack/lwkexplorer/usr/share/applications/lwkexplorer.desktop
+    install -Dm644 files/assets/logo.svg out/pack/lwkexplorer/usr/share/icons/hicolor/scalable/apps/lwkexplorer.svg
+    pack lwkexplorer x11 "libc6, libwayland-client0, libwayland-egl1, libxkbcommon0, libegl1, libgl1, ffmpegthumbnailer, fonts-ibm-plex, fonts-material-design-icons-iconfont, libarchive-tools, libglib2.0-bin, libnotify-bin, librsvg2-bin, poppler-utils, shared-mime-info, udisks2, unzip, xdg-utils" "The file explorer of LwkOS" files/LICENSE
+fi
+if [ -n "$ask" ]; then
+    (
+        cd ask
+        cargo clippy --release --locked --all-targets -- -D warnings
+        cargo test --release --locked
+        cargo build --release --locked
+    )
+    install -Dm755 ask/target/release/lwkask out/pack/lwkask/usr/bin/lwkask
+    install -Dm755 ask/data/lwk-android out/pack/lwkask/usr/libexec/lwk-android
+    install -Dm644 ask/data/lwk-open.desktop out/pack/lwkask/usr/share/applications/lwk-open.desktop
+    pack lwkask x11 "libc6, flatpak, libfuse2t64, libgtk-3-0t64, libgtk-layer-shell0, fonts-ibm-plex, pkexec, polkitd, unzip" "Asks for the password, and before a program from somewhere is opened" LICENSE
 fi
 find out/pack -type f -exec ls -l {} +

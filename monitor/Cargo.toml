@@ -1,0 +1,19 @@
+[package]
+name = "lwkmonitor"
+version = "0.1.0"
+description = "LwkMonitor, the task manager of LwkOS"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+repository = "https://github.com/LwkMoon/LwkOS"
+
+[dependencies]
+gtk = { version = "0.18", features = ["v3_24"] }
+rustix = { version = "1", features = ["param", "process"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+webkit2gtk = { version = "2.0", features = ["v2_40"] }
+
+[profile.release]
+opt-level = "s"
+strip = true
+panic = "abort"

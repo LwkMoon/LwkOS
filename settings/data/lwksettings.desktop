@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=LwkSettings
+GenericName=Settings
+Comment=Everything in LwkOS that can be changed
+Exec=/usr/bin/lwksettings %u
+Icon=preferences-system
+Categories=Settings;System;
+Keywords=settings;options;preferences;control panel;wallpaper;keyboard;trackpad;mouse;language;time zone;night light;power;lock;about;
+StartupWMClass=lwksettings

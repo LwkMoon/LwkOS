@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=LwkExplorer
+GenericName=Files
+Comment=Your files and folders
+Exec=/usr/bin/lwkexplorer %F
+Icon=lwkexplorer
+Categories=System;FileManager;
+MimeType=inode/directory;
+Keywords=files;folders;explorer;finder;documents;downloads;usb;stick;trash;bin;zip;
+StartupWMClass=lwkexplorer

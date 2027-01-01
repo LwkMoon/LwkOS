@@ -1,0 +1,18 @@
+label live-@FLAVOUR@
+	menu label LwkOS
+	menu default
+	linux @LINUX@
+	initrd @INITRD@
+	append @APPEND_LIVE@
+
+label live-@FLAVOUR@-solid
+	menu label LwkOS without the glass, for old graphics
+	linux @LINUX@
+	initrd @INITRD@
+	append @APPEND_LIVE@ lwk.glass=solid
+
+label live-@FLAVOUR@-failsafe
+	menu label LwkOS with simple graphics, if the screen stays black
+	linux @LINUX@
+	initrd @INITRD@
+	append @APPEND_LIVE@ lwk.glass=solid nomodeset

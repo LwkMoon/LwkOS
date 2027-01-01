@@ -16,6 +16,8 @@ const DWELL: Duration = Duration::from_millis(250);
 /// How long it stays open when the cursor has left it.
 const LEAVE: Duration = Duration::from_millis(350);
 const WAVE: Duration = Duration::from_millis(40);
+/// The number of the message about the empty battery. No app gets that high.
+const EMPTY: u32 = u32::MAX;
 
 /// What the notch waits for.
 #[derive(Default)]
@@ -182,6 +184,7 @@ impl Shell {
             return;
         }
         let allowed = match &pop {
+            Pop::Notice(n) if n.id == EMPTY => true,
             Pop::Notice(_) => self.settings.notices && !self.settings.quiet,
             Pop::Battery(percent, false) if *percent <= 20 => self.settings.pops,
             Pop::Timer(_) => true,
@@ -393,7 +396,8 @@ impl Shell {
 
     pub(super) fn hear_notice(&mut self, said: Said) {
         match said {
-            Said::New(notice) => {
+            Said::New(mut notice) => {
+                notice.time = settings::time(self.settings.twelve, false);
                 self.notch.keep(notice.clone());
                 self.pop(Pop::Notice(notice));
             }
@@ -414,6 +418,22 @@ impl Shell {
             let low = |p: u8| was > p && now <= p && !plugs;
             if plugged != plugs || low(20) || low(10) || low(5) {
                 self.pop(Pop::Battery(now, plugs));
+            }
+            if low(5) {
+                self.pop(Pop::Notice(Notice {
+                    id: EMPTY,
+                    app: "LwkOS".into(),
+                    desktop: String::new(),
+                    title: "The battery is almost empty".into(),
+                    body: "Save your work, or plug it in. At 2% the PC turns off.".into(),
+                    actions: Vec::new(),
+                    urgent: true,
+                    stays: None,
+                    brief: true,
+                    time: settings::time(self.settings.twelve, false),
+                }));
+            } else if plugs && matches!(&self.notch.pop, Some(Pop::Notice(n)) if n.id == EMPTY) {
+                self.notch.drop(EMPTY);
             }
         }
         self.status = new;

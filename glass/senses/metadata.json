@@ -1,0 +1,9 @@
+{
+    "KPlugin": {
+        "Category": "Tools",
+        "Description": "Tells the buddy where the cursor and the windows are. Never what is in them",
+        "EnabledByDefault": true,
+        "License": "GPL",
+        "Name": "LwkSenses"
+    }
+}

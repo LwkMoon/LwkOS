@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Authors": [{ "Name": "LwkMoon" }],
+        "Description": "The lock screen of LwkOS",
+        "Id": "org.lwkmoon.lock",
+        "License": "MIT",
+        "Name": "LwkOS",
+        "Version": "1.0"
+    },
+    "KPackageStructure": "Plasma/Shell",
+    "X-Plasma-APIVersion": "2"
+}

@@ -4,6 +4,7 @@ contrastEnabled=false
 lwkglassEnabled=true
 lwkviewsEnabled=true
 lwkwindowsEnabled=true
+lwksensesEnabled=true
 # These need parts of Plasma that are not here.
 overviewEnabled=false
 tileseditorEnabled=false

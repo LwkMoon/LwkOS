@@ -20,7 +20,17 @@ udev
 # The desktop
 lwkshell
 lwkglass
+lwkbuddy
+lwkmonitor
+lwkstore
+lwksettings
+lwkexplorer
+lwkask
 kwin-wayland
+# For apps that do not know Wayland, such as Discord, Minecraft and all for Windows
+xwayland
+# Apps tell the buddy and screen readers what is in their windows.
+at-spi2-core
 # Night light and recording the screen are in here.
 kwin-common
 kwin-style-breeze
@@ -31,6 +41,9 @@ libgles2
 breeze-cursor-theme
 fonts-ibm-plex
 fonts-jetbrains-mono
+# Urdu, Hindi, Arabic and most others, and then Chinese and Japanese
+fonts-noto-core
+fonts-droid-fallback
 xkb-data
 hicolor-icon-theme
 
@@ -45,15 +58,88 @@ wireplumber
 rtkit
 libspa-0.2-bluetooth
 
+# The right time
+systemd-timesyncd
+tzdata
+
 # Networks
 network-manager
 wpasupplicant
 bluez
 ca-certificates
 
+# Apps in a box of their own, and what lets them pick files and show links
+flatpak
+xdg-desktop-portal
+xdg-desktop-portal-gtk
+
+# Quiet, normal and fast
+power-profiles-daemon
+upower
+
+# More room in the memory, by compressing what is not used right now
+systemd-zram-generator
+
+# Printers, found by themselves
+cups
+cups-client
+cups-filters
+ipp-usb
+avahi-daemon
+libnss-mdns
+
+# Nobody from outside gets in
+nftables
+
+# Downloads, Documents, Pictures and the other folders, and what opens files with the right app
+xdg-user-dirs
+xdg-utils
+# Without these nothing knows what kind of file it is
+file
+libfile-mimeinfo-perl
+shared-mime-info
+curl
+
+# What opens a text, a picture, a PDF, and music or a film. All of them light,
+# and with the window frame of LwkOS instead of one of their own.
+mousepad
+ristretto
+# Small pictures of pictures
+tumbler
+atril
+mpv
+# Sticks with files from Windows and from a Mac
+exfatprogs
+ntfs-3g
+dosfstools
+
+# The moon while it starts
+plymouth
+
+# Putting LwkOS on a disk. Calamares reads the disks and asks the questions.
+calamares
+rsync
+squashfs-tools
+btrfs-progs
+e2fsprogs
+fdisk
+parted
+cryptsetup
+cryptsetup-initramfs
+console-setup
+kbd
+grub2-common
+# Both kinds of GRUB need it, and they are put in without the internet
+ucf
+grub-pc-bin
+grub-efi-amd64-bin
+grub-efi-amd64-signed
+shim-signed
+efibootmgr
+os-prober
+
 # Something to look at through the glass
 foot
-btop
 pciutils
 less
 nano

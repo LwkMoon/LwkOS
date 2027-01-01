@@ -65,6 +65,8 @@ pub enum Row {
     /// Its level.
     Glass(&'static str),
     Night(&'static str),
+    /// How much the PC may use, next to what the battery has.
+    Power(String, &'static str),
     /// How several screens are arranged.
     Screens(Way),
     /// The name of the picture.
@@ -116,7 +118,12 @@ pub fn switches(s: &Settings, page: usize) -> Vec<Row> {
     let mut fill = |page: usize| {
         let mut rows = Vec::new();
         if page == 0 {
-            rows.extend([Row::Glass(s.glass.name()), Row::Night(s.night.name()), Row::Wallpaper(wallpaper(&s.wallpaper))]);
+            rows.extend([
+                Row::Glass(s.glass.name()),
+                Row::Night(s.night.name()),
+                Row::Power("Power".into(), s.power.name()),
+                Row::Wallpaper(wallpaper(&s.wallpaper)),
+            ]);
         }
         let here = SWITCHES.iter().filter(|s| s.2 == page);
         rows.extend(here.map(|(name, label, _)| Row::Switch(name, label, own.switch(name).is_some_and(|on| *on))));
@@ -153,8 +160,10 @@ pub fn moon() -> Vec<Row> {
     vec![
         Row::Do(Order::Launcher, "Launcher".into()),
         act(Act::Switches),
+        act(Act::Settings),
         act(Act::Wallpaper),
         Row::Line,
+        act(Act::Lock),
         act(Act::Sleep),
         Row::Do(Order::Act(Act::Restart), "Restart...".into()),
         Row::Do(Order::Act(Act::Off), "Shut down...".into()),
@@ -193,9 +202,6 @@ pub fn center(s: &Status, air: &Air, set: &Settings, streams: &Streams, camera: 
     if s.sound.is_none() {
         rows.push(Row::Text("Sound", "No speakers found".into()));
     }
-    if let Some((percent, charging)) = s.battery {
-        rows.push(Row::Text("Battery", format!("{percent}%{}", if charging { ", plugged in" } else { "" })));
-    }
     if !streams.hears.is_empty() {
         rows.push(Row::Text("Microphone", streams.hears.join(", ")));
     }
@@ -203,7 +209,8 @@ pub fn center(s: &Status, air: &Air, set: &Settings, streams: &Streams, camera: 
         rows.push(Row::Text("Camera", name.into()));
     }
     rows.extend(way.map(Row::Screens));
-    rows.push(Row::Night(set.night.name()));
+    let power = s.battery.map(|(percent, charging)| format!("Battery {percent}%{}", if charging { ", plugged in" } else { "" }));
+    rows.extend([Row::Power(power.unwrap_or("Power".into()), set.power.name()), Row::Night(set.night.name())]);
     rows.push(Row::Switch("quiet", "Do not disturb", set.quiet));
     rows.extend([Row::Line, Row::Do(Order::Act(Act::Switches), "All switches".into())]);
     rows
@@ -374,6 +381,10 @@ pub fn draw(c: &mut Canvas, font: &Type, rows: &[Row], slab: Rect, cursor: Optio
                 c.text(font, "Glass", l, y, 14.0, rgb(CREAM, 1.0));
                 pill(c, level);
             }
+            Row::Power(what, how) => {
+                c.text(font, what, l, y, 14.0, rgb(CREAM, 1.0));
+                pill(c, how);
+            }
             Row::Night(when) => {
                 c.text(font, "Night light", l, y, 14.0, rgb(CREAM, 1.0));
                 pill(c, when);
@@ -511,7 +522,7 @@ mod tests {
         assert_eq!(under(&rows, 200.0, 50.0, PAD + 1.0).unwrap().0, &rows[0]);
         assert_eq!(under(&rows, 200.0, 50.0, height(&rows) - PAD - 1.0).unwrap().1, rows.len() - 1);
         // The line, the margin, and outside.
-        assert!(under(&rows, 200.0, 50.0, PAD + 3.0 * ROW + 5.0).is_none());
+        assert!(under(&rows, 200.0, 50.0, PAD + 4.0 * ROW + 5.0).is_none());
         assert!(under(&rows, 200.0, 50.0, 2.0).is_none());
         assert!(under(&rows, 200.0, 201.0, PAD + 1.0).is_none());
     }

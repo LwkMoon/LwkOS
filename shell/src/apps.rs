@@ -8,7 +8,7 @@ use std::{env, fs, thread};
 /// The name of this desktop for `OnlyShowIn` and `NotShowIn`.
 const DESKTOP: &str = "LwkOS";
 /// Names that say what an app is for.
-const NAMES: [(&str, &str); 2] = [("foot", "Terminal"), ("btop", "System monitor")];
+const NAMES: [(&str, &str); 1] = [("foot", "Terminal")];
 /// Helpers that come with an app and would show it twice.
 const TWINS: [&str; 2] = ["footclient", "foot-server"];
 
@@ -35,9 +35,19 @@ pub struct App {
 impl App {
     /// Does a window with this name belong to it?
     pub fn owns(&self, window: &str) -> bool {
-        let last = |s: &str| s.rsplit('.').next().unwrap_or(s).to_lowercase();
-        !window.is_empty()
-            && (self.id.eq_ignore_ascii_case(window) || self.class.eq_ignore_ascii_case(window) || last(&self.id) == last(window))
+        // "Opera GX" and opera-gx are the same.
+        let bare = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+        let last = |s: &str| bare(s.rsplit('.').next().unwrap_or(s));
+        let same = |s: &str| !bare(s).is_empty() && bare(s) == bare(window);
+        let ends = !last(window).is_empty() && last(&self.id) == last(window);
+        ends || [&*self.id, &*self.class, &*self.name, self.program()].into_iter().any(same)
+    }
+
+    /// What really runs, also if it comes in a box.
+    fn program(&self) -> &str {
+        let boxed = self.exec.iter().find_map(|w| w.strip_prefix("--command="));
+        let first = self.exec.first().map_or("", |w| w.rsplit('/').next().unwrap_or(w));
+        boxed.unwrap_or(if ["flatpak", "foot", "env", "sh", "bash", "python3"].contains(&first) { "" } else { first })
     }
 
     pub fn start(&self) -> bool {
@@ -46,7 +56,9 @@ impl App {
             // Under its own name, so the dock shows its icon and not the terminal's.
             words.splice(0..0, ["foot".into(), format!("--app-id={}", self.id), format!("--title={}", self.name), "--".into()]);
         }
-        let Some((program, args)) = words.split_first() else { return false };
+        let Some((program, args)) = words.split_first() else {
+            return false;
+        };
         let mut command = Command::new(program);
         command.args(args);
         if let Some(folder) = self.folder.as_ref().filter(|f| f.is_dir()) {
@@ -95,11 +107,21 @@ pub fn installed() -> Vec<App> {
     list
 }
 
+/// Android brings its own clock, camera and calculator. This PC has those already.
+fn inner(id: &str) -> bool {
+    let own = ["waydroid.com.android.", "waydroid.org.lineageos."];
+    own.iter().any(|o| id.starts_with(o)) && !id.ends_with(".settings")
+}
+
 /// The first file with an id wins, also if it only hides the app.
 fn read_folder(dir: &Path, before: &str, language: &str, found: &mut HashMap<String, Option<App>>) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
     for path in entries.flatten().map(|e| e.path()) {
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else { continue };
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
         if path.is_dir() {
             // Not deeper than anyone needs, in case of a loop.
             if before.matches('-').count() < 3 {
@@ -107,7 +129,7 @@ fn read_folder(dir: &Path, before: &str, language: &str, found: &mut HashMap<Str
             }
         } else if let Some(id) = name.strip_suffix(".desktop").map(|n| format!("{before}{n}")) {
             if let (Entry::Vacant(place), Ok(text)) = (found.entry(id.clone()), fs::read_to_string(&path)) {
-                place.insert(parse(&id, &text, language).filter(|_| !TWINS.contains(&id.as_str())));
+                place.insert(parse(&id, &text, language).filter(|_| !TWINS.contains(&id.as_str()) && !inner(&id)));
             }
         }
     }
@@ -115,6 +137,16 @@ fn read_folder(dir: &Path, before: &str, language: &str, found: &mut HashMap<Str
 
 /// None if the app should not be shown.
 fn parse(id: &str, text: &str, language: &str) -> Option<App> {
+    describe(id, text, language, true)
+}
+
+/// The same for what starts by itself, which nobody has to see. LwkMonitor needs it.
+#[allow(dead_code)]
+pub fn starter(id: &str, text: &str) -> Option<App> {
+    describe(id, text, &env::var("LANG").unwrap_or_default(), false)
+}
+
+fn describe(id: &str, text: &str, language: &str, seen: bool) -> Option<App> {
     let mut keys: HashMap<&str, &str> = HashMap::new();
     let mut inside = false;
     for line in text.lines().map(str::trim) {
@@ -127,7 +159,7 @@ fn parse(id: &str, text: &str, language: &str) -> Option<App> {
     let get = |key: &str| keys.get(key).copied().unwrap_or_default();
     let yes = |key: &str| get(key) == "true";
     let lists = |key: &str| get(key).split(';').any(|d| d == DESKTOP);
-    if get("Type") != "Application" || yes("NoDisplay") || yes("Hidden") || lists("NotShowIn") {
+    if get("Type") != "Application" || (seen && yes("NoDisplay")) || yes("Hidden") || lists("NotShowIn") {
         return None;
     }
     if !get("OnlyShowIn").is_empty() && !lists("OnlyShowIn") {
@@ -271,5 +303,10 @@ mod tests {
         for name in ["", "file", "com.lwk"] {
             assert!(!app.owns(name), "{name}");
         }
+        let opera = App { id: "opera-gx".into(), name: "Opera GX".into(), exec: vec!["opera-gx".into()], ..App::default() };
+        assert!(opera.owns("Opera GX") && !opera.owns("Opera"));
+        let exec = ["/usr/bin/flatpak", "run", "--command=supertux2", "org.supertuxproject.SuperTux"].map(String::from).to_vec();
+        let game = App { id: "org.supertuxproject.SuperTux".into(), name: "SuperTux".into(), exec, ..App::default() };
+        assert!(game.owns("supertux2") && !game.owns("flatpak"));
     }
 }

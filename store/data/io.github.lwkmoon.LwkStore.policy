@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>LwkMoon</vendor>
+  <!-- Whoever sits in front of the PC may get or remove one of four known things. The script refuses everything else. -->
+  <action id="io.github.lwkmoon.LwkStore.maker">
+    <description>Get or remove an app from its maker</description>
+    <message>LwkStore wants to get or remove an app</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/lwk-maker</annotate>
+  </action>
+</policyconfig>

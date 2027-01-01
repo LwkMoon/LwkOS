@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Open a program
+Comment=Programs for Windows, AppImages and packages
+Exec=/usr/bin/lwkask open %f
+Icon=application-x-executable
+NoDisplay=true
+MimeType=application/vnd.microsoft.portable-executable;application/x-ms-dos-executable;application/x-msdownload;application/x-msi;application/x-ms-shortcut;application/vnd.appimage;application/x-iso9660-appimage;application/vnd.debian.binary-package;application/x-deb;application/vnd.android.package-archive;

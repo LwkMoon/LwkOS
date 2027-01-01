@@ -25,6 +25,10 @@ kcoreaddons_add_plugin(lwkglass SOURCES ${SOURCES} INSTALL_NAMESPACE "kwin/effec
 target_include_directories(lwkglass PRIVATE src)
 target_link_libraries(lwkglass PRIVATE KWin::kwin KF6::ConfigCore KF6::ConfigGui KF6::CoreAddons KDecoration3::KDecoration PkgConfig::epoxy)
 
+# What the buddy can feel: the cursor and the edges of windows.
+kcoreaddons_add_plugin(lwksenses SOURCES senses/senses.cpp senses/senses.h INSTALL_NAMESPACE "kwin/effects/plugins")
+target_link_libraries(lwksenses PRIVATE KWin::kwin KF6::CoreAddons)
+
 # The frame of the windows. It is loaded by its file name.
 add_library(lwkframe MODULE frame/frame.cpp frame/frame.h)
 set_target_properties(lwkframe PROPERTIES PREFIX "" OUTPUT_NAME org.lwkmoon.frame)

@@ -1,0 +1,74 @@
+#!/bin/sh
+# Apps that come straight from the ones who make them, and not from Flathub.
+# LwkStore calls this through pkexec, so it only knows these, their own
+# sources and their own keys. Anything else is refused.
+#
+# lwk-maker get|remove claude-desktop|code|opera-gx-stable|build-essential
+set -eu
+export LC_ALL=C.UTF-8 PATH=/usr/sbin:/usr/bin:/sbin:/bin DEBIAN_FRONTEND=noninteractive
+umask 022
+[ "$#" -eq 2 ] || exit 2
+
+case $2 in
+    build-essential)
+        # What is needed to write software, all at once and from Debian itself.
+        set -- "$1" git gh build-essential cmake pkg-config gdb rustup nodejs npm python3-venv python3-pip pipx
+        what=$1
+        shift
+        if [ "$what" = remove ]; then
+            # Git is used by other things as well, and so are the parts of Python.
+            exec apt-get -y -q -o APT::Status-Fd=1 remove gh build-essential cmake gdb rustup nodejs npm pipx
+        fi
+        [ "$what" = get ] || exit 2
+        apt-get -qq -o APT::Update::Error-Mode=any update
+        apt-get -y -q --no-install-recommends -o APT::Status-Fd=1 install "$@"
+        # Rust itself belongs to the one who asked. Without internet it says later what to type.
+        who=$(id -nu "${PKEXEC_UID:?}")
+        [ "$who" = root ] || runuser -l "$who" -c 'rustup default stable' >&2 || true
+        exit 0
+        ;;
+    claude-desktop)
+        key=https://downloads.claude.ai/claude-desktop/key.asc
+        print=31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE
+        from="https://downloads.claude.ai/claude-desktop/apt/stable stable main"
+        ;;
+    code)
+        key=https://packages.microsoft.com/keys/microsoft.asc
+        print=BC528686B50D79E339D3721CEB3E94ADBE1229CF
+        from="https://packages.microsoft.com/repos/code stable main"
+        ;;
+    opera-gx-stable)
+        key=https://deb.opera.com/archive.key
+        print=6C86BE214648376680CA957B11EE8C00B693A745
+        from="https://deb.opera.com/opera-gx-stable/ stable non-free"
+        ;;
+    *) exit 2 ;;
+esac
+ring=/usr/share/keyrings/lwk-$2.asc
+list=/etc/apt/sources.list.d/lwk-$2.list
+
+case $1 in
+    get)
+        new=$(mktemp -d)
+        trap 'rm -rf "$new"' EXIT
+        curl -fsSL --proto '=https' --retry 3 --max-time 60 -o "$new/key" "$key" || { echo "could not resolve or connect" >&2; exit 1; }
+        # One key, and the right one.
+        found=$(GNUPGHOME=$new gpg --batch --quiet --with-colons --show-keys "$new/key" | awk -F: '$1 == "pub" { p = 1 } $1 == "fpr" && p { print $10; p = 0 }')
+        [ "$found" = "$print" ] || { echo "The key of this source is not the known one, so nothing was installed." >&2; exit 1; }
+        install -m 644 "$new/key" "$ring"
+        echo "deb [arch=amd64 signed-by=$ring] $from" > "$list"
+        # They would add the same source again on their own.
+        case $2 in
+            claude-desktop) echo 'CLAUDE_DESKTOP_ADD_REPO="false"' > /etc/default/claude-desktop ;;
+            code) echo 'code code/add-microsoft-repo boolean false' | debconf-set-selections ;;
+            opera-gx-stable) echo 'opera-gx-stable opera-gx-stable/add-deb-source boolean false' | debconf-set-selections ;;
+        esac
+        apt-get -qq -o APT::Update::Error-Mode=any update
+        apt-get -y -q --no-install-recommends -o APT::Status-Fd=1 install "$2"
+        ;;
+    remove)
+        apt-get -y -q -o APT::Status-Fd=1 remove "$2"
+        rm -f "$list" "$ring"
+        ;;
+    *) exit 2 ;;
+esac
