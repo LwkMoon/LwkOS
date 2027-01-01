@@ -163,6 +163,9 @@ fn main() {
     }
     let _ = std::fs::remove_file(socket());
     let door = UnixListener::bind(socket());
+    // All of OpenGL for one small figure: 200 MB of memory, and five times the work for each picture.
+    // SAFETY: nothing else runs yet that could read it at the same time.
+    unsafe { std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1") };
     if let Err(e) = gtk::init() {
         eprintln!("lwkbuddy: no desktop: {e}");
         std::process::exit(1);

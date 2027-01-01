@@ -80,6 +80,10 @@ pub fn dropped() -> Vec<PathBuf> {
 }
 
 pub fn run(frame: &'static Frame) {
+    // The page engine would load all of OpenGL for a few lists and buttons. Drawn without it, a
+    // window takes about 200 MB less, and nothing in here moves enough to miss it.
+    // SAFETY: nothing else runs yet that could read it at the same time.
+    unsafe { env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1") };
     glib::set_prgname(Some(frame.name));
     let app = gtk::Application::new(Some(frame.id), gio::ApplicationFlags::HANDLES_COMMAND_LINE);
     app.connect_command_line(move |app, line| {
