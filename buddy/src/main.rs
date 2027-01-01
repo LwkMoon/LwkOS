@@ -247,8 +247,6 @@ fn build() -> (gtk::Window, WebView) {
     window.connect_destroy(|_| std::process::exit(3));
 
     let context = WebContext::new_ephemeral();
-    // One page that never leaves: nothing to keep for going back.
-    context.set_cache_model(webkit2gtk::CacheModel::DocumentViewer);
     if let Some(security) = context.security_manager() {
         security.register_uri_scheme_as_secure("lwk");
         security.register_uri_scheme_as_cors_enabled("lwk");
