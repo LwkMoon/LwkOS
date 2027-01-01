@@ -766,6 +766,7 @@ def install():
         check(again("62-older"), f"it starts as it was: {problem()}")
         check("lwk.older" in inside("cat /proc/cmdline") and inside("cat /etc/lwk-test") == "before", "this is the system of before the update")
         check(inside("cat /home/moon/kept") == "after", "the files of now are still there")
+        check(until_true(lambda: "lwksettings" in inside(as_user("lwk windows")), 20), "what was open before the restart opens again")
         inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwksettings updates") + " > /dev/null 2>&1 &")
         time.sleep(8)
         shot("63-older-page")

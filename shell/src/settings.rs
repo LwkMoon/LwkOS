@@ -157,6 +157,8 @@ pub struct Settings {
     pub watch: bool,
     /// The Windows key works as Command.
     pub mac_keys: bool,
+    /// What was open before a restart opens again.
+    pub again: bool,
     /// Close, minimise and maximise are on the left of a window.
     pub buttons_left: bool,
     /// Screenshots go to the clipboard too, not only to the folder.
@@ -237,6 +239,7 @@ impl Default for Settings {
             tray: true,
             watch: true,
             mac_keys: true,
+            again: true,
             buttons_left: true,
             shot_copy: true,
             day: true,
@@ -281,11 +284,12 @@ pub const NOTCH_PAGE: usize = 3;
 pub const MORE_PAGE: usize = 4;
 
 /// Every switch: its name in the file, what the panel calls it, and its page.
-pub const SWITCHES: [(&str, &str, usize); 43] = [
+pub const SWITCHES: [(&str, &str, usize); 44] = [
     ("cursor_light", "Light under the cursor", 0),
     ("halo", "Gold halo", 0),
     ("stars", "Stars around the eclipse", 0),
     ("mac_keys", "Keys like on a Mac", 0),
+    ("again", "Open my apps again after a restart", 0),
     ("buttons_left", "Window buttons on the left", 0),
     ("lock", "Password after a break", 0),
     ("corners", "All windows from the lower corners", 0),
@@ -378,6 +382,7 @@ impl Settings {
             "watch" => &mut self.watch,
             "lock" => &mut self.lock,
             "mac_keys" => &mut self.mac_keys,
+            "again" => &mut self.again,
             "buttons_left" => &mut self.buttons_left,
             "shot_copy" => &mut self.shot_copy,
             "day" => &mut self.day,

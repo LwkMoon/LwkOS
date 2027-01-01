@@ -49,6 +49,7 @@ export const PLACES = [
       on('corners', 'Left shows all windows, right those of one app.'),
       on('stage', 'One app in the middle, the others small on the left.'),
       on('pip', 'Picture in picture stays over everything.'),
+      on('again', 'The ones that were open when the PC turned off.'),
     ]],
   ] },
   { id: 'keys', name: 'Keys and trackpad', icon: 'M3 7h18v10H3zM7 10h.01M11 10h.01M15 10h.01M8 14h8', about: '', groups: [

@@ -13,7 +13,7 @@ const stop = (id, at, say, more = {}) => ({ id, at, say, about: [], switches: []
 export const CHAPTERS = [
   { id: 'hello', name: 'Hello', icon: 'heart', stops: [
     stop('welcome', null, 'this is lwkos. moon built it, and i came with it.\npoke me for the next thing. right click me to stop.', { quick: true }),
-    stop('moon', 'left', 'the moon up there is for everything about the system: all the switches, restart and shut down.', { quick: true, about: ['moon', 'shut down', 'turn off the pc', 'restart', 'reboot', 'power off', 'log out'] }),
+    stop('moon', 'left', 'the moon up there is for everything about the system: all the switches, restart and shut down. what was open opens again after a restart. a switch turns that off.', { quick: true, about: ['moon', 'shut down', 'turn off the pc', 'restart', 'reboot', 'power off', 'log out', 'open again'], switches: ['again'] }),
     stop('stick', null, 'from a usb stick, what you change is gone after a restart. to keep me, open "install lwkos" in the launcher. it asks before it touches a disk.', { about: ['install lwkos', 'installer', 'install', 'usb', 'stick'] }),
   ] },
   { id: 'dock', name: 'Dock and launcher', icon: 'open', stops: [

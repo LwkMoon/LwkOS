@@ -6,6 +6,7 @@ export const NAMES = {
   cursor_light: ['light under the cursor', 'cursor light', 'light under the mouse'],
   halo: ['halo', 'gold halo'],
   stars: ['stars', 'stars around the eclipse'],
+  again: ['open apps again', 'reopening', 'open my apps after a restart'],
   mac_keys: ['mac keys', 'keys like on a mac', 'command keys'],
   buttons_left: ['buttons on the left', 'window buttons on the left'],
   corners: ['hot corners', 'lower corners', 'corners'],

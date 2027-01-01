@@ -1,5 +1,6 @@
 //! The dock, the menu bar, the menus and the wallpaper.
 
+mod again;
 mod buddy;
 mod cards;
 mod clips;
@@ -326,6 +327,7 @@ pub fn run(drive: bool) -> Fallible<()> {
         ears: clips::Ears::new(&globals, &qh),
         reels: film::Reels::new(&globals, &qh),
         rest: rest::Rest::new(&globals, &qh),
+        again: again::Again::new(settings.again),
         hands: files::Hands::new(&globals, &qh),
         tray: Vec::new(),
         menu: tray::Menu::default(),
@@ -591,6 +593,7 @@ struct Shell {
     /// The recording of the screen.
     reels: film::Reels,
     rest: rest::Rest,
+    again: again::Again,
     hands: files::Hands,
     /// The apps with an icon in the menu bar.
     tray: Vec<tray::Item>,
@@ -941,6 +944,7 @@ impl Shell {
         self.tick_notch();
         self.tick_film();
         self.tick_buddy();
+        self.tick_again();
         // `lwk` may have changed the file.
         let now = changed();
         if now != self.read_at {
@@ -1205,6 +1209,7 @@ impl Shell {
             Order::Cancel => self.close(),
             Order::Leave(act) => {
                 self.close();
+                self.remember();
                 spawn(Command::new("systemctl").arg(if act == Act::Off { "poweroff" } else { "reboot" }));
             }
             Order::New(id) => {
