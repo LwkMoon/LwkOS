@@ -716,7 +716,9 @@ impl Shell {
                 }
                 w if w.starts_with("front ") => {
                     let id = &w[6..];
-                    let window = self.windows_of(id).last().map(|w| w.0);
+                    // One window by its own number, or the newest one of an app.
+                    let one = self.windows.iter().position(|w| w.uuid == id && w.about.shown());
+                    let window = one.or_else(|| self.windows_of(id).last().map(|w| w.0));
                     window.into_iter().for_each(|i| self.windows[i].handle.set_state(ACTIVE | MINIMIZED, ACTIVE));
                 }
                 "ask" => self.hear_ask(""),
