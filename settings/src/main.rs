@@ -168,7 +168,7 @@ fn open(what: &str) -> Result<Value, String> {
         "drive" => ("lwk", "drive"),
         "lock" => ("lwk", "lock"),
         "install" => ("lwk-install", ""),
-        "lwkmonitor" | "lwkstore" => (what, ""),
+        "lwkmonitor" | "lwkstore" | "lwkget" | "lwkturn" | "lwkpaper" | "lwkplay" => (what, ""),
         "mind" | "voice" | "outfits" | "shortcuts" | "settings" | "tour" => ("lwkbuddy", what),
         _ => return Err("no such window".into()),
     };

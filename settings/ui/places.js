@@ -10,7 +10,7 @@ const own = (kind, label, more = '') => ({ kind, label, more });
 /** The pages in four groups. Only the one you are in is open. */
 export const SETS = [
   ['Look', 'Wallpaper, dock, notch', ['look', 'dock', 'bar', 'notch', 'desk', 'windows']],
-  ['This PC', 'Screen, sound, battery', ['screen', 'phone', 'sound', 'power', 'keys', 'print']],
+  ['This PC', 'Screen, sound, battery', ['screen', 'phone', 'sound', 'power', 'keys', 'print', 'tools']],
   ['You', 'Lwk, launcher, privacy', ['buddy', 'find', 'time', 'private', 'drive']],
   ['Safe and fresh', 'Updates, backups, disk', ['updates', 'backups', 'space', 'about', 'licenses']],
 ];
@@ -132,6 +132,13 @@ export const PLACES = [
   { id: 'print', name: 'Printers', icon: 'M7 9V4h10v5M5 9h14v8h-3M8 17H5V9M8 14h8v6H8z', about: 'Printers in your network or on the cable are found by themselves.', groups: [
     ['', [own('printers', 'Printers', 'printer paper test page')]],
   ] },
+  { id: 'tools', name: 'Downloads, files and games', icon: 'M4 7h7v7H4zM14 4h6v6h-6zM14 14h6v6h-6z', about: 'The apps that came with LwkOS. Each one has its own settings inside.', groups: [
+    ['', [
+      act('LwkGet', 'Open', 'lwkget', 'Downloads: how fast, where to, the button for your browser, and files from others in this Wi-Fi.'),
+      act('LwkTurn', 'Open', 'lwkturn', 'Turns files into other files. Its own presets, and folders it watches.'),
+      act('LwkPaper', 'Open', 'lwkpaper', 'Reads and changes PDFs, and signs them.'),
+      act('LwkPlay', 'Open', 'lwkplay', 'All your games on one shelf.'),
+    ]]] },
   { id: 'find', name: 'Launcher', icon: 'M11 5a6 6 0 100 12 6 6 0 000-12zM16 16l4 4', about: 'It finds apps, projects and settings, and it can calculate.', groups: [
     ['', [on('find_projects'), own('projects', 'Where your projects are', 'folders code github')]],
   ] },

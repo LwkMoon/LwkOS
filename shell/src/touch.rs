@@ -290,7 +290,7 @@ impl Portal {
     }
 
     fn notify_keyboard_keysym(&self, session: OwnedObjectPath, _options: Facts, keysym: i32, state: u32) {
-        self.with(&session, |h| h.sign(keysym.cast_unsigned(), state > 0));
+        self.with(&session, |h| h.sign(keysym as u32, state > 0));
     }
 
     #[zbus(property, name = "AvailableDeviceTypes")]
