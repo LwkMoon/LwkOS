@@ -17,5 +17,5 @@ lb config noauto \
     --iso-application LwkOS \
     --iso-publisher "LwkMoon" \
     --iso-volume "LwkOS" \
-    --bootappend-live "boot=live components quiet splash username=lwk user-fullname=Moon hostname=lwkos" \
+    --bootappend-live "boot=live components quiet splash psi=1 username=lwk user-fullname=Moon hostname=lwkos" \
     "${@}"

@@ -1,6 +1,7 @@
 //! Programs that were fetched from somewhere: for Windows, as an AppImage, or as a package of Debian.
 //! Nothing runs before you said so. What runs programs for Windows is only fetched when the first one is opened.
 
+use crate::android;
 use crate::card::{Card, card};
 use futures_channel::{mpsc, oneshot};
 use futures_core::Stream;
@@ -58,7 +59,15 @@ pub fn run(file: &Path) -> ! {
         tell(&format!("{name} is not a program"), "It may be damaged, or only its name looks like one.")
     };
     match kind {
-        Kind::Android => tell("Android apps do not run here yet", "They come in a later version of LwkOS."),
+        Kind::Android => match android::fits(&android::inside(&file)) {
+            android::Fit::Yes if android::there() && trusted().contains(&mark(&file)) => android::window(file),
+            android::Fit::Yes => {}
+            android::Fit::Phones => tell(
+                "This app only runs on phones",
+                "It was made for the processors in phones, and this PC has another kind. Often the same app exists for x86_64 as well: look on its page, or on F-Droid.",
+            ),
+            android::Fit::Parts => tell("This app comes in parts", "LwkOS can't put those together yet. Look for a single .apk of it."),
+        },
         // You allowed it already, or it belongs to one that you did.
         Kind::AppImage if fs::metadata(&file).is_ok_and(|m| m.permissions().mode() & 0o100 != 0) => appimage(&file),
         Kind::Windows if trusted().contains(&mark(&file)) && has_wine() => wine(&file),
@@ -69,13 +78,21 @@ pub fn run(file: &Path) -> ! {
         Kind::AppImage => {
             ("It can do everything that you can do, also with your files. Only open it if you trust where it comes from.", "Open")
         }
+        Kind::Android => (
+            "An Android app. It gets a space of its own and sees none of your files. Only install it if you trust where it comes from.",
+            "Install",
+        ),
         _ => ("A package for the whole system. Only install it if you trust where it comes from. It takes your password.", "Install"),
     };
-    let what = if kind == Kind::Package { format!("Install {name}?") } else { format!("Open {name}?") };
+    let what = if matches!(kind, Kind::Package | Kind::Android) { format!("Install {name}?") } else { format!("Open {name}?") };
     let card = Rc::new(card(&what, who, "Cancel", word));
     if kind == Kind::Windows && !has_wine() {
         card.say("What runs Windows programs is missing. It is fetched once, about 1 GB, and stays on this PC.", false);
         card.yes.set_label("Fetch and open");
+    }
+    if kind == Kind::Android && !android::there() {
+        card.say("What runs Android apps is missing. It is fetched once, about 1 GB, and stays on this PC. It takes your password.", false);
+        card.yes.set_label("Fetch and install");
     }
     let shown = card.clone();
     card.yes.connect_clicked(move |_| {
@@ -87,6 +104,7 @@ pub fn run(file: &Path) -> ! {
             }
             Kind::Windows => fetch(&shown, file.clone()),
             Kind::Package => package(&shown, file.clone()),
+            Kind::Android => android::install(&shown, file.clone()),
             _ => match fs::set_permissions(&file, fs::Permissions::from_mode(0o755)) {
                 Ok(()) => appimage(&file),
                 Err(e) => shown.say(&e.to_string(), true),
@@ -156,7 +174,7 @@ fn trusted() -> HashSet<String> {
     own.lines().filter(|l| l.len() == 64).map(str::to_string).collect()
 }
 
-fn trust(file: &Path) {
+pub fn trust(file: &Path) {
     let (mark, list) = (mark(file), list());
     let _ = list.parent().map(fs::create_dir_all);
     let old = fs::read_to_string(&list).unwrap_or_default();
@@ -262,16 +280,31 @@ enum Step {
 
 /// Fetches Wine, shows how far it is, and then opens the program.
 fn fetch(card: &Rc<Card>, file: PathBuf) {
+    card.what.set_text("Getting ready for Windows programs");
+    card.who.set_text("This happens once. The next one opens at once.");
+    card.say("Asking for the newest one", false);
+    let shown = card.clone();
+    long(card, get, move || {
+        trust(&file);
+        shown.window.hide();
+        while gtk::events_pending() {
+            gtk::main_iteration();
+        }
+        wine(&file)
+    });
+}
+
+pub type Say<'a> = &'a dyn Fn(String, f64);
+
+/// Something that takes a while, with a bar that shows how far it is.
+pub fn long(card: &Rc<Card>, work: impl FnOnce(Say) -> Result<(), String> + Send + 'static, then: impl Fn() + 'static) {
     let bar = gtk::ProgressBar::new();
     bar.set_margin_top(10);
     card.inside.add(&bar);
     bar.show();
-    card.what.set_text("Getting ready for Windows programs");
-    card.who.set_text("This happens once. The next one opens at once.");
-    card.say("Asking for the newest one", false);
     let (to, mut from) = mpsc::unbounded();
     thread::spawn(move || {
-        let end = get(&|text, part| drop(to.unbounded_send(Step::Part(text, part))));
+        let end = work(&|text, part| drop(to.unbounded_send(Step::Part(text, part))));
         let _ = to.unbounded_send(match end {
             Ok(()) => Step::Ready,
             Err(why) => Step::Failed(why),
@@ -282,18 +315,13 @@ fn fetch(card: &Rc<Card>, file: PathBuf) {
         while let Some(step) = next(&mut from).await {
             match step {
                 Step::Part(text, part) => {
+                    card.window.show();
                     bar.set_fraction(part);
                     card.say(&text, false);
                 }
-                Step::Ready => {
-                    trust(&file);
-                    card.window.hide();
-                    while gtk::events_pending() {
-                        gtk::main_iteration();
-                    }
-                    wine(&file);
-                }
+                Step::Ready => then(),
                 Step::Failed(why) => {
+                    card.window.show();
                     bar.hide();
                     card.say(&why, true);
                     card.no.set_label("Close");
@@ -308,7 +336,7 @@ async fn next<T>(from: &mut mpsc::UnboundedReceiver<T>) -> Option<T> {
     std::future::poll_fn(|cx| Pin::new(&mut *from).poll_next(cx)).await
 }
 
-fn get(say: &dyn Fn(String, f64)) -> Result<(), String> {
+fn get(say: Say) -> Result<(), String> {
     let quiet = |words: &[&str]| -> Result<String, String> {
         let out = flatpak(words).output().map_err(|e| e.to_string())?;
         if out.status.success() {

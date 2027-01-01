@@ -36,6 +36,7 @@ LwkOS is built on Debian 13. The kernel, the drivers and the packages come from 
 - **Updates that can be undone**: before each one LwkOS keeps a copy of the system, and the menu at the start of the PC offers the older ones. Your files never go back
 - **Backups**: pick a disk, and your files are copied to it once a day. Older versions open like folders
 - **Programs from elsewhere**: many Windows programs open with a double click, with Wine, which is fetched when the first one is opened. AppImages and `.deb` packages open too. It always asks first
+- **Android apps**: an `.apk` opens with a double click and gets a window like every other app. Android itself is fetched when the first one is opened, through Waydroid. Apps that only exist for the processors in phones can't run
 - **The disk of Windows** can be looked into, for reading only
 - **A second screen or a TV**: side by side, the same picture, or alone
 - **Launcher**: apps, sums, your projects, and emoji with their own window

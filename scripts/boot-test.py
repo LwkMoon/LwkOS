@@ -13,13 +13,13 @@ from PIL import Image, ImageChops
 iso, mode, out = sys.argv[1:4]
 os.makedirs(out, exist_ok=True)
 # These boot without the start menu and can be asked from inside.
-INNER = mode in ("direct", "screens", "buddy", "hands", "monitor", "store", "files", "install", "install-bios")
+INNER = mode in ("direct", "screens", "buddy", "hands", "monitor", "store", "files", "android", "install", "install-bios")
 out = os.path.abspath(out)
 WIDTH, HEIGHT = 1366, 768
 qmp_path = f"/tmp/lwk-{mode}.sock"
 serial = f"{out}/serial.log"
 
-cmd = ["qemu-system-x86_64", "-machine", "q35", "-m", "10240" if mode == "store" else "3072", "-smp", "3", "-display", "none",
+cmd = ["qemu-system-x86_64", "-machine", "q35", "-m", {"store": "10240", "android": "8192"}.get(mode, "3072"), "-smp", "3", "-display", "none",
        "-device", f"virtio-vga,id=screen,xres={WIDTH},yres={HEIGHT}", "-device", "qemu-xhci", "-device", "usb-tablet",
        "-serial", f"file:{serial}", "-qmp", f"unix:{qmp_path},server,nowait", "-nic", "user"]
 kvm = os.access("/dev/kvm", os.W_OK)
@@ -36,13 +36,18 @@ if INNER:
                            "-extract", pick("/live/initrd"), "/tmp/initrd"], stderr=subprocess.DEVNULL)
     cmd += ["-kernel", "/tmp/vmlinuz", "-initrd", "/tmp/initrd", "-append",
             # The way into the running system, so tests need nothing in the ISO.
-            "systemd.wants=lwktest.service boot=live components username=lwk user-fullname=Moon hostname=lwkos console=ttyS0 systemd.journald.forward_to_console=1"
+            "systemd.wants=lwktest.service boot=live components username=lwk user-fullname=Moon hostname=lwkos psi=1 console=ttyS0 systemd.journald.forward_to_console=1"
             # Measures how smooth it is, and moves the dock around for that.
             + (" lwk.drive" if mode == "direct" else "")]
 if mode.startswith("install"):
     with open("/tmp/disk.img", "wb") as disk:
         disk.truncate(24 << 30)
     cmd += ["-drive", "file=/tmp/disk.img,format=raw,if=virtio,cache=unsafe,discard=unmap"]
+if mode == "android":
+    # A live system only has its memory to write to, and Android is larger than that.
+    with open("/tmp/android.img", "wb") as disk:
+        disk.truncate(10 << 30)
+    cmd += ["-drive", "file=/tmp/android.img,format=raw,if=virtio,cache=unsafe,discard=unmap"]
 cmd += ["-cdrom", iso]
 if mode == "screens":
     cmd += ["-device", "virtio-gpu-pci,id=tv,xres=1280,yres=720"]
@@ -810,6 +815,44 @@ def password_window():
     shot("ask-6-installed")
     keys("esc")
 
+def android():
+    """An .apk is opened for the first time. Android arrives, and the app gets a window."""
+    inside("mkfs.ext4 -q /dev/vda; mkdir -p /var/lib/waydroid; mount /dev/vda /var/lib/waydroid")
+    print("      " + inside("curl -fsSL -o /home/lwk/Downloads/F-Droid.apk https://f-droid.org/F-Droid.apk 2>&1 || (apt-get install -y -qq curl > /dev/null 2>&1; curl -fsSL -o /home/lwk/Downloads/F-Droid.apk https://f-droid.org/F-Droid.apk); chown lwk: /home/lwk/Downloads/F-Droid.apk; ls -l /home/lwk/Downloads", 120))
+    open_it = lambda file: inside(as_user(f"systemd-run --user --quiet xdg-open {file}") + " 2>&1")
+    # One that is only for phones says so.
+    inside(as_user("""python3 -c "import zipfile; z = zipfile.ZipFile('/home/lwk/Downloads/phone.apk', 'w'); z.writestr('AndroidManifest.xml', 'x'); z.writestr('lib/arm64-v8a/liba.so', 'x')" """))
+    open_it("/home/lwk/Downloads/phone.apk")
+    time.sleep(6)
+    shot("android-1-phones")
+    keys("esc")
+    time.sleep(2)
+    open_it("/home/lwk/Downloads/F-Droid.apk")
+    time.sleep(6)
+    shot("android-2-asks")
+    check(inside("command -v waydroid") == "", "nothing is fetched before you said so")
+    keys("tab", "ret")
+    time.sleep(6)
+    shot("android-3-password")
+    write("live")
+    keys("ret")
+    for i in range(40):
+        time.sleep(15)
+        if i % 4 == 0:
+            shot(f"android-4-{i // 4}")
+        if inside("pgrep -fc 'lwkask open' || true") in ("0", ""):
+            break
+    told = inside(as_user("waydroid status") + "; " + as_user("waydroid app list"))
+    print("      " + told.replace("\n", "\n      ")[:1500])
+    shot("android-5")
+    check("org.fdroid.fdroid" in told, "an Android app is installed")
+    there = lambda: inside(as_user("lwk windows")).lower()
+    check(until_true(lambda: "waydroid" in there() or "droid" in there(), 60), f"and has a window of its own: {there()[:300]}")
+    time.sleep(20)
+    shot("android-6-open")
+    print("      " + inside("ls /home/lwk/.local/share/applications; free -m; df -h /var/lib/waydroid; systemctl --no-pager status waydroid-container | tail -5; tail -40 /var/lib/waydroid/waydroid.log | cut -c1-200; dpkg -l | grep -E 'bpo13|waydroid' | cut -c1-100").replace("\n", "\n      "))
+    inside(as_user("waydroid session stop"), 60)
+
 def backups():
     """Files go to a stick, and an older version comes back."""
     tool = lambda what, wait=90: inside(as_user(f"/usr/libexec/lwk-backup {what}") + " 2>&1; echo code $?", wait)
@@ -1372,6 +1415,8 @@ elif up and mode == "store":
     store()
 elif up and mode == "files":
     files()
+elif up and mode == "android":
+    android()
 elif up and mode.startswith("install"):
     install()
 elif up:

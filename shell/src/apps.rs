@@ -107,6 +107,12 @@ pub fn installed() -> Vec<App> {
     list
 }
 
+/// Android brings its own clock, camera and calculator. This PC has those already.
+fn inner(id: &str) -> bool {
+    let own = ["waydroid.com.android.", "waydroid.org.lineageos."];
+    own.iter().any(|o| id.starts_with(o)) && !id.ends_with(".settings")
+}
+
 /// The first file with an id wins, also if it only hides the app.
 fn read_folder(dir: &Path, before: &str, language: &str, found: &mut HashMap<String, Option<App>>) {
     let Ok(entries) = fs::read_dir(dir) else {
@@ -123,7 +129,7 @@ fn read_folder(dir: &Path, before: &str, language: &str, found: &mut HashMap<Str
             }
         } else if let Some(id) = name.strip_suffix(".desktop").map(|n| format!("{before}{n}")) {
             if let (Entry::Vacant(place), Ok(text)) = (found.entry(id.clone()), fs::read_to_string(&path)) {
-                place.insert(parse(&id, &text, language).filter(|_| !TWINS.contains(&id.as_str())));
+                place.insert(parse(&id, &text, language).filter(|_| !TWINS.contains(&id.as_str()) && !inner(&id)));
             }
         }
     }

@@ -3,6 +3,7 @@
 //! What waits in the background is small and knows no passwords. The window is a process of its
 //! own, and so is the part that checks: that is polkit's own helper, which alone may say yes.
 
+mod android;
 mod card;
 mod open;
 mod window;

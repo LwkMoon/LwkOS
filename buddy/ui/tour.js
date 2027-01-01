@@ -99,7 +99,8 @@ export const CHAPTERS = [
     stop('exe', null, 'double click an exe file and i mean it: many windows programs open here. the first one fetches wine, about a gigabyte. appimages and deb packages open too. i always ask first.', { about: ['exe', 'msi', 'windows app', 'windows program', 'wine', 'appimage', 'deb file'] }),
     stop('printers', null, 'printers are found by themselves, and every app can use them. lwksettings has a page where you pick one and print a test.', { about: ['printer', 'print something', 'paper'] }),
     stop('backups', null, 'plug in a stick or a disk and pick it in lwksettings, under backups. then your files are copied there once a day. older versions stay, and you can look into them like folders.', { about: ['backup', 'back up', 'time machine', 'lost file', 'get a file back'] }),
-    stop('missing', null, 'to be honest: no android apps yet, and not every windows app or game works. moon is on it. ask me again after an update.', { quick: true, about: ['apk', 'android app', 'game'] }),
+    stop('apk', null, 'double click an apk file, and the android app gets a window here. the first one fetches android, about a gigabyte. it sees none of your files. apps made only for phone processors can\'t run.', { about: ['apk', 'android app', 'waydroid'] }),
+    stop('missing', null, 'to be honest: not every windows or android app works, and some games and bank apps never will. if one fails, it is not you. tell me, and we look for another way.', { quick: true, about: ['game', 'bank app'] }),
     stop('done', null, 'that\'s all of it. "show me around" in my menu opens any part again. or just ask me how something works.', { quick: true }),
   ] },
 ];

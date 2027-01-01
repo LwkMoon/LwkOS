@@ -52,7 +52,7 @@ test('asking him how something works', () => {
   for (const [q, id] of [
     ['how do i take a screenshot?', 'shots'], ['How can I record my screen', 'film'], ['how do i copy text from a picture', 'text'],
     ['where is the clipboard', 'clips'], ['how do i connect to wifi', 'bar'], ['how do i split the screen', 'halves'], ['what is stage manager', 'stage'],
-    ['how do i shut down', 'moon'], ['how to type an emoji', 'emoji'], ['how do i switch between apps', 'switching'], ['can i open exe files', 'exe'], ['can i use android apps', 'missing'],
+    ['how do i shut down', 'moon'], ['how to type an emoji', 'emoji'], ['how do i switch between apps', 'switching'], ['can i open exe files', 'exe'], ['can i use android apps', 'apk'],
     ['how do i see all my windows', 'glance'], ['how do i close a window', 'closing'], ['how do i change the wallpaper', 'wallpaper'],
   ]) assert.equal(answer(q)?.id, id, q);
   for (const q of ['how do i talk to my mum about it', 'what is the capital of france', 'i took a screenshot', 'how are you', 'explain quantum physics', 'how do i write a good essay about the history of the printing press and who used it first']) assert.equal(answer(q), null, q);
