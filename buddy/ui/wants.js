@@ -2,6 +2,7 @@
 // Null means it was something else. No system calls in here.
 
 import { deskWant } from './desk.js';
+import { english } from './roman.js';
 
 const DAY = 86_400_000;
 const KINDS = {
@@ -112,7 +113,8 @@ export function want(text, now = Date.now()) {
     const site = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/[\w./~-]*)?$/.test(m[1]) ? m[1] : null;
     return { type: 'open', name: m[1], site, sure: /^(?:open|launch)/.test(t) };
   }
-  return find(t, now);
+  const roman = find(t, now) ? null : english(t);
+  return roman ? want(roman, now) : find(t, now);
 }
 
 const letters = (s) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();

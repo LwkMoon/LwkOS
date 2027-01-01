@@ -288,6 +288,19 @@ fn answers(text: &str) -> Option<bool> {
         "yes you can",
         "haan",
         "han",
+        "haan haan",
+        "haan ji",
+        "ji haan",
+        "haan bhejo",
+        "haan bhej do",
+        "haan karo",
+        "haan kar do",
+        "haan theek hai",
+        "bhej do",
+        "kar do",
+        "theek hai",
+        "thik hai",
+        "bilkul",
     ];
     let no = [
         "no",
@@ -307,6 +320,15 @@ fn answers(text: &str) -> Option<bool> {
         "no stop",
         "leave it",
         "nahi",
+        "nahin",
+        "nahi nahi",
+        "nahi mat bhejo",
+        "nahi mat karo",
+        "mat bhejo",
+        "mat karo",
+        "rehne do",
+        "ruko",
+        "ruk jao",
         "never mind",
     ];
     if yes.contains(&text) {
@@ -953,6 +975,10 @@ mod tests {
     #[test]
     fn yes_is_yes_and_no_is_no() {
         assert!(["Yes.", "Yes, send it!", "Yeah", "Do it, please.", "Go ahead"].iter().all(|s| answers(s) == Some(true)));
+        assert!(["Haan.", "Haan, bhej do", "Ji haan", "Theek hai"].iter().all(|s| answers(s) == Some(true)));
+        assert!(["Nahi.", "Nahi, mat bhejo", "Ruk jao"].iter().all(|s| answers(s) == Some(false)));
+        // Somebody laughs.
+        assert!(["Ha", "Ha ha", "Haan to kal chalte hain", "Haan nahi"].iter().all(|s| answers(s).is_none()));
         assert!(["No.", "No, don't.", "Cancel it", "Stop", "Don't send it."].iter().all(|s| answers(s) == Some(false)));
         assert!(["", "Yes and then he said no", "I know", "Yesterday", "No, send it to Ali instead"].iter().all(|s| answers(s).is_none()));
     }
