@@ -59,7 +59,7 @@ def whisper(model):
         t = time.time(); p = subprocess.run(two + ["w/build/bin/whisper-cli", "-m", model, "-f", f, "-nt", "-np", "-sns", "-bs", "1", "-bo", "1", "-t", "2", "-ac", str(ac), "--prompt", HINT], stdout=-1, stderr=-3, text=True); out[f] = (p.stdout.strip(), (time.time() - t) * 1000)
     return out
 def tiny(model, kind):
-    p = subprocess.run(["/usr/bin/time", "-f", "memory %M KB"] + two + ["lab/ears/target/release/ears", model, "silero_vad.onnx", kind] + files, stdout=-1, stderr=-1, text=True, env=env); print("  ", p.stderr.strip()[-300:].replace("\n", " | ")); out, live = {}, {}
+    p = subprocess.run(["/usr/bin/time", "-f", "memory %M KB"] + ["taskset", "-c", "2,3"] + ["lab/ears/target/release/ears", model, "silero_vad.onnx", kind] + files, stdout=-1, stderr=-1, text=True, env=env); print("  ", p.stderr.strip()[-300:].replace("\n", " | ")); out, live = {}, {}
     for l in p.stdout.splitlines(): f, ms, said, work, end, heard = l.split("\t"); out[f] = (said, float(ms)); live[f] = (heard, float(end), float(work))
     return out, live
 def tell(name, out):
@@ -71,9 +71,8 @@ def tell(name, out):
             if w and "real" not in s: bad.append(f"{s}: {t} -> {out[f][0]}")
         ms = sorted(out[f][1] for f, _ in items); print(f"   {s:24} words wrong {100 * e / n:5.1f}%   all right {right:3}/{len(items)}   middle {ms[len(ms) // 2]:5.0f} ms, slow {ms[int(len(ms) * .95)]:5.0f} ms")
     print("\n".join("      " + b for b in random.Random(3).sample(bad, min(14, len(bad)))), flush=True)
-tell("whisper base, as now", whisper("base.bin"))
+import concurrent.futures as cf
+pool = cf.ThreadPoolExecutor(2); old = pool.submit(whisper, "base.bin")
 for m in ("en-es-it-pt.tzf", "en-ru-uk.tzf"):
-    out, live = tiny(m, "live"); tell("tiny " + m, out)
-    if m.startswith("en-es"): tell("tiny live " + m, live); print("   work while speaking, part of the time:", round(sum(v[2] for v in live.values()) / sum(os.path.getsize(f) / 32 for f in files), 3)); tell("tiny with names " + m, tiny(m, "names")[0])
-files = [f for f in files if "ryan" in f or "ASI" in f or "real-quiet" in f][:180]; sets = {k: [x for x in v if x[0] in files] for k, v in sets.items()}; sets = {k: v for k, v in sets.items() if v}
-tell("whisper small, for comparison", whisper("small.bin"))
+    out, live = tiny(m, "live"); tell("tiny " + m, out); tell("tiny live " + m, live); print("   work while speaking, part of the time:", round(sum(v[2] for v in live.values()) / sum(os.path.getsize(f) / 32 for f in files), 3)); tell("tiny with names " + m, tiny(m, "names")[0])
+tell("whisper base, as now", old.result())

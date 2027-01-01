@@ -1,6 +1,7 @@
 set -eu
 apt-get update -qq; apt-get install -y -qq --no-install-recommends g++ cmake ninja-build git cargo curl ca-certificates python3-pip python3-numpy espeak-ng flac util-linux time >/dev/null
 pip install -q --break-system-packages onnxruntime
+curl -fsSL https://sh.rustup.rs | sh -s -- -q -y --profile minimal --default-toolchain 1.92.0 >/dev/null 2>&1; export PATH="$HOME/.cargo/bin:$PATH"
 rustc --version; grep -m1 "model name" /proc/cpuinfo; grep -om1 -E "avx512f|avx2" /proc/cpuinfo | sort -u
 git init -q w; git -C w fetch -q --depth 1 https://github.com/ggml-org/whisper.cpp 4979e04f5dcaccb36057e059bbaed8a2f5288315; git -C w checkout -q FETCH_HEAD
 # Only what the laptop has: AVX2, nothing newer
