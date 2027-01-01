@@ -54,6 +54,18 @@ function isSmall(window) {
     return before.has(window.internalId.toString());
 }
 
+// A window that fills the screen is told to make room for the dock while you are on another desktop. It only
+// does so once it is seen again, and by then the dock is gone. Then it would stay too short.
+function stretch(window) {
+    if (!window.normalWindow || !window.resizeable || window.fullScreen || window.minimized || window.move || window.resize || isSmall(window)) {
+        return;
+    }
+    const all = room(window), at = window.frameGeometry;
+    if (at.x === all.x && at.y === all.y && at.width === all.width && at.height < all.height && at.height > all.height - 100) {
+        put(window, all.x, all.y, all.width, all.height);
+    }
+}
+
 function watch(window) {
     if (!window.normalWindow && !NAME.test(window.caption)) {
         return;
@@ -70,6 +82,7 @@ function watch(window) {
         if (isSmall(window) && !window.move && !window.resize && (now.width !== old.width || now.height !== old.height)) {
             settle(window);
         }
+        stretch(window);
     });
     window.interactiveMoveResizeFinished.connect(() => {
         if (isSmall(window)) {
@@ -116,6 +129,13 @@ later.singleShot = true;
 later.interval = 700;
 later.timeout.connect(() => workspace.windowList().forEach(fit));
 workspace.virtualScreenSizeChanged.connect(() => later.start());
+
+// The same once more when everything has come to rest.
+const back = new QTimer();
+back.singleShot = true;
+back.interval = 400;
+back.timeout.connect(() => workspace.windowList().forEach(stretch));
+workspace.currentDesktopChanged.connect(() => back.start());
 
 workspace.windowList().forEach(watch);
 workspace.windowAdded.connect(window => {
