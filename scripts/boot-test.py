@@ -591,12 +591,13 @@ def install():
     def rings(image):
         """The middle of every box and ring that can be ticked, from the top."""
         px, found = image.load(), []
-        for y in range(60, HEIGHT - 40):
-            x = 0
-            while x < WIDTH - 20:
+        # Only at the left edge of the page, beside its list of steps.
+        for y in range(100, HEIGHT - 200):
+            x = 368
+            while x < 400:
                 if all(abs(a - b) < 12 for a, b in zip(px[x, y], line)):
                     if not any(abs(x - a) < 20 and abs(y - b) < 20 for a, b in found):
-                        found.append((x + 4, y + 8))
+                        found.append((x + 2, y + 8))
                     x += 20
                 x += 1
         return found
@@ -636,7 +637,7 @@ def install():
             write(secret)
         page("secret")
     on(); page("user")
-    click(WIDTH // 2 + 60, 190)
+    # The cursor is in the first field already.
     write("moon")
     page("name")
     # His login and the name of the PC fill themselves in.
