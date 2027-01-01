@@ -5,8 +5,6 @@
 
 const NAME = /^(picture[ -]in[ -]picture|video pop-?out)$/i;
 const GAP = 16;
-// The dock with the air around it.
-const DOCK = 76;
 
 // What a small window was like before.
 const before = new Map();
@@ -87,7 +85,8 @@ function clearDock(window) {
     if (!window.normalWindow || !window.moveable || window.transient || window.fullScreen || window.output !== first || isSmall(window)) {
         return;
     }
-    const all = room(window), at = window.frameGeometry, free = all.height - DOCK;
+    // The room is without the dock already, because the dock keeps its space free.
+    const all = room(window), at = window.frameGeometry, free = all.height;
     // One that is as wide as the screen wants all of it.
     if (at.width >= all.width - 20 || at.y + at.height <= all.y + free) {
         return;

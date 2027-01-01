@@ -1,4 +1,4 @@
-main { max-width: 820px; }
+main { max-width: 1240px; }
 .box { border-radius: 16px; background: var(--tile); border: 1px solid var(--line); overflow: hidden; }
 .box + .box, .bare + .box { margin-top: 14px; }
 .studio { display: grid; grid-template-columns: minmax(0, 1.17fr) minmax(0, 1fr); gap: 20px; }
