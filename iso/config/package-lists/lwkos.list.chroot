@@ -129,6 +129,8 @@ cryptsetup-initramfs
 console-setup
 kbd
 grub2-common
+# Both kinds of GRUB need it, and they are put in without the internet
+ucf
 grub-pc-bin
 grub-efi-amd64-bin
 grub-efi-amd64-signed

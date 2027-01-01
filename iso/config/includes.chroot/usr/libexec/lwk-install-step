@@ -12,6 +12,8 @@ case $step in
 first)
     # Both kinds of GRUB cannot be there at once, so the right one waits as a package.
     if [ -n "$efi" ]; then dpkg -i /usr/share/lwkos/boot/grub-efi-amd64_*.deb; else dpkg -i /usr/share/lwkos/boot/grub-pc_*.deb; fi
+    # If that one is not complete, no other package can go or come.
+    dpkg --audit
     # Who is logged in after the start.
     sed -i "s/^user = \"lwk\"/user = \"$user\"/" /etc/greetd/config.toml
     # Nothing of the installer stays.
