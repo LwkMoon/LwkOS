@@ -13,14 +13,14 @@ from PIL import Image, ImageChops
 iso, mode, out = sys.argv[1:4]
 os.makedirs(out, exist_ok=True)
 # These boot without the start menu and can be asked from inside.
-INNER = mode in ("direct", "welcome", "screens", "buddy", "voice", "live", "hands", "errands", "phone", "monitor", "store", "windows", "files", "make", "light", "android", "looks", "sleep", "repair", "install", "install-bios")
+INNER = mode in ("probe", "direct", "welcome", "screens", "buddy", "voice", "live", "hands", "errands", "phone", "monitor", "store", "windows", "files", "make", "light", "android", "looks", "sleep", "repair", "install", "install-bios")
 out = os.path.abspath(out)
 # The plain graphics card that can sleep only knows widths of whole eights.
 WIDTH, HEIGHT = 1360 if mode == "sleep" else 1366, 768
 qmp_path = f"/tmp/lwk-{mode}.sock"
 serial = f"{out}/serial.log"
 
-cmd = ["qemu-system-x86_64", "-machine", "q35", "-m", {"store": "10240", "windows": "10240", "voice": "10240", "android": "8192"}.get(mode, "3072"), "-smp", "3", "-display", "none",
+cmd = ["qemu-system-x86_64", "-machine", "q35", "-m", {"probe": "3072", "store": "10240", "windows": "10240", "voice": "10240", "android": "8192"}.get(mode, "3072"), "-smp", "3", "-display", "none",
        # The first one has no picture any more after a sleep, which real ones do have.
        "-device", f"{'VGA' if mode == 'sleep' else 'virtio-vga'},id=screen,xres={WIDTH},yres={HEIGHT}", "-device", "qemu-xhci", "-device", "usb-tablet",
        "-serial", f"file:{serial}", "-qmp", f"unix:{qmp_path},server,nowait", "-nic", "user"]
@@ -1692,6 +1692,82 @@ def android():
     print("      " + inside("ls /home/lwk/.local/share/applications; free -m; df -h /var/lib/waydroid; systemctl --no-pager status waydroid-container | tail -5; tail -40 /var/lib/waydroid/waydroid.log | cut -c1-200; dpkg -l | grep -E 'bpo13|waydroid' | cut -c1-100").replace("\n", "\n      "))
     inside(as_user("waydroid session stop"), 60)
 
+def big(app, *words):
+    """Opens an app and makes it fill the screen, in each way there is, with a picture after each."""
+    seen = lambda: next((w for w in json.loads(inside(as_user("lwk windows")) or "[]") if app in w["app"].lower()), None)
+    inside(as_user("systemd-run --user --quiet " + " ".join(words or (app,))))
+    until_true(seen, 20)
+    time.sleep(3)
+    w = seen()
+    print(f"{app}: opens {w and [w[k] for k in ('x', 'y', 'width', 'height')]}", flush=True)
+    if not w:
+        return
+    shot(f"{app}-0")
+    spot = find_buttons(shot(f"{app}-0"), "XIA")
+    def now(what):
+        time.sleep(2.5)
+        move(683, 500)
+        time.sleep(1)
+        n = seen()
+        shot(f"{app}-{what}")
+        print(f"   {what}: {n and [n[k] for k in ('x', 'y', 'width', 'height')]}", flush=True)
+    if spot:
+        click(spot[0] + 44, spot[1])
+    now("1-button")
+    move(683, 767)
+    time.sleep(1.3)
+    shot(f"{app}-1-edge")
+    move(683, 400)
+    time.sleep(1.5)
+    again = find_buttons(shot(f"{app}-1-button"), "XIA")
+    if again:
+        click(again[0] + 44, again[1])
+    now("2-back")
+    w = seen()
+    if w:
+        # As fast as a hand does it. click() waits too long in between.
+        click(w["x"] + w["width"] // 4, w["y"] + 17)
+        for down in (True, False):
+            qmp("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": down}}])
+            time.sleep(0.05)
+    now("3-double")
+    chord("ctrl", "meta_l", "f")
+    now("4-full")
+    chord("ctrl", "meta_l", "f")
+    now("5-from-full")
+    inside(f"pkill -f {app} || true")
+    time.sleep(2)
+
+def probe():
+    """Runs what is in probe.txt: lines for root, lines after '> ' with the user, 'shot name', 'wait n', 'keys a b', 'type x', 'chord a b'."""
+    shutil.copy(f"{os.path.dirname(os.path.abspath(__file__))}/light.py", share)
+    for line in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "probe.txt")):
+        line = line.rstrip("\n")
+        if not line:
+            continue
+        word, _, rest = line.partition(" ")
+        if word == "shot":
+            shot(rest)
+        elif word == "wait":
+            time.sleep(float(rest))
+        elif word == "keys":
+            keys(*rest.split())
+        elif word == "type":
+            write(rest)
+        elif word == "big":
+            big(*rest.split())
+        elif word == "chord":
+            chord(*rest.split())
+        else:
+            if word == ">":
+                with open(f"{share}/probe.sh", "w") as f:
+                    f.write(rest + "\n")
+                what = as_user("sh /run/share/probe.sh") + " 2>&1"
+            else:
+                what = f"{{ {line} ; }} 2>&1"
+            print(f"$ {line}\n" + inside(what, 90)[-3500:], flush=True)
+
+
 def backups():
     """Files go to a stick, and an older version comes back."""
     tool = lambda what, wait=90: inside(as_user(f"/usr/libexec/lwk-backup {what}") + " 2>&1; echo code $?", wait)
@@ -3199,7 +3275,7 @@ printf '"AppState" { "appid" "620" "name" "Portal 2" }' > $s/steamapps/appmanife
     keys("esc")
     check(inside("coredumpctl list --no-pager 2> /dev/null | grep -ci lwk || true") in ("0", ""), "nothing crashed")
 
-if up and INNER and mode not in ("buddy", "welcome", "hands", "errands", "voice", "live", "light"):
+if up and INNER and mode not in ("buddy", "welcome", "hands", "errands", "voice", "live", "light", "probe"):
     # He walks through every picture.
     inside(as_user("lwk off buddy"))
     time.sleep(3)
@@ -3233,6 +3309,8 @@ elif up and mode == "looks":
     looks()
 elif up and mode == "sleep":
     sleep()
+elif up and mode == "probe":
+    probe()
 elif up and mode == "files":
     files()
 elif up and mode == "make":

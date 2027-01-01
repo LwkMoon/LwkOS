@@ -1,0 +1,65 @@
+D=$(dirname $(grep -rl 'Small videos stay' /usr/share/kwin/scripts/*/metadata.json)); echo $D; echo Ly8gUGljdHVyZSBpbiBwaWN0dXJlLiBCcm93c2VycyBvcGVuIGEgc21hbGwgd2luZG93IGZvciBhIHZpZGVvLCB3aGljaCB0aGlzCi8vIHB1dHMgaW50byBhIGNvcm5lci4gQW55IG90aGVyIHdpbmRvdyBjYW4gYmUgbWFkZSBzbWFsbCB3aXRoIGEga2V5LgovLwovLyBBbmQgbmV3IHdpbmRvd3Mgb3BlbiBhYm92ZSB0aGUgZG9jaywgbm90IGJlaGluZCBpdC4KCmNvbnN0IE5BTUUgPSAvXihwaWN0dXJlWyAtXWluWyAtXXBpY3R1cmV8dmlkZW8gcG9wLT9vdXQpJC9pOwpjb25zdCBHQVAgPSAxNjsKCi8vIFdoYXQgYSBzbWFsbCB3aW5kb3cgd2FzIGxpa2UgYmVmb3JlLgpjb25zdCBiZWZvcmUgPSBuZXcgTWFwKCk7CgpmdW5jdGlvbiByb29tKHdpbmRvdykgewogICAgcmV0dXJuIHdvcmtzcGFjZS5jbGllbnRBcmVhKEtXaW4uTWF4aW1pemVBcmVhLCB3aW5kb3cpOwp9CgpmdW5jdGlvbiBwdXQod2luZG93LCB4LCB5LCB3aWR0aCwgaGVpZ2h0KSB7CiAgICB3aW5kb3cuZnJhbWVHZW9tZXRyeSA9IHsgeDogTWF0aC5yb3VuZCh4KSwgeTogTWF0aC5yb3VuZCh5KSwgd2lkdGg6IE1hdGgucm91bmQod2lkdGgpLCBoZWlnaHQ6IE1hdGgucm91bmQoaGVpZ2h0KSB9Owp9CgovLyBJbnRvIHRoZSBjb3JuZXIgdGhhdCBpcyBjbG9zZXN0LgpmdW5jdGlvbiBzZXR0bGUod2luZG93KSB7CiAgICBjb25zdCBhbGwgPSByb29tKHdpbmRvdyksIGF0ID0gd2luZG93LmZyYW1lR2VvbWV0cnk7CiAgICBjb25zdCByaWdodCA9IGF0LnggKyBhdC53aWR0aCAvIDIgPiBhbGwueCArIGFsbC53aWR0aCAvIDI7CiAgICBjb25zdCBsb3cgPSBhdC55ICsgYXQuaGVpZ2h0IC8gMiA+IGFsbC55ICsgYWxsLmhlaWdodCAvIDI7CiAgICBwdXQod2luZG93LAogICAgICAgIHJpZ2h0ID8gYWxsLnggKyBhbGwud2lkdGggLSBhdC53aWR0aCAtIEdBUCA6IGFsbC54ICsgR0FQLAogICAgICAgIGxvdyA/IGFsbC55ICsgYWxsLmhlaWdodCAtIGF0LmhlaWdodCAtIEdBUCA6IGFsbC55ICsgR0FQLAogICAgICAgIGF0LndpZHRoLCBhdC5oZWlnaHQpOwp9CgpmdW5jdGlvbiBzaHJpbmsod2luZG93KSB7CiAgICBjb25zdCBvbGQgPSB3aW5kb3cuZnJhbWVHZW9tZXRyeTsKICAgIGJlZm9yZS5zZXQod2luZG93LmludGVybmFsSWQudG9TdHJpbmcoKSwgewogICAgICAgIHg6IG9sZC54LCB5OiBvbGQueSwgd2lkdGg6IG9sZC53aWR0aCwgaGVpZ2h0OiBvbGQuaGVpZ2h0LAogICAgICAgIGFib3ZlOiB3aW5kb3cua2VlcEFib3ZlLCBkZXNrdG9wczogd2luZG93LmRlc2t0b3BzLnNsaWNlKCksCiAgICB9KTsKICAgIGNvbnN0IGFsbCA9IHJvb20od2luZG93KTsKICAgIGNvbnN0IHdpZHRoID0gTWF0aC5taW4ob2xkLndpZHRoLCBNYXRoLm1heCgzMjAsIGFsbC53aWR0aCAqIDAuMjgpKTsKICAgIGNvbnN0IGhlaWdodCA9IE1hdGgubWluKG9sZC5oZWlnaHQgKiB3aWR0aCAvIG9sZC53aWR0aCwgYWxsLmhlaWdodCAqIDAuNDUpOwogICAgd2luZG93LmtlZXBBYm92ZSA9IHRydWU7CiAgICB3aW5kb3cub25BbGxEZXNrdG9wcyA9IHRydWU7CiAgICBwdXQod2luZG93LCBhbGwueCArIGFsbC53aWR0aCAtIHdpZHRoIC0gR0FQLCBhbGwueSArIGFsbC5oZWlnaHQgLSBoZWlnaHQgLSBHQVAsIHdpZHRoLCBoZWlnaHQpOwp9CgpmdW5jdGlvbiBncm93KHdpbmRvdykgewogICAgY29uc3QgaWQgPSB3aW5kb3cuaW50ZXJuYWxJZC50b1N0cmluZygpLCBvbGQgPSBiZWZvcmUuZ2V0KGlkKTsKICAgIGJlZm9yZS5kZWxldGUoaWQpOwogICAgd2luZG93LmtlZXBBYm92ZSA9IG9sZC5hYm92ZTsKICAgIHdpbmRvdy5kZXNrdG9wcyA9IG9sZC5kZXNrdG9wczsKICAgIHB1dCh3aW5kb3csIG9sZC54LCBvbGQueSwgb2xkLndpZHRoLCBvbGQuaGVpZ2h0KTsKfQoKZnVuY3Rpb24gaXNTbWFsbCh3aW5kb3cpIHsKICAgIHJldHVybiBiZWZvcmUuaGFzKHdpbmRvdy5pbnRlcm5hbElkLnRvU3RyaW5nKCkpOwp9CgovLyBBIHdpbmRvdyB0aGF0IGZpbGxzIHRoZSBzY3JlZW4gaXMgdG9sZCB0byBtYWtlIHJvb20gZm9yIHRoZSBkb2NrIHdoaWxlIHlvdSBhcmUgb24gYW5vdGhlciBkZXNrdG9wLiBJdCBvbmx5Ci8vIGRvZXMgc28gb25jZSBpdCBpcyBzZWVuIGFnYWluLCBhbmQgYnkgdGhlbiB0aGUgZG9jayBpcyBnb25lLiBUaGVuIGl0IHdvdWxkIHN0YXkgdG9vIHNob3J0LgpmdW5jdGlvbiBzdHJldGNoKHdpbmRvdykgewogICAgaWYgKCF3aW5kb3cubm9ybWFsV2luZG93IHx8ICF3aW5kb3cucmVzaXplYWJsZSB8fCB3aW5kb3cuZnVsbFNjcmVlbiB8fCB3aW5kb3cubWluaW1pemVkIHx8IHdpbmRvdy5tb3ZlIHx8IHdpbmRvdy5yZXNpemUgfHwgaXNTbWFsbCh3aW5kb3cpKSB7CiAgICAgICAgcmV0dXJuOwogICAgfQogICAgY29uc3QgYWxsID0gcm9vbSh3aW5kb3cpLCBhdCA9IHdpbmRvdy5mcmFtZUdlb21ldHJ5OwogICAgaWYgKGF0LnggPT09IGFsbC54ICYmIGF0LnkgPT09IGFsbC55ICYmIGF0LndpZHRoID09PSBhbGwud2lkdGggJiYgYXQuaGVpZ2h0IDwgYWxsLmhlaWdodCAmJiBhdC5oZWlnaHQgPiBhbGwuaGVpZ2h0IC0gMTAwKSB7CiAgICAgICAgcHV0KHdpbmRvdywgYWxsLngsIGFsbC55LCBhbGwud2lkdGgsIGFsbC5oZWlnaHQpOwogICAgfQp9CgpmdW5jdGlvbiB3YXRjaCh3aW5kb3cpIHsKICAgIGlmICghd2luZG93Lm5vcm1hbFdpbmRvdyAmJiAhTkFNRS50ZXN0KHdpbmRvdy5jYXB0aW9uKSkgewogICAgICAgIHJldHVybjsKICAgIH0KICAgIGNvbnN0IGxvb2sgPSAoKSA9PiB7CiAgICAgICAgaWYgKE5BTUUudGVzdCh3aW5kb3cuY2FwdGlvbikgJiYgIWlzU21hbGwod2luZG93KSkgewogICAgICAgICAgICBzaHJpbmsod2luZG93KTsKICAgICAgICB9CiAgICB9OwogICAgd2luZG93LmNhcHRpb25DaGFuZ2VkLmNvbm5lY3QobG9vayk7CiAgICAvLyBBbiBhcHAgbWF5IHRha2UgYW5vdGhlciBzaXplIHRoYW4gaXQgd2FzIGFza2VkIGZvcjogYSB0ZXJtaW5hbCBvbmx5IGhhcyB3aG9sZSBsaW5lcy4KICAgIHdpbmRvdy5mcmFtZUdlb21ldHJ5Q2hhbmdlZC5jb25uZWN0KG9sZCA9PiB7CiAgICAgICAgY29uc3Qgbm93ID0gd2luZG93LmZyYW1lR2VvbWV0cnk7CiAgICAgICAgaWYgKGlzU21hbGwod2luZG93KSAmJiAhd2luZG93Lm1vdmUgJiYgIXdpbmRvdy5yZXNpemUgJiYgKG5vdy53aWR0aCAhPT0gb2xkLndpZHRoIHx8IG5vdy5oZWlnaHQgIT09IG9sZC5oZWlnaHQpKSB7CiAgICAgICAgICAgIHNldHRsZSh3aW5kb3cpOwogICAgICAgIH0KICAgICAgICBzdHJldGNoKHdpbmRvdyk7CiAgICB9KTsKICAgIHdpbmRvdy5pbnRlcmFjdGl2ZU1vdmVSZXNpemVGaW5pc2hlZC5jb25uZWN0KCgpID0+IHsKICAgICAgICBpZiAoaXNTbWFsbCh3aW5kb3cpKSB7CiAgICAgICAgICAgIHNldHRsZSh3aW5kb3cpOwogICAgICAgIH0KICAgIH0pOwogICAgbG9vaygpOwp9CgovLyBPbmx5IHdoZW4gaXQgb3BlbnMuIFdoZXJlIHlvdSBtb3ZlIGl0IGxhdGVyIGlzIHlvdXIgYnVzaW5lc3MuCmZ1bmN0aW9uIGNsZWFyRG9jayh3aW5kb3cpIHsKICAgIGNvbnN0IGZpcnN0ID0gKHdvcmtzcGFjZS5zY3JlZW5PcmRlciA/PyB3b3Jrc3BhY2Uuc2NyZWVucylbMF07CiAgICBpZiAoIXdpbmRvdy5ub3JtYWxXaW5kb3cgfHwgIXdpbmRvdy5tb3ZlYWJsZSB8fCB3aW5kb3cudHJhbnNpZW50IHx8IHdpbmRvdy5mdWxsU2NyZWVuIHx8IHdpbmRvdy5vdXRwdXQgIT09IGZpcnN0IHx8IGlzU21hbGwod2luZG93KSkgewogICAgICAgIHJldHVybjsKICAgIH0KICAgIC8vIFRoZSByb29tIGlzIHdpdGhvdXQgdGhlIGRvY2sgYWxyZWFkeSwgYmVjYXVzZSB0aGUgZG9jayBrZWVwcyBpdHMgc3BhY2UgZnJlZS4KICAgIGNvbnN0IGFsbCA9IHJvb20od2luZG93KSwgYXQgPSB3aW5kb3cuZnJhbWVHZW9tZXRyeSwgZnJlZSA9IGFsbC5oZWlnaHQ7CiAgICAvLyBPbmUgdGhhdCBpcyBhcyB3aWRlIGFzIHRoZSBzY3JlZW4gd2FudHMgYWxsIG9mIGl0LgogICAgaWYgKGF0LndpZHRoID49IGFsbC53aWR0aCAtIDIwIHx8IGF0LnkgKyBhdC5oZWlnaHQgPD0gYWxsLnkgKyBmcmVlKSB7CiAgICAgICAgcmV0dXJuOwogICAgfQogICAgY29uc3QgaGVpZ2h0ID0gd2luZG93LnJlc2l6ZWFibGUgPyBNYXRoLm1pbihhdC5oZWlnaHQsIE1hdGgubWF4KGZyZWUsIDQwMCkpIDogYXQuaGVpZ2h0OwogICAgcHV0KHdpbmRvdywgYXQueCwgYWxsLnkgKyBNYXRoLm1heCgwLCAoZnJlZSAtIGhlaWdodCkgLyAyKSwgYXQud2lkdGgsIGhlaWdodCk7Cn0KCi8vIFRoZSBzY3JlZW4gaGFzIGxlc3Mgcm9vbSB0aGFuIGJlZm9yZTogZXZlcnl0aGluZyBnb3QgbGFyZ2VyLCBvciBhbm90aGVyIHNjcmVlbiB3YXMgdW5wbHVnZ2VkLgovLyBXaGF0IHN0aWNrcyBvdXQgY29tZXMgYmFjayBpbi4KZnVuY3Rpb24gZml0KHdpbmRvdykgewogICAgaWYgKCF3aW5kb3cubm9ybWFsV2luZG93IHx8ICF3aW5kb3cubW92ZWFibGUgfHwgIXdpbmRvdy5yZXNpemVhYmxlIHx8IHdpbmRvdy5mdWxsU2NyZWVuIHx8IHdpbmRvdy5taW5pbWl6ZWQgfHwgaXNTbWFsbCh3aW5kb3cpKSB7CiAgICAgICAgcmV0dXJuOwogICAgfQogICAgY29uc3QgYWxsID0gcm9vbSh3aW5kb3cpLCBhdCA9IHdpbmRvdy5mcmFtZUdlb21ldHJ5OwogICAgY29uc3Qgd2lkdGggPSBNYXRoLm1pbihhdC53aWR0aCwgYWxsLndpZHRoKSwgaGVpZ2h0ID0gTWF0aC5taW4oYXQuaGVpZ2h0LCBhbGwuaGVpZ2h0KTsKICAgIGNvbnN0IHggPSBNYXRoLm1pbihNYXRoLm1heChhdC54LCBhbGwueCksIGFsbC54ICsgYWxsLndpZHRoIC0gd2lkdGgpLCB5ID0gTWF0aC5taW4oTWF0aC5tYXgoYXQueSwgYWxsLnkpLCBhbGwueSArIGFsbC5oZWlnaHQgLSBoZWlnaHQpOwogICAgLy8gT25lIHRoYXQgZmlsbHMgdGhlIHNjcmVlbiBpcyB0YWtlbiBjYXJlIG9mIGFscmVhZHkuCiAgICBpZiAoKHggIT09IGF0LnggfHwgeSAhPT0gYXQueSB8fCB3aWR0aCAhPT0gYXQud2lkdGggfHwgaGVpZ2h0ICE9PSBhdC5oZWlnaHQpICYmIGF0LndpZHRoIDwgYWxsLndpZHRoICsgNDAwKSB7CiAgICAgICAgcHV0KHdpbmRvdywgeCwgeSwgd2lkdGgsIGhlaWdodCk7CiAgICB9Cn0KCi8vIFRoZSBiYXIgYW5kIHRoZSBkb2NrIHRha2UgdGhlaXIgcGxhY2VzIGEgbW9tZW50IGxhdGVyLgpjb25zdCBsYXRlciA9IG5ldyBRVGltZXIoKTsKbGF0ZXIuc2luZ2xlU2hvdCA9IHRydWU7CmxhdGVyLmludGVydmFsID0gNzAwOwpsYXRlci50aW1lb3V0LmNvbm5lY3QoKCkgPT4gd29ya3NwYWNlLndpbmRvd0xpc3QoKS5mb3JFYWNoKGZpdCkpOwp3b3Jrc3BhY2UudmlydHVhbFNjcmVlblNpemVDaGFuZ2VkLmNvbm5lY3QoKCkgPT4gbGF0ZXIuc3RhcnQoKSk7CgovLyBUaGUgc2FtZSBvbmNlIG1vcmUgd2hlbiBldmVyeXRoaW5nIGhhcyBjb21lIHRvIHJlc3QuCmNvbnN0IGJhY2sgPSBuZXcgUVRpbWVyKCk7CmJhY2suc2luZ2xlU2hvdCA9IHRydWU7CmJhY2suaW50ZXJ2YWwgPSA0MDA7CmJhY2sudGltZW91dC5jb25uZWN0KCgpID0+IHdvcmtzcGFjZS53aW5kb3dMaXN0KCkuZm9yRWFjaChzdHJldGNoKSk7CndvcmtzcGFjZS5jdXJyZW50RGVza3RvcENoYW5nZWQuY29ubmVjdCgoKSA9PiBiYWNrLnN0YXJ0KCkpOwoKd29ya3NwYWNlLndpbmRvd0xpc3QoKS5mb3JFYWNoKHdhdGNoKTsKd29ya3NwYWNlLndpbmRvd0FkZGVkLmNvbm5lY3Qod2luZG93ID0+IHsKICAgIHdhdGNoKHdpbmRvdyk7CiAgICBjbGVhckRvY2sod2luZG93KTsKfSk7CndvcmtzcGFjZS53aW5kb3dSZW1vdmVkLmNvbm5lY3Qod2luZG93ID0+IGJlZm9yZS5kZWxldGUod2luZG93LmludGVybmFsSWQudG9TdHJpbmcoKSkpOwoKcmVnaXN0ZXJTaG9ydGN1dCgiTHdrUGljdHVyZUluUGljdHVyZSIsICJQaWN0dXJlIGluIHBpY3R1cmUgZm9yIHRoZSB3aW5kb3cgaW4gZnJvbnQiLCAiTWV0YStTaGlmdCtQIiwgKCkgPT4gewogICAgY29uc3Qgd2luZG93ID0gd29ya3NwYWNlLmFjdGl2ZVdpbmRvdzsKICAgIGlmICghd2luZG93IHx8ICF3aW5kb3cubm9ybWFsV2luZG93IHx8ICF3aW5kb3cubW92ZWFibGUpIHsKICAgICAgICByZXR1cm47CiAgICB9CiAgICBpZiAoaXNTbWFsbCh3aW5kb3cpKSB7CiAgICAgICAgZ3Jvdyh3aW5kb3cpOwogICAgfSBlbHNlIHsKICAgICAgICB3aW5kb3cuZnVsbFNjcmVlbiA9IGZhbHNlOwogICAgICAgIHdpbmRvdy5zZXRNYXhpbWl6ZShmYWxzZSwgZmFsc2UpOwogICAgICAgIHNocmluayh3aW5kb3cpOwogICAgfQp9KTsK | base64 -d > $D/contents/code/main.js; wc -c $D/contents/code/main.js
+> busctl --user call org.kde.KWin /Scripting org.kde.kwin.Scripting unloadScript s lwkwindows; sleep 1; busctl --user call org.kde.KWin /Scripting org.kde.kwin.Scripting loadScript ss /usr/share/kwin/scripts/lwkwindows/contents/code/main.js lwkwindows; busctl --user call org.kde.KWin /Scripting org.kde.kwin.Scripting start
+> lwk off buddy; lwk off day
+> systemd-run --user --quiet lwkexplorer
+wait 5
+chord ctrl meta_l ret
+wait 3
+> lwk windows | tr '}' '\n' | grep -oE '"app":"[a-z]*"|"height":[0-9]*|"y":[0-9]*' | tr '\n' ' '; grep -oE '"(wide|up)":[a-z]*' /run/user/1000/lwkos-desk.json | tr '\n' ' '; echo
+chord ctrl meta_l right
+wait 1.5
+> lwk windows | tr '}' '\n' | grep -oE '"app":"[a-z]*"|"height":[0-9]*|"y":[0-9]*' | tr '\n' ' '; grep -oE '"(wide|up)":[a-z]*' /run/user/1000/lwkos-desk.json | tr '\n' ' '; echo
+chord ctrl meta_l left
+wait 3
+> lwk windows | tr '}' '\n' | grep -oE '"app":"[a-z]*"|"height":[0-9]*|"y":[0-9]*' | tr '\n' ' '; grep -oE '"(wide|up)":[a-z]*' /run/user/1000/lwkos-desk.json | tr '\n' ' '; echo
+shot lwkexplorer-fast
+chord ctrl meta_l right
+wait 5
+> lwk windows | tr '}' '\n' | grep -oE '"app":"[a-z]*"|"height":[0-9]*|"y":[0-9]*' | tr '\n' ' '; grep -oE '"(wide|up)":[a-z]*' /run/user/1000/lwkos-desk.json | tr '\n' ' '; echo
+chord ctrl meta_l left
+wait 5
+> lwk windows | tr '}' '\n' | grep -oE '"app":"[a-z]*"|"height":[0-9]*|"y":[0-9]*' | tr '\n' ' '; grep -oE '"(wide|up)":[a-z]*' /run/user/1000/lwkos-desk.json | tr '\n' ' '; echo
+shot lwkexplorer-slow
+> pkill -f lwkexplorer; true
+wait 2
+> systemd-run --user --quiet foot
+wait 5
+chord ctrl meta_l ret
+wait 3
+> lwk windows | tr '}' '\n' | grep -oE '"app":"[a-z]*"|"height":[0-9]*|"y":[0-9]*' | tr '\n' ' '; grep -oE '"(wide|up)":[a-z]*' /run/user/1000/lwkos-desk.json | tr '\n' ' '; echo
+chord ctrl meta_l right
+wait 1.5
+> lwk windows | tr '}' '\n' | grep -oE '"app":"[a-z]*"|"height":[0-9]*|"y":[0-9]*' | tr '\n' ' '; grep -oE '"(wide|up)":[a-z]*' /run/user/1000/lwkos-desk.json | tr '\n' ' '; echo
+chord ctrl meta_l left
+wait 3
+> lwk windows | tr '}' '\n' | grep -oE '"app":"[a-z]*"|"height":[0-9]*|"y":[0-9]*' | tr '\n' ' '; grep -oE '"(wide|up)":[a-z]*' /run/user/1000/lwkos-desk.json | tr '\n' ' '; echo
+shot foot-fast
+chord ctrl meta_l right
+wait 5
+> lwk windows | tr '}' '\n' | grep -oE '"app":"[a-z]*"|"height":[0-9]*|"y":[0-9]*' | tr '\n' ' '; grep -oE '"(wide|up)":[a-z]*' /run/user/1000/lwkos-desk.json | tr '\n' ' '; echo
+chord ctrl meta_l left
+wait 5
+> lwk windows | tr '}' '\n' | grep -oE '"app":"[a-z]*"|"height":[0-9]*|"y":[0-9]*' | tr '\n' ' '; grep -oE '"(wide|up)":[a-z]*' /run/user/1000/lwkos-desk.json | tr '\n' ' '; echo
+shot foot-slow
+> pkill -f foot; true
+wait 2
+> systemd-run --user --quiet lwksettings
+wait 5
+chord ctrl meta_l ret
+wait 2
+chord ctrl meta_l right
+chord ctrl meta_l left
+wait 0.3
+> lwk windows | tr '}' '\n' | grep -oE '"app":"[a-z]*"|"height":[0-9]*|"y":[0-9]*' | tr '\n' ' '; grep -oE '"(wide|up)":[a-z]*' /run/user/1000/lwkos-desk.json | tr '\n' ' '; echo
+wait 2
+> lwk windows | tr '}' '\n' | grep -oE '"app":"[a-z]*"|"height":[0-9]*|"y":[0-9]*' | tr '\n' ' '; grep -oE '"(wide|up)":[a-z]*' /run/user/1000/lwkos-desk.json | tr '\n' ' '; echo
+shot quick
+chord ctrl meta_l ret
+wait 2
+> lwk windows | tr '}' '\n' | grep -oE '"app":"[a-z]*"|"height":[0-9]*|"y":[0-9]*' | tr '\n' ' '; grep -oE '"(wide|up)":[a-z]*' /run/user/1000/lwkos-desk.json | tr '\n' ' '; echo
+shot normal
+chord ctrl meta_l right
+chord ctrl meta_l left
+wait 2
+> lwk windows | tr '}' '\n' | grep -oE '"app":"[a-z]*"|"height":[0-9]*|"y":[0-9]*' | tr '\n' ' '; grep -oE '"(wide|up)":[a-z]*' /run/user/1000/lwkos-desk.json | tr '\n' ' '; echo
+journalctl -b --no-pager -o cat | grep -iE 'lwkwindows|main.js' | tail
