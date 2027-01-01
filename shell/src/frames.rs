@@ -42,7 +42,7 @@ impl Style {
 }
 
 /// What fills the screen often, but is no game.
-const OTHERS: [&str; 26] = [
+const OTHERS: [&str; 25] = [
     "mpv",
     "vlc",
     "celluloid",
@@ -67,13 +67,14 @@ const OTHERS: [&str; 26] = [
     "code",
     "discord",
     "foot",
-    "lwk",
     "obs",
 ];
 
 pub fn may_be_game(app: &str) -> bool {
     let app = app.to_lowercase();
-    !app.is_empty() && !OTHERS.iter().any(|o| app.split(['.', '-', '_', ' ']).any(|part| part == *o || o.len() > 3 && part.starts_with(o)))
+    !app.is_empty()
+        && !app.starts_with("lwk")
+        && !OTHERS.iter().any(|o| app.split(['.', '-', '_', ' ']).any(|part| part == *o || o.len() > 3 && part.starts_with(o)))
 }
 
 /// What is known right now.
