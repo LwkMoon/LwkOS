@@ -336,7 +336,17 @@ async fn next<T>(from: &mut mpsc::UnboundedReceiver<T>) -> Option<T> {
     std::future::poll_fn(|cx| Pin::new(&mut *from).poll_next(cx)).await
 }
 
+/// Megabytes that are free where your files are.
+fn room() -> Option<u64> {
+    let out = Command::new("df").args(["--output=avail", "-BM", &std::env::var("HOME").ok()?]).output().ok()?;
+    String::from_utf8_lossy(&out.stdout).lines().nth(1)?.trim().trim_end_matches('M').parse().ok()
+}
+
 fn get(say: Say) -> Result<(), String> {
+    // It takes about 1.6 GB, and a disk that is full to the edge brings trouble of its own.
+    if let Some(free) = room().filter(|mb| *mb < 2500) {
+        return Err(format!("This needs 2.5 GB of room, and {:.1} GB are free.", free as f64 / 1000.0));
+    }
     let quiet = |words: &[&str]| -> Result<String, String> {
         let out = flatpak(words).output().map_err(|e| e.to_string())?;
         if out.status.success() {

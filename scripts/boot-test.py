@@ -452,14 +452,6 @@ def store():
     print("      " + inside("ps -eo rss,pcpu,args --sort=-rss | head -6 | cut -c1-150").replace("\n", "\n      "))
     check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
 
-    # Everything for writing software, the way the button asks for it.
-    begun = time.time()
-    said = inside(as_user("systemd-run --user --quiet --pipe --wait pkexec /usr/libexec/lwk-maker get build-essential") + " > /tmp/tools.log 2>&1; echo $?; grep -v status: /tmp/tools.log | tail -4; df -h / | tail -1", 560)
-    print("      " + said.replace("\n", "\n      "))
-    said = inside(as_user("sh -c 'cargo --version; node --version; npm --version; git --version; gcc --version | head -1; python3 -m venv /tmp/v && echo venv'"), 60)
-    print(f"      after {time.time() - begun:.0f} s: " + said.replace("\n", ", "))
-    check("cargo 1" in said and "gcc" in said and "git version" in said and "venv" in said and "\nv" in said, "the tools for developers work")
-
     # A real program for Windows, from the people who make it.
     inside("curl -sL -o /home/lwk/Downloads/putty.exe https://the.earth.li/~sgtatham/putty/latest/w64/putty.exe; chown lwk: /home/lwk/Downloads/putty.exe; ls -l /home/lwk/Downloads", 90)
     inside(as_user("systemd-run --user --quiet --pipe --wait xdg-open /home/lwk/Downloads/putty.exe") + " > /run/share/exe.log 2>&1 &")
@@ -483,6 +475,17 @@ def store():
         time.sleep(4)
         inside(as_user("systemd-run --user --quiet --pipe --wait xdg-open /home/lwk/Downloads/putty.exe") + " > /dev/null 2>&1 &")
         check(until_true(putty, 60), "the second time it opens without a question")
+
+    # Everything for writing software, the way the button asks for it.
+    # The disk of this machine is in its memory, so the rest has to go first.
+    inside("pkill -i putty; " + as_user("flatpak uninstall --user --all -y --delete-data") + " > /dev/null 2>&1; sync", 120)
+    print("      " + inside("df -h / | tail -1"))
+    begun = time.time()
+    said = inside(as_user("systemd-run --user --quiet --pipe --wait pkexec /usr/libexec/lwk-maker get build-essential") + " > /tmp/tools.log 2>&1; echo $?; grep -v status: /tmp/tools.log | tail -4; df -h / | tail -1", 560)
+    print("      " + said.replace("\n", "\n      "))
+    said = inside(as_user("sh -c 'cargo --version; node --version; npm --version; git --version; gcc --version | head -1; python3 -m venv /tmp/v && echo venv'"), 60)
+    print(f"      after {time.time() - begun:.0f} s: " + said.replace("\n", ", "))
+    check("cargo 1" in said and "gcc" in said and "git version" in said and "venv" in said and "\nv" in said, "the tools for developers work")
 
 def files():
     """LwkExplorer: folders, copying, the trash, a quick look, and the apps that open things."""
@@ -746,7 +749,9 @@ def install():
     said = inside("""runuser -u moon -- env HOME=/home/moon sh -c 'cd "$(/usr/libexec/lwk-history show ~/Notes/plan.txt)" && pwd && ls && cat *; cd "$(/usr/libexec/lwk-history show ~/Notes)" && ls && ls */'; ls -ld /.snapshots/home /.snapshots/home/*""")
     print("      " + said.replace("\n", "\n      "))
     check("older/plan.txt" in said and "one" in said.split("\n") and "lost.txt" in said, "older versions of files are there")
-    check(inside("cd / && runuser -u nobody -- sh -c 'cat /.snapshots/home/*/moon/Notes/plan.txt' 2>&1 | grep -c denied") != "0", "and nobody else can read them")
+    theirs = inside("cd /; for d in /.snapshots/home/*; do cat $d/moon/Notes/plan.txt; runuser -u nobody -- cat $d/moon/Notes/plan.txt; done 2>&1; stat -c '%a %n' /home/moon /.snapshots/home/*/moon")
+    print("      " + theirs.replace("\n", "\n      "))
+    check(theirs.split("\n").count("one") == 1 and "denied" in theirs, "and nobody else can read them")
 
     # An update, and back again. One small package says that it is older than it is.
     start_unit = lambda word, wait=60: inside(as_user(f"systemd-run --user --quiet --pipe --wait systemctl --no-ask-password start 'lwk-update@{word}.service'") + " 2>&1", wait)
