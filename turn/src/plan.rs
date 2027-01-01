@@ -554,7 +554,7 @@ mod tests {
                 assert!(p.made.starts_with("/t") && !p.steps.is_empty() && p.name.starts_with('a'), "{file} {goal} {p:?}");
             }
         }
-        assert!(matches!(of("a.xyz", "mp3", &Wish::default()), Err(_)));
+        assert!(of("a.xyz", "mp3", &Wish::default()).is_err());
     }
 
     #[test]
