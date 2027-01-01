@@ -2,7 +2,7 @@
 # Builds LwkShell, LwkGlass and the Lwk apps, and packs them as .deb files into out/.
 # Runs inside Debian 13.
 #
-# packages.sh [--deps] [shell] [glass] [buddy] [monitor] [store] [settings] [files] [ask] [vault]
+# packages.sh [--deps] [shell] [glass] [buddy] [monitor] [store] [settings] [files] [ask] [vault] [get]
 #
 # --deps installs what is needed first. Without a name it builds all.
 set -eu
@@ -11,7 +11,7 @@ export DEBIAN_FRONTEND=noninteractive
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' shell/Cargo.toml | head -1)
 mkdir -p out
 
-deps= shell= glass= buddy= monitor= store= settings= files= ask= vault=
+deps= shell= glass= buddy= monitor= store= settings= files= ask= vault= get=
 for word in "$@"; do
     case $word in
         --deps) deps=1 ;;
@@ -22,12 +22,13 @@ for word in "$@"; do
         store) store=1 ;;
         settings) settings=1 ;;
         vault) vault=1 ;;
+        get) get=1 ;;
         files) files=1 ;;
         ask) ask=1 ;;
         *) echo "unknown: $word" >&2; exit 2 ;;
     esac
 done
-[ -n "$shell$glass$buddy$monitor$store$settings$files$ask$vault" ] || shell=1 glass=1 buddy=1 monitor=1 store=1 settings=1 files=1 ask=1 vault=1
+[ -n "$shell$glass$buddy$monitor$store$settings$files$ask$vault$get" ] || shell=1 glass=1 buddy=1 monitor=1 store=1 settings=1 files=1 ask=1 vault=1 get=1
 
 if [ -n "$deps" ]; then
     # The font is in contrib.
@@ -43,6 +44,8 @@ if [ -n "$deps" ]; then
         build-essential cargo cmake curl git libgtk-layer-shell-dev libonnxruntime-dev libwebkit2gtk-4.1-dev ninja-build nodejs pkg-config rust-clippy rustc >/dev/null
     [ -z "$monitor$store$settings" ] || apt-get install -y -qq --no-install-recommends \
         build-essential cargo libwebkit2gtk-4.1-dev nodejs pkg-config rust-clippy rustc >/dev/null
+    [ -z "$get" ] || apt-get install -y -qq --no-install-recommends \
+        build-essential cargo libcurl4-openssl-dev libssl-dev libwebkit2gtk-4.1-dev nodejs pkg-config rust-clippy rustc >/dev/null
     # The vault is tested with the real KeePassXC.
     [ -z "$vault" ] || apt-get install -y -qq --no-install-recommends \
         build-essential cargo keepassxc-minimal libwebkit2gtk-4.1-dev nodejs pkg-config rust-clippy rustc >/dev/null
@@ -255,6 +258,21 @@ if [ -n "$settings" ]; then
     for file in lwk-news.path lwk-news.service lwk-backup.service lwk-backup.timer lwk-drive.service; do install -Dm644 settings/data/$file out/pack/lwksettings/usr/lib/systemd/user/$file; done
     install -Dm644 settings/data/49-lwk-update.rules out/pack/lwksettings/usr/share/polkit-1/rules.d/49-lwk-update.rules
     pack lwksettings x11 "libc6, libwebkit2gtk-4.1-0, libgtk-3-0t64, fonts-ibm-plex, libkf6config-bin, libnotify-bin, fuse3, lwkshell, pciutils, polkitd, rclone, restic, systemd, udisks2, whiptail, xdg-utils, xkb-data" "Everything in LwkOS that can be changed" LICENSE
+fi
+if [ -n "$get" ]; then
+    (
+        cd get
+        node --test tests/*.test.js
+        cargo clippy --release --locked --all-targets -- -D warnings
+        cargo test --release --locked
+        cargo build --release --locked
+    )
+    install -Dm755 get/target/release/lwkget out/pack/lwkget/usr/bin/lwkget
+    install -Dm644 get/data/lwkget.desktop out/pack/lwkget/usr/share/applications/lwkget.desktop
+    install -Dm644 get/data/lwkget-wake.desktop out/pack/lwkget/etc/xdg/autostart/lwkget-wake.desktop
+    # The button for browsers, which LwkGet hands out.
+    for file in get/data/button/*; do install -Dm644 "$file" "out/pack/lwkget/usr/share/lwkget/button/${file##*/}"; done
+    pack lwkget x11 "aria2, ffmpeg, fonts-ibm-plex, libc6, libcurl4t64, libglib2.0-bin, libgtk-3-0t64, libnotify-bin, libssl3t64, libwebkit2gtk-4.1-0, python3, quickjs, xdg-utils" "Gets files, videos, songs and torrents" LICENSE
 fi
 if [ -n "$vault" ]; then
     (

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src lwk: http://localhost:*; style-src lwk: http://localhost:* 'unsafe-inline'; img-src lwk: http://localhost:*">
+<title>LwkGet</title>
+<link rel="stylesheet" href="style.css">
+<header>
+  <form id="paste">
+    <svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/></svg>
+    <input id="url" type="text" placeholder="Paste a link: a file, a video, a song, a magnet, a page" aria-label="Link" spellcheck="false" autocomplete="off">
+    <button id="go" class="gold">Get</button>
+  </form>
+  <button id="gear" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
+</header>
+<section id="found" hidden></section>
+<main id="list" tabindex="-1"></main>
+<footer id="foot"></footer>
+<aside id="sheet" hidden></aside>
+<div id="word" role="status"></div>
+<script type="module" src="main.js"></script>
+</html>

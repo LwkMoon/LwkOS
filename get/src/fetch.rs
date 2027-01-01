@@ -44,6 +44,8 @@ pub struct Live {
     pub parts: Mutex<String>,
     pub fields: Mutex<String>,
     pub tag: Mutex<String>,
+    /// What it is called, as soon as the server says so.
+    pub name: Mutex<String>,
     /// Anything else there is to say, like "Joining sound and picture".
     pub word: Mutex<String>,
 }
@@ -373,7 +375,7 @@ pub fn get(want: &Want, live: &Live) -> Result<End, String> {
                 allowed = 1;
             }
             let why = if bad { says(head.status) } else { result.err().map_or_else(|| "The server hung up.".into(), |e| people(&e)) };
-            if !busy.is_empty() && w.got() > 0 {
+            if !busy.is_empty() && w.parts.got() > 0 {
                 // The others still work, so there were too many for this server.
                 most = busy.len().max(1);
                 allowed = most;
@@ -415,12 +417,6 @@ pub fn get(want: &Want, live: &Live) -> Result<End, String> {
     }
 }
 
-impl Work {
-    fn got(&self) -> u64 {
-        self.parts.got()
-    }
-}
-
 fn note(work: &Work, live: &Live, wires: usize) {
     live.got.store(work.parts.got(), Relaxed);
     live.size.store(work.about.size, Relaxed);
@@ -430,6 +426,9 @@ fn note(work: &Work, live: &Live, wires: usize) {
         put(&live.fields, work.parts.fields(64));
     }
     put(&live.tag, work.tag.clone());
+    if let Some(name) = &work.about.name {
+        put(&live.name, name.clone());
+    }
 }
 
 /// What is free where it goes.
@@ -464,8 +463,13 @@ fn people(e: &curl::Error) -> String {
     }
 }
 
-/// A page or a list, as text. At most that many bytes of it.
+/// A page or a list, as text, and where it was in the end.
 pub fn text(url: &str, headers: &[String], most: usize) -> Result<(String, String), String> {
+    bytes(url, headers, most).map(|(b, at)| (String::from_utf8_lossy(&b).into_owned(), at))
+}
+
+/// At most that many bytes of something small.
+pub fn bytes(url: &str, headers: &[String], most: usize) -> Result<(Vec<u8>, String), String> {
     struct Sheet(Vec<u8>, usize);
     impl Handler for Sheet {
         fn write(&mut self, data: &[u8]) -> Result<usize, WriteError> {
@@ -496,7 +500,45 @@ pub fn text(url: &str, headers: &[String], most: usize) -> Result<(String, Strin
         return Err(says(status));
     }
     let at = easy.effective_url().ok().flatten().unwrap_or(url).to_string();
-    Ok((String::from_utf8_lossy(&easy.get_ref().0).into_owned(), at))
+    Ok((std::mem::take(&mut easy.get_mut().0), at))
+}
+
+/// Asks for the first byte only: whether it is a page, what it is called, and how large it is.
+pub fn peek(url: &str, headers: &[String]) -> Result<(About, String), String> {
+    struct Nose(Head);
+    impl Handler for Nose {
+        fn header(&mut self, data: &[u8]) -> bool {
+            self.0.read(&String::from_utf8_lossy(data));
+            true
+        }
+        fn write(&mut self, _: &[u8]) -> Result<usize, WriteError> {
+            // That was enough.
+            Ok(0)
+        }
+    }
+    let fail = |e: curl::Error| people(&e);
+    let mut easy = Easy2::new(Nose(Head::default()));
+    easy.url(url).map_err(fail)?;
+    easy.useragent(headers.iter().find_map(|h| h.strip_prefix("User-Agent: ")).unwrap_or(AGENT)).map_err(fail)?;
+    easy.follow_location(true).map_err(fail)?;
+    easy.timeout(Duration::from_secs(25)).map_err(fail)?;
+    easy.range("0-0").map_err(fail)?;
+    let mut list = List::new();
+    for h in headers.iter().filter(|h| !h.starts_with("User-Agent: ") && !h.contains(['\r', '\n'])) {
+        list.append(h).map_err(fail)?;
+    }
+    easy.http_headers(list).map_err(fail)?;
+    match easy.perform() {
+        Err(e) if e.is_write_error() => {}
+        other => other.map_err(fail)?,
+    }
+    let at = easy.effective_url().ok().flatten().unwrap_or(url).to_string();
+    let head = &easy.get_ref().0;
+    if head.status >= 400 && head.status != 416 {
+        return Err(says(head.status));
+    }
+    let size = head.whole.or(head.long.filter(|_| head.status != 206)).unwrap_or(0);
+    Ok((About { size, ..head.about.clone() }, at))
 }
 
 #[cfg(test)]
