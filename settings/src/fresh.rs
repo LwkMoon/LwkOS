@@ -63,6 +63,7 @@ pub fn start(word: &str) -> Result<(), String> {
     let quick = match word.split_once(':') {
         Some(("back" | "forget", id)) if is_copy(id) => true,
         Some(("every", "0" | "1" | "6" | "24")) => true,
+        Some(("charge", "60" | "80" | "90" | "100")) => true,
         None if matches!(word, "daily" | "never") => true,
         None if matches!(word, "check" | "install" | "keep") => false,
         _ => return Err("no such thing".into()),

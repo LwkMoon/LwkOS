@@ -13,6 +13,14 @@ SceneEffect {
     property real amount: 0
     property bool open: false
     readonly property int time: root.configuration.Calm === true ? 0 : 260
+    // The colors that were picked in the settings.
+    readonly property color gold: root.configuration.Gold || "#e9a23d"
+    readonly property color amber: root.configuration.Amber || "#f4c877"
+    readonly property color cream: root.configuration.Cream || "#ffe3b0"
+
+    function thin(ink, much) {
+        return Qt.rgba(ink.r, ink.g, ink.b, much);
+    }
 
     function show(only) {
         const front = Workspace.activeWindow;
@@ -274,7 +282,7 @@ SceneEffect {
                         color: "transparent"
                         radius: 12
                         border.width: 2
-                        border.color: "#e9a23d"
+                        border.color: root.gold
                         opacity: card.marked ? root.amount : 0
                         Behavior on opacity { NumberAnimation { duration: 120 } }
                     }
@@ -284,7 +292,7 @@ SceneEffect {
                         width: 24
                         height: 24
                         radius: 12
-                        color: shut.hovered ? "#f4c877" : "#e9a23d"
+                        color: shut.hovered ? root.amber : root.gold
                         visible: hover.hovered && !hand.active && root.amount > 0.9
                         Text {
                             anchors.centerIn: parent
@@ -306,7 +314,7 @@ SceneEffect {
                     font.family: "IBM Plex Sans"
                     font.weight: Font.Medium
                     font.pixelSize: 13
-                    color: card.marked ? "#f4c877" : "#ffe3b0"
+                    color: card.marked ? root.amber : root.cream
                     opacity: hand.active ? 0 : root.amount
                 }
 
@@ -341,7 +349,7 @@ SceneEffect {
                 width: parent.width
                 height: 1
                 anchors.bottom: parent.bottom
-                color: "#57f4c877"
+                color: root.thin(root.amber, 0.34)
             }
         }
         Row {
@@ -400,7 +408,7 @@ SceneEffect {
                         color: "transparent"
                         radius: 7
                         border.width: 2
-                        border.color: small.here ? "#e9a23d" : over.hovered ? "#f4c877" : "#2c2720"
+                        border.color: small.here ? root.gold : over.hovered ? root.amber : "#2c2720"
                     }
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
@@ -409,7 +417,7 @@ SceneEffect {
                         font.family: "IBM Plex Sans"
                         font.weight: Font.Medium
                         font.pixelSize: 12
-                        color: small.here ? "#e9a23d" : "#ffe3b0"
+                        color: small.here ? root.gold : root.cream
                     }
                     Rectangle {
                         x: -9
@@ -417,7 +425,7 @@ SceneEffect {
                         width: 20
                         height: 20
                         radius: 10
-                        color: "#e9a23d"
+                        color: root.gold
                         visible: over.hovered && Workspace.desktops.length > 1
                         Text {
                             anchors.centerIn: parent
@@ -444,14 +452,14 @@ SceneEffect {
                 height: 90
                 radius: 10
                 visible: Workspace.desktops.length < 6
-                color: more.hovered ? "#33e9a23d" : "#1b1916"
+                color: more.hovered ? root.thin(root.gold, 0.20) : "#1b1916"
                 border.width: 1
                 border.color: "#2c2720"
                 Text {
                     anchors.centerIn: parent
                     text: "+"
                     font.pixelSize: 24
-                    color: "#f4c877"
+                    color: root.amber
                 }
                 HoverHandler { id: more }
                 TapHandler { onTapped: Workspace.createDesktop(Workspace.desktops.length, "") }

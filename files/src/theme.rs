@@ -63,6 +63,10 @@ pub fn icon_font(size: f32) -> FontId {
 
 pub fn apply(ctx: &egui::Context) {
     install_fonts(ctx);
+    #[cfg(not(windows))]
+    if let Some(accent) = crate::tint::chosen() {
+        ctx.add_plugin(Dye { accent });
+    }
 
     let mut v = Visuals::dark();
     v.panel_fill = BG;
@@ -130,6 +134,52 @@ pub fn apply(ctx: &egui::Context) {
 
     ctx.set_theme(egui::Theme::Dark);
     ctx.set_style_of(egui::Theme::Dark, style);
+}
+
+/// Turns everything that was drawn into the color that was picked in LwkSettings.
+/// Pictures are not shades of gold on purpose, so they stay as they are.
+#[cfg(not(windows))]
+struct Dye {
+    accent: crate::tint::Ink,
+}
+
+#[cfg(not(windows))]
+impl egui::Plugin for Dye {
+    fn debug_name(&self) -> &'static str {
+        "the color that was picked"
+    }
+
+    fn output_hook(&mut self, _ctx: &egui::Context, output: &mut egui::FullOutput) {
+        let accent = self.accent;
+        for clipped in &mut output.shapes {
+            egui::epaint::shape_transform::adjust_colors(&mut clipped.shape, move |c| *c = dyed(*c, accent));
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn dyed(c: Color32, accent: crate::tint::Ink) -> Color32 {
+    if c == Color32::PLACEHOLDER || c.a() == 0 {
+        return c;
+    }
+    let [r, g, b, a] = c.to_srgba_unmultiplied();
+    let [r, g, b] = crate::tint::turn([r, g, b], accent);
+    Color32::from_rgba_unmultiplied(r, g, b, a)
+}
+
+#[cfg(all(test, not(windows)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gold_turns_and_red_stays() {
+        let blue = [0x6F, 0xA8, 0xFF];
+        let c = dyed(GOLD, blue);
+        assert!(c.b() > c.r() && c.a() == 255);
+        assert!(dyed(Color32::from_rgba_unmultiplied(0xE9, 0xA2, 0x3D, 128), blue).a() == 128);
+        assert_eq!(dyed(Color32::WHITE, blue), Color32::WHITE);
+        assert_eq!(dyed(Color32::PLACEHOLDER, blue), Color32::PLACEHOLDER);
+    }
 }
 
 #[cfg(not(windows))]

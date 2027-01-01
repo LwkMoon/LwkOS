@@ -9,6 +9,7 @@
 #   forget:<copy>  deletes a copy
 #   daily | never  looks once a day, or only when asked
 #   every:<hours>  how often older versions of your files are kept, see lwk-history. With 0, those that are there go
+#   charge:<most>  up to how many percent the battery is charged, see lwk-charge
 #
 # A copy has the system and the apps of Debian. Your files and the logs are not in it, so they never go back.
 set -u
@@ -188,5 +189,6 @@ case $word in
         esac
         done_well
         ;;
+    charge) /usr/libexec/lwk-charge set "$id" || stop "The battery did not take it. Some PCs only let you pick that in their setup at the start."; done_well ;;
     *) echo "lwk-update: unknown: $1" >&2; exit 2 ;;
 esac

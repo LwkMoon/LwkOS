@@ -209,8 +209,8 @@ pub fn center(s: &Status, air: &Air, set: &Settings, streams: &Streams, camera: 
         rows.push(Row::Text("Camera", name.into()));
     }
     rows.extend(way.map(Row::Screens));
-    let power = s.battery.map(|(percent, charging)| format!("Battery {percent}%{}", if charging { ", plugged in" } else { "" }));
-    rows.extend([Row::Power(power.unwrap_or("Power".into()), set.power.name()), Row::Night(set.night.name())]);
+    let power = s.battery.map(|(percent, charging)| format!("{} {percent}%", if charging { "Plugged in," } else { "Battery" }));
+    rows.extend([Row::Power(power.unwrap_or("Power".into()), set.mode_name(s.battery)), Row::Night(set.night.name())]);
     rows.push(Row::Switch("quiet", "Do not disturb", set.quiet));
     rows.extend([Row::Line, Row::Do(Order::Act(Act::Switches), "All switches".into())]);
     rows
@@ -374,7 +374,7 @@ pub fn draw(c: &mut Canvas, font: &Type, rows: &[Row], slab: Rect, cursor: Optio
         };
         match row {
             Row::Head(text) => {
-                c.moon(l + 7.0, y, 7.0, rgb(AMBER, 1.0));
+                c.mark(l + 7.0, y, 7.5);
                 c.text(font, &font.head(text, 15.0, r - l - 24.0), l + 24.0, y, 15.0, rgb(GOLD, 1.0));
             }
             Row::Glass(level) => {

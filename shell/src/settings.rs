@@ -2,14 +2,20 @@
 
 use crate::apps;
 use crate::icons;
+use crate::look;
 use crate::motion::CALM;
+use crate::reel;
 use crate::screens::{self, Way};
+use crate::status;
+use crate::theme;
+use crate::tint;
 use crate::today::{self, Place};
+use crate::wallpaper;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::Ordering;
 use std::{env, fs, io};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,6 +44,14 @@ impl Glass {
             Glass::Solid => Glass::Bend,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Icons {
+    #[default]
+    Original,
+    Theme,
 }
 
 /// Warmer colors, so the eyes get tired less.
@@ -72,17 +86,6 @@ impl Power {
     pub fn next(self) -> Self {
         Self::ALL[(self as usize + 1) % 3].0
     }
-    fn apply(self) {
-        static LAST: Mutex<Option<Power>> = Mutex::new(None);
-        let Ok(mut last) = LAST.lock() else { return };
-        // Untouched, it is left as it is.
-        if *last == Some(self) || (last.is_none() && self == Power::Normal) {
-            return;
-        }
-        *last = Some(self);
-        self.set();
-    }
-    /// Right away, whatever it was before.
     fn set(self) {
         const AT: [&str; 6] = [
             "set-property",
@@ -93,6 +96,24 @@ impl Power {
             "s",
         ];
         quiet(Command::new("busctl").args(AT).arg(Self::ALL[self as usize].2));
+    }
+}
+
+/// Everything the PC has, or only what the picked mode gives it. Waits until that is done.
+fn run_at(mode: Option<Power>) {
+    let speed = |word: &str| {
+        quiet(Command::new("systemctl").args(["--no-ask-password", "start", &format!("lwk-speed@{word}.service")]));
+    };
+    match mode {
+        // The processor is let go last and taken back first, or the other one is refused.
+        None => {
+            Power::Fast.set();
+            speed("full");
+        }
+        Some(mode) => {
+            speed("own");
+            mode.set();
+        }
     }
 }
 
@@ -123,11 +144,32 @@ fn clock(text: &str) -> Option<String> {
     (h < 24 && m < 60).then(|| format!("{h:02}{m:02}"))
 }
 
+/// How everything looks, under a name of yours.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Look {
+    pub name: String,
+    pub glass: Glass,
+    pub accent: String,
+    pub icons: Icons,
+    pub wallpaper: String,
+    pub live: bool,
+    pub stars: bool,
+    pub halo: bool,
+}
+
 /// Missing entries get their default, so old files keep working.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub glass: Glass,
+    /// `#6fa8ff`, which takes the place of gold everywhere. Empty is Gold Moon.
+    pub accent: String,
+    /// The icons of apps as their makers drew them, or in the color of LwkOS.
+    pub icons: Icons,
+    /// The wallpaper moves.
+    pub live: bool,
+    /// Looks that were given a name.
+    pub looks: Vec<Look>,
     pub night: Night,
     pub power: Power,
     /// Asks for the password after a break. Off on a stick, which has nothing to protect.
@@ -181,6 +223,10 @@ pub struct Settings {
     pub sounds: bool,
     pub downloads: bool,
     pub find_projects: bool,
+    /// The battery and the internet of the last month, for LwkMonitor.
+    pub history: bool,
+    /// On the charger nothing is saved, whatever the mode says.
+    pub full: bool,
     /// Every folder in one of these is a project.
     pub projects: Vec<String>,
     /// What a recording hears.
@@ -220,6 +266,10 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             glass: Glass::Bend,
+            accent: String::new(),
+            icons: Icons::Original,
+            live: false,
+            looks: Vec::new(),
             night: Night::Off,
             power: Power::Normal,
             lock: !live(),
@@ -254,6 +304,8 @@ impl Default for Settings {
             sounds: true,
             downloads: true,
             find_projects: true,
+            history: true,
+            full: true,
             projects: ["~/Projects", "~/Code", "~/Developer", "~/Documents/GitHub"].map(String::from).to_vec(),
             record_sound: true,
             record_mic: false,
@@ -288,10 +340,11 @@ pub const NOTCH_PAGE: usize = 3;
 pub const MORE_PAGE: usize = 4;
 
 /// Every switch: its name in the file, what the panel calls it, and its page.
-pub const SWITCHES: [(&str, &str, usize); 45] = [
+pub const SWITCHES: [(&str, &str, usize); 48] = [
     ("cursor_light", "Light under the cursor", 0),
     ("halo", "Gold halo", 0),
     ("stars", "Stars around the eclipse", 0),
+    ("live", "Living wallpaper", 0),
     ("mac_keys", "Keys like on a Mac", 0),
     ("calm", "Less motion", 0),
     ("again", "Open my apps again after a restart", 0),
@@ -330,6 +383,8 @@ pub const SWITCHES: [(&str, &str, usize); 45] = [
     ("cards_right", "All of them on the right", MORE_PAGE),
     ("sounds", "Sounds", MORE_PAGE),
     ("find_projects", "Projects in the launcher", MORE_PAGE),
+    ("history", "History of battery and internet", MORE_PAGE),
+    ("full", "Full power on the charger", MORE_PAGE),
     ("snap", "Snap windows at the edges", MORE_PAGE),
     ("stage", "Stage Manager", MORE_PAGE),
     ("pip", "Small videos in the corner", MORE_PAGE),
@@ -374,6 +429,7 @@ impl Settings {
         Some(match name {
             "cursor_light" => &mut self.cursor_light,
             "halo" => &mut self.halo,
+            "live" => &mut self.live,
             "swell" => &mut self.swell,
             "labels" => &mut self.labels,
             "dots" => &mut self.dots,
@@ -400,6 +456,8 @@ impl Settings {
             "sounds" => &mut self.sounds,
             "downloads" => &mut self.downloads,
             "find_projects" => &mut self.find_projects,
+            "history" => &mut self.history,
+            "full" => &mut self.full,
             "record_sound" => &mut self.record_sound,
             "record_mic" => &mut self.record_mic,
             "stars" => &mut self.stars,
@@ -441,15 +499,50 @@ impl Settings {
         fs::rename(new, path)
     }
 
+    /// Keeps the look of now under a name, or takes the place of the one that had it.
+    fn keep_look(&mut self, name: &str) {
+        let look = Look {
+            name: name.into(),
+            glass: self.glass,
+            accent: self.accent.clone(),
+            icons: self.icons,
+            wallpaper: self.wallpaper.clone(),
+            live: self.live,
+            stars: self.stars,
+            halo: self.halo,
+        };
+        match self.looks.iter_mut().find(|l| l.name == name) {
+            Some(old) => *old = look,
+            None => self.looks.push(look),
+        }
+    }
+
+    /// False if there is none of this name.
+    fn wear(&mut self, name: &str) -> bool {
+        let Some(l) = self.looks.iter().find(|l| l.name == name).cloned() else { return false };
+        (self.glass, self.accent, self.icons) = (l.glass, l.accent, l.icons);
+        (self.wallpaper, self.live, self.stars, self.halo) = (l.wallpaper, l.live, l.stars, l.halo);
+        true
+    }
+
     /// Hands the glass and the frames of the windows to KWin.
     pub fn apply(&self) {
+        theme::pick(&self.accent);
+        look::hand_out(&self.accent);
         let set = |group: &str, key: &str, value: &str| {
             quiet(Command::new("kwriteconfig6").args(["--file", "kwinrc", "--group", group, "--key", key, value]));
         };
         // Only when it has changed: this makes KWin read everything again.
-        static LAST: AtomicU8 = AtomicU8::new(u8::MAX);
-        let now = u8::from(self.buttons_left) + 2 * u8::from(self.snap) + 4 * u8::from(self.pip);
-        if LAST.swap(now, Ordering::Relaxed) != now {
+        static LAST: Mutex<String> = Mutex::new(String::new());
+        let now = format!("{} {} {} {}", self.buttons_left, self.snap, self.pip, self.accent);
+        let new = LAST.lock().is_ok_and(|mut last| std::mem::replace(&mut *last, now.clone()) != now);
+        if new {
+            let [r, g, b] = theme::turned(theme::GOLD);
+            quiet(
+                Command::new("kwriteconfig6")
+                    .args(["--file", "kdeglobals", "--group", "General", "--key", "AccentColor"])
+                    .arg(format!("{r},{g},{b}")),
+            );
             let snap = if self.snap { "true" } else { "false" };
             set("Plugins", "lwkwindowsEnabled", if self.pip { "true" } else { "false" });
             set("Windows", "ElectricBorderTiling", snap);
@@ -467,17 +560,55 @@ impl Settings {
         }
         self.apply_calm();
         self.apply_night();
-        self.power.apply();
         self.apply_lock();
         set("Effect-lwkglass", "Level", &(self.glass as i32).to_string());
         set("Effect-lwkglass", "CursorLight", if self.cursor_light { "true" } else { "false" });
         set("Effect-lwkviews", "Corners", if self.corners { "true" } else { "false" });
         set("Effect-lwkviews", "Calm", if self.calm { "true" } else { "false" });
+        for (name, color) in [("Gold", theme::GOLD), ("Amber", theme::AMBER), ("Cream", theme::CREAM)] {
+            set("Effect-lwkviews", name, &format!("#{}", tint::hex(theme::turned(color))));
+        }
         for effect in ["string:lwkglass", "string:lwkviews"] {
             let call =
                 ["--session", "--type=method_call", "--dest=org.kde.KWin", "/Effects", "org.kde.kwin.Effects.reconfigureEffect", effect];
             quiet(Command::new("dbus-send").args(call));
         }
+    }
+}
+
+impl Settings {
+    /// The mode that counts now. None is everything the PC has. A PC without a battery has only the mode.
+    fn mode(&self, battery: Option<(u8, bool)>) -> Option<Power> {
+        if self.full && battery.is_some_and(|(_, plugged)| plugged) { None } else { Some(self.power) }
+    }
+
+    /// The same, in a word for the menu.
+    pub fn mode_name(&self, battery: Option<(u8, bool)>) -> &'static str {
+        match (self.mode(battery), self.power) {
+            (Some(mode), _) => mode.name(),
+            (None, Power::Quiet) => "full, then quiet",
+            (None, Power::Normal) => "full, then normal",
+            (None, Power::Fast) => "full, then fast",
+        }
+    }
+
+    /// Also when the cable comes or goes. In the background, as it asks two others. Only the desktop does
+    /// this: `lwk` is gone too soon, and two at once would undo each other.
+    pub fn apply_power(&self) {
+        static WANTED: Mutex<Option<Option<Power>>> = Mutex::new(None);
+        static WORK: Mutex<()> = Mutex::new(());
+        let mode = self.mode(status::battery(Path::new("/sys/class/power_supply")));
+        if WANTED.lock().is_ok_and(|mut last| last.replace(mode) == Some(mode)) {
+            return;
+        }
+        std::thread::spawn(|| {
+            // One after the other, and only what is wanted by then.
+            let _one = WORK.lock();
+            let mode = WANTED.lock().ok().and_then(|w| *w);
+            if let Some(mode) = mode {
+                run_at(mode);
+            }
+        });
     }
 }
 
@@ -490,9 +621,16 @@ impl Settings {
     /// KWin locks, and looks for all of this in one file.
     fn apply_lock(&self) {
         let picture = match self.wallpaper.as_str() {
-            "" | "eclipse" => icons::wallpapers().into_iter().next().and_then(|p| p.to_str().map(String::from)).unwrap_or_default(),
+            "" | "eclipse" => wallpaper::painted(&reel::stills(), self.stars)
+                .or_else(|| icons::wallpapers().into_iter().next())
+                .and_then(|p| p.to_str().map(String::from))
+                .unwrap_or_default(),
+            film if reel::is_film(Path::new(film)) => {
+                reel::still(Path::new(film)).and_then(|p| p.to_str().map(String::from)).unwrap_or_default()
+            }
             path => path.into(),
         };
+        let ink = |color| format!("#{}", tint::hex(theme::turned(color)));
         const LOOK: [&str; 6] = ["--group", "Greeter", "--group", "LnF", "--group", "General"];
         let hint = if live() { "On a stick the password is: live" } else { "" };
         let wanted = [
@@ -501,6 +639,10 @@ impl Settings {
             (&["--group", "Daemon"], "LockOnResume", self.lock.to_string()),
             (&LOOK, "wallpaper", picture),
             (&LOOK, "hint", hint.into()),
+            (&LOOK, "gold", ink(theme::GOLD)),
+            (&LOOK, "amber", ink(theme::AMBER)),
+            (&LOOK, "cream", ink(theme::CREAM)),
+            (&LOOK, "deep", ink(theme::DEEP)),
             (&LOOK, "clock", if self.twelve { "h:mm AP" } else { "HH:mm" }.into()),
         ];
         static LAST: Mutex<String> = Mutex::new(String::new());
@@ -586,6 +728,12 @@ pub fn path() -> PathBuf {
     dir().join("settings.json")
 }
 
+/// A name for a look: short, and a word for people.
+fn named(words: &[&str]) -> Option<String> {
+    let name = words.join(" ");
+    (!name.trim().is_empty() && name.chars().count() <= 30 && !name.chars().any(char::is_control)).then_some(name)
+}
+
 /// Tells the desktop. Gives the exit code.
 /// Prints the open windows, for scripts and for the buddy.
 fn windows() -> i32 {
@@ -644,6 +792,29 @@ pub fn command(args: &[String]) -> i32 {
                 return 2;
             }
         },
+        ["color", "moon"] => s.accent.clear(),
+        ["color", color] => match tint::read(color) {
+            Some(c) => s.accent = format!("#{}", tint::hex(c)),
+            None => {
+                eprintln!("Say a color like #6fa8ff, or moon for the gold of LwkOS.");
+                return 2;
+            }
+        },
+        ["icons", "original"] => s.icons = Icons::Original,
+        ["icons", "theme"] => s.icons = Icons::Theme,
+        ["look", "save", ref name @ ..] if named(name).is_some() => s.keep_look(&name.join(" ")),
+        ["look", "use", ref name @ ..] if s.wear(&name.join(" ")) => {}
+        ["look", "forget", ref name @ ..] if !name.is_empty() => {
+            let name = name.join(" ");
+            s.looks.retain(|l| l.name != name);
+        }
+        ["look", ..] => {
+            eprintln!(
+                "lwk look save <name>, use <name> or forget <name>. These are there: {:?}",
+                s.looks.iter().map(|l| &l.name).collect::<Vec<_>>()
+            );
+            return 2;
+        }
         ["night", from, to] => match (clock(from), clock(to)) {
             (Some(_), Some(_)) if from != to => (s.night_from, s.night_to) = (from.into(), to.into()),
             _ => {
@@ -662,7 +833,7 @@ pub fn command(args: &[String]) -> i32 {
         ["power", word] => match Power::parse(word) {
             Some(p) => {
                 s.power = p;
-                p.set();
+                run_at(s.mode(status::battery(Path::new("/sys/class/power_supply"))));
             }
             None => {
                 eprintln!("Power can be quiet, normal or fast.");
@@ -711,7 +882,10 @@ pub fn command(args: &[String]) -> i32 {
         // Everything at once, for LwkSettings.
         ["json"] => {
             let switches: Vec<_> = SWITCHES.iter().map(|(name, label, _)| serde_json::json!({ "name": name, "label": label })).collect();
-            let all = serde_json::json!({ "settings": s, "switches": switches, "wallpapers": icons::wallpapers(), "live": live() });
+            let walls = icons::wallpapers();
+            // What each of them looks like: for a video that is a picture out of it.
+            let stills: Vec<_> = walls.iter().map(|w| if reel::is_film(w) { reel::still(w) } else { Some(w.clone()) }).collect();
+            let all = serde_json::json!({ "settings": s, "switches": switches, "wallpapers": walls, "stills": stills, "live": live() });
             println!("{all}");
             return 0;
         }
@@ -748,7 +922,7 @@ pub fn command(args: &[String]) -> i32 {
         ["reset"] => s = Settings::default(),
         _ => {
             eprintln!(
-                "lwk list\nlwk json\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk power quiet|normal|fast\nlwk rest <minutes>|never\nlwk weather <city>|off\nlwk github <name>|off\nlwk projects <folder> ...\nlwk screens beside|same|other|own\nlwk size <100 to 200>\nlwk store <what to look for>\nlwk settings <what to look for>\nlwk stage\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
+                "lwk list\nlwk json\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk color <#6fa8ff>|moon\nlwk icons original|theme\nlwk look save|use|forget <name>\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk power quiet|normal|fast\nlwk rest <minutes>|never\nlwk weather <city>|off\nlwk github <name>|off\nlwk projects <folder> ...\nlwk screens beside|same|other|own\nlwk size <100 to 200>\nlwk store <what to look for>\nlwk settings <what to look for>\nlwk stage\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
                 WORDS.join("|")
             );
             return 2;
@@ -767,6 +941,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_charger_means_full_power() {
+        let mut s = Settings { power: Power::Quiet, ..Settings::default() };
+        assert!(s.full);
+        assert_eq!((s.mode(Some((50, true))), s.mode(Some((50, false))), s.mode(None)), (None, Some(Power::Quiet), Some(Power::Quiet)));
+        s.full = false;
+        assert_eq!(s.mode(Some((50, true))), Some(Power::Quiet));
+    }
+
+    #[test]
     fn every_switch_exists_and_turns() {
         for (name, ..) in SWITCHES {
             let mut s = Settings::default();
@@ -783,6 +966,18 @@ mod tests {
         assert_eq!(s, Settings { glass: Glass::Frost, ..Settings::default() });
         let text = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<Settings>(&text).unwrap(), s);
+    }
+
+    #[test]
+    fn looks_with_names() {
+        let mut s = Settings { accent: "#6fa8ff".into(), glass: Glass::Solid, ..Settings::default() };
+        s.keep_look("Blue hour");
+        s.keep_look("Blue hour");
+        assert_eq!(s.looks.len(), 1);
+        (s.accent, s.glass, s.clock) = (String::new(), Glass::Bend, true);
+        assert!(!s.wear("Nothing") && s.wear("Blue hour"));
+        assert_eq!((s.accent.as_str(), s.glass, s.clock), ("#6fa8ff", Glass::Solid, true));
+        assert!(named(&["a", "b"]).is_some() && named(&[" "]).is_none() && named(&["x\n"]).is_none());
     }
 
     #[test]

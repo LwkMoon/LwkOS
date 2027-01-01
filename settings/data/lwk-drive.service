@@ -1,0 +1,19 @@
+[Unit]
+Description=Google Drive as a folder
+ConditionPathExists=%E/lwkos/drive.conf
+# Without the internet it tries again, for as long as it takes.
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+TimeoutStartSec=90
+ExecStartPre=/usr/bin/mkdir -p "%h/Google Drive"
+ExecStart=/usr/bin/rclone mount drive: "%h/Google Drive" --config "%E/lwkos/drive.conf" --cache-dir "%C/lwkos/drive" --vfs-cache-mode full --vfs-cache-max-size 2G --vfs-cache-max-age 168h --vfs-write-back 3s --dir-cache-time 1h --poll-interval 30s --drive-export-formats link.html --log-level NOTICE
+ExecStop=/usr/bin/fusermount3 -uz "%h/Google Drive"
+# Not there while it is not connected, or files would land in a folder that nobody copies.
+ExecStopPost=-/usr/bin/rmdir "%h/Google Drive"
+Restart=on-failure
+RestartSec=20
+
+[Install]
+WantedBy=default.target

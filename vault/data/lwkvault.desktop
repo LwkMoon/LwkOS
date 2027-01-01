@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=LwkVault
+GenericName=Passwords
+Comment=Your passwords and codes in one encrypted file
+Exec=/usr/bin/lwkvault
+Icon=dialog-password
+Categories=Utility;Security;
+Keywords=password;passwords;vault;login;keepass;kdbx;2fa;codes;secret;generator;
+StartupWMClass=lwkvault

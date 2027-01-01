@@ -115,5 +115,32 @@ b, strong, h1, .n { font-variant-numeric: tabular-nums; }
 
 @media (max-width: 860px) { #big { grid-template-columns: minmax(0, 1fr) 210px; } #heads, .row { grid-template-columns: minmax(0, 1fr) 80px 84px 84px; } .row > :nth-child(5), #heads > :nth-child(5) { display: none; } }
 @media (max-width: 760px) { #count { visibility: hidden; } #find { width: 150px; } #one { position: absolute; right: 14px; top: 14px; bottom: 14px; z-index: 3; box-shadow: 0 0 40px #000; } }
-@media (max-height: 560px) { #big { display: none; } }
+/* On a low screen the graph gets lower, and only in a tiny window it goes. */
+@media (max-height: 640px) { #big { height: 122px; padding: 8px 16px 10px; gap: 4px 18px; } #facts { gap: 2px; font-size: 12px; } #facts .cores { height: 24px; margin-bottom: 2px; } #facts .split { height: 8px; margin-bottom: 3px; } }
+@media (max-height: 430px) { #big { display: none; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+#list.past #heads, #list.past #rows { display: none; }
+#history { padding: 12px 16px 16px; }
+#history .seg { width: fit-content; background: var(--bg); }
+#history .title { display: flex; justify-content: space-between; gap: 12px; padding: 16px 0 24px; color: var(--ink); font-size: 13px; }
+#history .title b { color: var(--amber); font-weight: 600; }
+#history p { margin: 0; padding: 8px 0 0; color: var(--dim); font-size: 12px; }
+.field { position: relative; height: 130px; border-bottom: 1px solid #4a4234; background: linear-gradient(rgba(244, 200, 119, .09) 1px, transparent 1px) 0 0 / 100% 50%; }
+.field svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.field path { vector-effect: non-scaling-stroke; }
+.field .line { stroke: var(--gold); stroke-width: 2; }
+.field .fill { fill: rgba(233, 162, 61, .14); stroke: none; }
+.field .cable { stroke: var(--cream); stroke-width: 3; }
+.field .level { position: absolute; left: 0; padding-bottom: 2px; color: var(--dim); font-size: 11px; line-height: 1; pointer-events: none; }
+.field .mark { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--cream); opacity: .6; pointer-events: none; }
+.field .tip { position: absolute; top: -22px; padding: 4px 9px; border-radius: 8px; background: var(--lift); border: 1px solid #4a4234; color: var(--cream); white-space: nowrap; pointer-events: none; }
+.bars { display: flex; align-items: flex-end; gap: 2px; }
+.bars > i:not(.mark) { flex: 1; max-width: 56px; margin: 0 auto; height: var(--v); min-height: 2px; border-radius: 4px 4px 0 0; background: var(--gold); }
+.bars > i.none { background: none; }
+.bars:hover > i:not(.mark) { opacity: .85; }
+.under { display: flex; justify-content: space-between; padding-top: 6px; color: var(--dim); font-size: 11px; }
+.under.each span { flex: 1; text-align: center; }
+#history .row { grid-template-columns: minmax(0, 1fr) 130px 130px; margin: 0; }
+#history .row b { color: var(--amber); }
+#history .title + .row { margin-top: -14px; }

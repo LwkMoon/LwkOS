@@ -100,7 +100,7 @@ static TOOLS: [Tool; 18] = [
         Kind::Use,
         false,
         "Changes how the desktop is set. \"list\" tells all switches and how they are. Then \"on night\" or \"off notch\" turns one. Also: glass bend, \
-         glass frost, glass solid, power quiet, power normal, power fast, lock, record, brighter, darker, settings, store <app>, weather <city>.",
+         glass frost, glass solid, power quiet, power normal, power fast, color #6fa8ff (the color of everything, color moon is gold again), icons theme, icons original, lock, record, brighter, darker, settings, store <app>, weather <city>.",
         &[("words", "string", true, "like on stage")],
     ),
     tool(
@@ -427,6 +427,19 @@ fn front() -> Front {
     found.map_or(Front { app: String::new(), title: String::new() }, |w| Front { app: word(&w, "app"), title: word(&w, "title") })
 }
 
+const VAULT: &str =
+    "Their passwords are open on the screen. He never looks there, and does nothing until that window is closed or put away.";
+
+/// Is a window with passwords to be seen?
+fn vault() -> bool {
+    windows().iter().any(holds_passwords)
+}
+
+fn holds_passwords(window: &Value) -> bool {
+    let app = window["app"].as_str().unwrap_or("").to_lowercase();
+    window["hidden"] != true && ["lwkvault", "keepassxc", "bitwarden", "1password", "proton-pass"].iter().any(|v| app.contains(v))
+}
+
 /// What he is about to do, in words for a card, and whether it can't be taken back.
 fn plan(name: &str, args: &Value, front: &Front, thing: Option<&Thing>) -> (String, bool) {
     let text = |k: &str| args[k].as_str().unwrap_or("");
@@ -517,6 +530,10 @@ fn attempt(name: &str, args: &Value, files: bool, what: &mut String) -> Result<V
     }
     if let Some(missing) = tool.takes.iter().find(|t| t.2 && args[t.0].is_null()) {
         return Err(format!("{} is missing: {}", missing.0, missing.3));
+    }
+    // Opening other things and leaving are fine, but nobody reads or presses around in there.
+    if vault() && !matches!(name, "windows" | "open" | "desktop") && tool.kind != Kind::Change && !tool.files {
+        return Err(VAULT.into());
     }
     if tool.kind == Kind::See {
         return see(name, args);
@@ -721,6 +738,9 @@ fn list() -> String {
 }
 
 fn seen_now() -> String {
+    if vault() {
+        return VAULT.into();
+    }
     let front = front();
     if front.app.is_empty() {
         return list();
@@ -730,6 +750,9 @@ fn seen_now() -> String {
 }
 
 fn screen() -> Result<Vec<Value>, String> {
+    if vault() {
+        return Err(VAULT.into());
+    }
     let (x, y) = {
         let mut senses = Senses::new();
         let felt = senses.feel();
@@ -1091,6 +1114,13 @@ mod tests {
         assert!(last("keys", json!({ "keys": "ctrl+enter" }), &notes) && last("keys", json!({ "keys": "delete" }), &notes));
         assert!(!last("keys", json!({ "keys": "ctrl+s" }), &notes));
         assert!(last("click", json!({ "on": "Buy now" }), &notes) && last("desktop", json!({ "words": "off firewall" }), &notes));
+    }
+
+    #[test]
+    fn never_looks_at_passwords() {
+        let is = |app: &str, hidden: bool| holds_passwords(&json!({ "app": app, "hidden": hidden }));
+        assert!(is("lwkvault", false) && is("org.keepassxc.KeePassXC", false));
+        assert!(!is("lwkvault", true) && !is("firefox", false));
     }
 
     #[test]

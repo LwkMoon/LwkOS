@@ -1,5 +1,6 @@
 import { invoke } from './host.js';
-import { PLACES, ago, day, find, hour, long, room } from './places.js';
+import { moon } from './moon.js';
+import { INKS, PLACES, ago, day, find, hour, long, rainbow, room, told, turnOf } from './places.js';
 
 const $ = (id) => document.getElementById(id);
 const page = $('page'), search = $('find').querySelector('input');
@@ -48,7 +49,7 @@ function once(name) {
 // ---- Rows --------------------------------------------------------------------
 
 const line = (row, control, tall = false) => el('div', { cls: tall ? 'line tall' : 'line' },
-  el('div', {}, el('b', {}, label(row)), row.more && !['walls', 'about', 'news', 'older', 'backup', 'copies', 'versions', 'printers', 'used', 'tidy', 'large', 'hours', 'warmth', 'zone', 'size', 'layouts', 'projects', 'touchpad', 'mouse'].includes(row.kind) ? el('p', {}, row.more) : ''), control ?? '');
+  el('div', {}, el('b', {}, label(row)), row.more && !['walls', 'about', 'news', 'older', 'backup', 'copies', 'versions', 'printers', 'used', 'tidy', 'large', 'hours', 'warmth', 'zone', 'size', 'allowed', 'color', 'looks', 'layouts', 'projects', 'touchpad', 'mouse', 'charge', 'slept'].includes(row.kind) ? el('p', {}, row.more) : ''), control ?? '');
 const toggle = (name, on, change) => el('button', { cls: 'toggle', role: 'switch', 'aria-checked': String(!!on), 'aria-label': name, 'data-key': name, onclick: () => change(!on) });
 const choose = (name, options, now, change) => el('div', { cls: 'pickone', role: 'radiogroup', 'aria-label': name },
   options.map(([value, word]) => el('button', { role: 'radio', 'aria-checked': String(value === now), 'data-key': `${name} ${value}`, onclick: () => value !== now && change(value) }, word)));
@@ -98,11 +99,32 @@ const ROWS = {
     const now = desk.settings.wallpaper;
     const first = desk.walls[0]?.path;
     const button = (text, on, words, look) => el('button', { role: 'radio', 'aria-checked': String(on), 'aria-label': text, 'data-key': `wall ${text}`, onclick: () => lwk('wallpaper', words), cls: look ? null : 'dark' }, look, el('span', {}, text));
-    const file = el('input', { type: 'file', accept: 'image/jpeg,image/png', hidden: true, onchange: (e) => add(e.target.files[0]) });
+    const file = el('input', { type: 'file', accept: 'image/jpeg,image/png,video/mp4,video/webm,video/x-matroska', hidden: true, onchange: (e) => add(e.target.files[0]) });
     return el('div', { cls: 'line tall' }, el('div', { cls: 'walls', role: 'radiogroup', 'aria-label': 'Wallpaper' },
       desk.walls.map((w, i) => button(w.name, now === w.path || (now === '' && w.path === first), w.path, el('img', { src: `icon/${i}`, alt: '', loading: 'lazy' }))),
       button('Eclipse', now === 'eclipse', 'eclipse', null),
-      el('button', { cls: 'add', 'data-key': 'add wall', onclick: () => file.click() }, icon('M12 5v14M5 12h14'), 'Your own picture')), file);
+      el('button', { cls: 'add', 'data-key': 'add wall', onclick: () => file.click() }, icon('M12 5v14M5 12h14'), 'Your own picture or video')), file);
+  },
+  color: () => {
+    const now = desk.settings.accent, own = now && !INKS.some(([, c]) => c === now);
+    const typed = (v) => (/^#?[0-9a-f]{6}$/i.test(v) ? lwk('color', v.startsWith('#') ? v : `#${v}`) : (say('Write it like #6fa8ff.'), draw()));
+    return [
+      el('div', { cls: 'line tall' }, el('div', {}, el('b', {}, 'Color'), el('p', {}, 'It takes the place of gold everywhere: the dock, the notch, windows, the lock screen and all Lwk apps. Some follow when they are opened again.')),
+        el('div', { cls: 'inks', role: 'radiogroup', 'aria-label': 'Color' }, INKS.map(([name, c]) => el('button', { role: 'radio', 'aria-checked': String(c === now), 'data-key': `ink ${name}`, onclick: () => lwk('color', c || 'moon') }, el('i', { style: `--ink: ${c || 'hsl(35 80% 58%)'}` }), el('span', {}, name))))),
+      line({ label: 'Your own', more: own ? `This one is ${now}.` : 'Slide, or write the code of a color.' }, el('div', { cls: 'chips', style: 'align-items: center; flex-wrap: nowrap' },
+        slide('Your own color', 0, 359, 1, turnOf(now || '#eaa23e') ?? 0, (v) => lwk('color', rainbow(v)), 'rainbow'), write('Code of the color', now, '#6fa8ff', typed, 'when code'))),
+    ];
+  },
+  looks: () => {
+    const mine = desk.settings.looks ?? [];
+    const keep = el('input', { type: 'text', cls: 'word', placeholder: 'A name for it', maxlength: 30, spellcheck: 'false', autocomplete: 'off', 'aria-label': 'A name for this look', 'data-key': 'look name' });
+    const save = () => { const name = keep.value.trim().replace(/\s+/g, ' '); if (name) { keep.value = ''; lwk('look', 'save', ...name.split(' ')); } };
+    keep.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
+    return [
+      ...mine.map((l) => el('div', { cls: 'line' }, el('i', { cls: 'ink', style: `--ink: ${l.accent || 'hsl(35 80% 58%)'}` }), el('div', { style: 'flex: 1' }, el('b', {}, l.name)),
+        el('div', { cls: 'chips' }, el('button', { cls: 'act', 'data-key': `wear ${l.name}`, onclick: () => lwk('look', 'use', ...l.name.split(' ')) }, 'Use'), el('button', { cls: 'act', 'data-key': `drop ${l.name}`, onclick: () => ask(`Delete ${l.name}?`, 'What you see now stays. Only the saved look goes.', 'Delete', () => lwk('look', 'forget', ...l.name.split(' '))) }, 'Delete')))),
+      line({ label: 'Save how it looks now', more: 'The color, icons, glass, wallpaper, halo and stars, under one name.' }, el('div', { cls: 'chips', style: 'flex-wrap: nowrap' }, keep, el('button', { cls: 'act', 'data-key': 'save look', onclick: save }, 'Save'))),
+    ];
   },
   city: (row) => line(row, write(row.label, desk.settings.place?.name ?? '', 'None', (v) => lwk('weather', ...(v ? v.split(/\s+/) : ['off'])))),
   github: (row) => line(row, write(row.label, desk.settings.github, 'None', (v) => lwk('github', v || 'off'))),
@@ -215,6 +237,66 @@ const ROWS = {
       name === it.first ? '' : el('button', { cls: 'act', 'data-key': `first ${name}`, onclick: () => does('first', name) }, 'Pick first'),
       el('button', { cls: 'act', 'data-key': `test ${name}`, onclick: () => does('test', name) }, 'Test page'))));
   },
+  drive: () => {
+    const it = once('drive');
+    if (!it) return line({ label: 'Looking' });
+    const does = (what, more = {}) => learn('drive', 'use_drive', { what, ...more });
+    const act = (word, go) => el('button', { cls: 'act', 'data-key': word, onclick: go }, word);
+    const site = (word, id) => act(word, () => invoke('use_drive', { what: 'page', id }).catch(say));
+    if (it.signing) return [
+      line({ label: 'Waiting for your yes', more: 'Google asks in the browser. It says that it does not know this app: that is the key you made yourself. Pick "Advanced", and go on.' }, act('Stop', () => does('stop'))),
+      it.link ? line({ label: 'The browser did not open?', more: it.link }) : '',
+    ].filter(Boolean);
+    if (it.known) {
+      const many = it.way === 1 ? 'One file is' : `${it.way} files are`;
+      return [
+        line({ label: it.here ? 'Connected' : it.on ? 'Connecting' : 'Switched off', more: it.here ? `${it.way ? `${many} on the way to Google. ` : ''}${it.size ? `${room(it.free)} of ${room(it.size)} free. ` : ''}It is in LwkExplorer, on the left.` : it.on ? 'It comes by itself as soon as the internet is there.' : 'The folder is away. Nothing is sent or fetched.' },
+          el('div', { cls: 'chips' }, it.here ? act('Open', () => invoke('use_drive', { what: 'show' }).catch(say)) : '', act(it.on ? 'Switch off' : 'Switch on', () => does(it.on ? 'off' : 'on')))),
+        line({ label: 'Disconnect', more: 'This PC forgets the key and what it keeps of your files. In your Drive everything stays.' }, act('Disconnect', () => ask('Disconnect Google Drive?', 'To take the permission back as well, remove the app in your Google account afterwards. The page for it opens.', 'Disconnect', async () => { await does('forget'); if (!known.drive?.known) invoke('use_drive', { what: 'page', id: 'gone' }).catch(say); }))),
+      ];
+    }
+    const field = (name, key) => { const i = el('input', { cls: 'word wide', type: 'text', placeholder: name, 'aria-label': name, 'data-key': key, spellcheck: 'false', autocomplete: 'off' }); return i; };
+    const id = field('Client ID', 'drive id'), secret = field('Client secret', 'drive secret');
+    return [
+      it.problem ? line({ label: 'It did not work', more: it.problem }) : '',
+      it.browser ? '' : line({ label: 'You need a browser first', more: 'Opera GX is in LwkStore.' }, act('Open LwkStore', () => invoke('open', { what: 'lwkstore' }).catch(say))),
+      it.key ? line({ label: 'Your key is here', more: 'Only the yes of Google is missing.' }, el('div', { cls: 'chips' }, act('Sign in', () => does('sign')), act('Use another key', () => does('forget')))) : '',
+      ...(it.key ? [] : [
+        line({ label: 'Once, about ten minutes', more: 'Google wants a key for each app that asks for files. You make your own, for free, so it belongs to you and nobody else uses it. Be signed in to Google in the browser.' }),
+        line({ label: '1. A project', more: 'Any name, like LwkOS. Press Create, and pick it at the top of the page afterwards.' }, site('Open page 1', 'project')),
+        line({ label: '2. Switch the Drive on for it', more: 'Press Enable.' }, site('Open page 2', 'api')),
+        line({ label: '3. Who may use it', more: 'Get started, a name, your own address, and "External". Then, under Audience, press "Publish app". Without that Google forgets you every week.' }, site('Open page 3', 'who')),
+        line({ label: '4. The key', more: 'Pick "Desktop app" and press Create. It shows an ID and a secret: put both below.' }, site('Open page 4', 'key')),
+        el('div', { cls: 'line tall' }, el('div', {}, el('b', {}, '5. Put them here')), id, secret,
+          el('div', { cls: 'chips' }, act('Sign in with Google', () => does('key', { id: id.value, secret: secret.value })))),
+      ]),
+    ].filter(Boolean);
+  },
+  charge: () => {
+    const it = once('power'), name = 'Charge up to';
+    if (!it) return line({ label: 'Looking' });
+    if (!it.battery) return [];
+    if (it.most === null) return line({ label: name, more: 'This PC decides that by itself. Some have it in their setup, which opens with F2 at the start.' });
+    return line({ label: name, more: 'A battery that is not always full stays good for longer. 80% is best when it is plugged in most of the day. Full is for a long day without a plug.' },
+      choose(name, [[60, '60%'], [80, '80%'], [90, '90%'], [100, 'Full']], it.most, (to) => learn('power', 'charge', { to })));
+  },
+  slept: () => {
+    const s = once('power')?.slept;
+    if (!s) return [];
+    const much = s.used !== null && s.used > 2 && s.used / (s.long / 3600) > 2;
+    return line({ label: 'The last sleep', more: `${long(s.long)}, until ${ago(s.to, Date.now() / 1000)}.${s.used === null ? '' : ` It took ${s.used}% of the battery.`}${much ? ' That is a lot. Something kept it awake, often a mouse or another thing on USB.' : ''}` });
+  },
+  allowed: () => {
+    const it = once('allowed');
+    if (!it) return line({ label: 'Looking' });
+    const NAMES = { internet: 'Internet', sound: 'Sound and microphone', devices: 'Camera and devices', files: 'Your files' };
+    const does = (id, what, on) => learn('allowed', 'allow', { id, what, on });
+    const open = it.open.length ? [line({ label: it.open.join(', '), more: 'Came straight from the makers and can do what you can do. Flatpak does not guard these, so there is nothing to switch off.' })] : [];
+    if (!it.apps.length) return [line({ label: 'No apps yet', more: 'What you get from LwkStore shows up here, with what it may do.' }), ...open];
+    return [...it.apps.map((app) => el('div', { cls: 'line tall' },
+      el('div', {}, el('b', {}, app.name), el('p', {}, app.may.length ? told(app, NAMES) : 'Asks for nothing. It cannot go online, hear you or open your files by itself.')),
+      app.may.length ? el('div', { cls: 'chips', role: 'group', 'aria-label': app.name }, app.may.map((m) => el('button', { cls: 'may', role: 'switch', 'aria-checked': String(m.on), 'data-key': `${app.id} ${m.what}`, onclick: () => does(app.id, m.what, !m.on) }, NAMES[m.what]))) : '')), ...open];
+  },
   used: () => {
     const it = once('space');
     if (!it) return line({ label: 'Counting', more: 'With many files this takes a moment.' });
@@ -251,15 +333,16 @@ const again = () => el('button', { cls: 'act', 'data-key': 'restart', onclick: (
 
 // While something is installed, the page follows it.
 setInterval(async () => {
-  const name = ['updates', 'backups'].find((n) => n === place);
-  if (!name || search.value || !known[name] || !$('ask').hidden) return;
+  // Found through the search, it is asked for as well.
+  const name = ['updates', 'backups', 'drive'].find((n) => (search.value ? known[n]?.doing || known[n]?.signing || (n === 'drive' && known[n]) : n === place));
+  if (!name || !known[name] || !$('ask').hidden) return;
   const now = await invoke(name).catch(() => null);
   if (now && JSON.stringify(now) !== JSON.stringify(known[name])) { known[name] = now; draw(); }
 }, 1200);
 
 async function add(file) {
   if (!file) return;
-  if (file.size > 40e6) return say('That picture is larger than 40 MB.');
+  if (file.size > 80e6) return say('That one is larger than 80 MB. Put it into Pictures, Wallpapers yourself, and it shows up here.');
   const read = new FileReader();
   read.onload = async () => {
     try { desk = await invoke('wall', { name: file.name, data: read.result.split(',')[1] ?? '' }); } catch (e) { say(e); }
@@ -290,7 +373,7 @@ function draw() {
     page.replaceChildren(el('header', {}, el('h1', {}, found.size ? 'Found' : 'Nothing found')), ...[...found].flatMap(([p, list]) => [el('h2', {}, p.name), box(list)]));
   } else {
     const p = PLACES.find((x) => x.id === place);
-    const top = p.id === 'about' ? el('div', { cls: 'moon' }, el('i'), el('div', {}, el('h1', {}, known.about?.system ?? 'LwkOS'), el('p', {}, 'Made by LwkMoon. Free and open source.'))) : el('header', {}, el('h1', {}, p.name), p.about ? el('p', {}, p.about) : '');
+    const top = p.id === 'about' ? el('div', { cls: 'moon' }, el('i', {}, moon()), el('div', {}, el('h1', {}, known.about?.system ?? 'LwkOS'), el('p', {}, 'Made by LwkMoon. Free and open source.'))) : el('header', {}, el('h1', {}, p.name), p.about ? el('p', {}, p.about) : '');
     page.replaceChildren(top, ...p.groups.flatMap(([name, list]) => [name ? el('h2', {}, name) : '', box(list)]).filter(Boolean));
   }
   page.scrollTop = down;
@@ -304,7 +387,7 @@ function go(id) {
   place = id;
   search.value = '';
   // Things that can be plugged in and out are asked for again.
-  for (const name of ['pads', 'about', 'updates', 'backups', 'printers', 'space']) delete known[name];
+  for (const name of ['pads', 'about', 'updates', 'backups', 'printers', 'space', 'allowed', 'drive', 'power']) delete known[name];
   draw();
   page.scrollTop = 0;
 }

@@ -179,7 +179,7 @@ impl Launcher {
                     (shelf.apps[*app].name.clone(), "App")
                 }
                 Hit::Act(act) => {
-                    c.moon(icon.cx(), icon.cy(), 8.0, rgb(AMBER, 1.0));
+                    c.mark(icon.cx(), icon.cy(), 9.0);
                     (act.name().to_string(), "LwkOS")
                 }
                 Hit::Project(i) => {
@@ -205,7 +205,7 @@ impl Launcher {
 
         let line = Rect::new(PAD, HEIGHT - FOOT, WIDTH - 2.0 * PAD, 1.0);
         c.fill(put(line), 0.0, rgb(AMBER, 0.28));
-        c.moon(slab.x + PAD + 12.0, slab.y + HEIGHT - FOOT / 2.0, 7.5, rgb(AMBER, 1.0));
+        c.mark(slab.x + PAD + 12.0, slab.y + HEIGHT - FOOT / 2.0, 7.5);
         c.text(font, "LwkOS", slab.x + PAD + 28.0, slab.y + HEIGHT - FOOT / 2.0, 14.0, rgb(GOLD, 1.0));
         for (act, r) in buttons() {
             let r = put(r);
@@ -241,6 +241,8 @@ pub fn icon_on_tile(c: &mut Canvas, font: &Type, shelf: &Shelf, id: &str, name: 
         signs::sliders(c, r, rgb(GOLD, 1.0));
     } else if id == "lwkexplorer" {
         signs::files(c, r, rgb(GOLD, 1.0));
+    } else if id == "lwkvault" {
+        signs::key(c, r, rgb(GOLD, 1.0));
     } else if id == "lwkstore" {
         signs::bag(c, r, rgb(GOLD, 1.0));
     } else if let Some(icon) = shelf.icons.get(id) {
@@ -253,7 +255,7 @@ pub fn icon_on_tile(c: &mut Canvas, font: &Type, shelf: &Shelf, id: &str, name: 
 
 /// Leaves the tiles and names of the apps for LwkSwitcher, which is a part of
 /// KWin and could not draw them the same way.
-pub fn leave_tiles(shelf: &Shelf) {
+pub fn leave_tiles(shelf: &Shelf, again: bool) {
     let Some(folder) = std::env::var_os("XDG_RUNTIME_DIR").map(|d| std::path::PathBuf::from(d).join("lwkos")) else { return };
     if std::fs::create_dir_all(&folder).is_err() {
         return;
@@ -262,7 +264,7 @@ pub fn leave_tiles(shelf: &Shelf) {
     for app in &shelf.apps {
         for key in tile_keys(&app.id, &app.class) {
             let tile = folder.join(format!("{key}.png"));
-            if tile.exists() {
+            if tile.exists() && !again {
                 continue;
             }
             let font = font.get_or_insert_with(Type::load);

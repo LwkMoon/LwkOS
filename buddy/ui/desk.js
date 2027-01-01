@@ -6,6 +6,7 @@ export const NAMES = {
   cursor_light: ['light under the cursor', 'cursor light', 'light under the mouse'],
   halo: ['halo', 'gold halo'],
   stars: ['stars', 'stars around the eclipse'],
+  live: ['living wallpaper', 'live wallpaper', 'moving wallpaper'],
   calm: ['less motion', 'reduce motion', 'calm mode'],
   again: ['open apps again', 'reopening', 'open my apps after a restart'],
   mac_keys: ['mac keys', 'keys like on a mac', 'command keys'],
@@ -43,6 +44,8 @@ export const NAMES = {
   cards_right: ['cards on the right', 'widgets on the right'],
   lock: ['password after a break', 'automatic locking'],
   sounds: ['sounds', 'system sounds', 'sound effects'],
+  full: ['full power on the charger', 'full power when plugged in', 'full performance when plugged in'],
+  history: ['history of battery and internet', 'battery history', 'internet history'],
   find_projects: ['projects in the launcher', 'projects'],
   snap: ['snapping', 'snap windows', 'window snapping'],
   stage: ['stage manager', 'stage'],
@@ -52,6 +55,8 @@ export const NAMES = {
 const SWITCH = new Map(Object.entries(NAMES).flatMap(([id, names]) => names.map((n) => [n, id])));
 
 const SIDES = { 'side by side': 'beside', beside: 'beside', extend: 'beside', 'the same': 'same', same: 'same', mirror: 'same', duplicate: 'same' };
+// The same colors as in LwkSettings.
+const COLORS = { gold: 'moon', orange: '#f0803c', red: '#e8594f', pink: '#f08bb4', rose: '#f08bb4', purple: '#a98bff', violet: '#a98bff', blue: '#6fa8ff', silver: '#c9cdd6', grey: '#c9cdd6', gray: '#c9cdd6' };
 const act = (say, ...words) => ({ type: 'desk', words, say });
 
 /** What you want from the desktop: { words: for `lwk`, say, name }, or null. Gets it lowercase and without an end. */
@@ -83,6 +88,9 @@ export function deskWant(t) {
   if (/^(?:open |show )(?:the )?launcher$/.test(t)) return act('done', 'launcher');
   if (/^mute (?:my |the )?mic(?:rophone)?$/.test(t)) return act('done', 'mic');
   if ((m = t.match(/^(?:make |set )?(?:the )?glass(?: to)? (bend(?:ing|y)?|frost(?:ed|y)?|solid)$/))) return act('done', 'glass', m[1].startsWith('b') ? 'bend' : m[1].startsWith('f') ? 'frost' : 'solid');
+  if ((m = t.match(/^(?:make |turn |set |change )(?:lwkos|everything|the (?:theme|color|colour|accent)|my (?:theme|color|colour))(?: to)? (gold|orange|red|pink|rose|purple|violet|blue|silver|grey|gray)$/))) return act('done', 'color', COLORS[m[1]]);
+  if (/^(?:use |show |give me )?(?:the )?(?:gold(?:en)?|themed?|matching) (?:app )?icons$/.test(t)) return act('done', 'icons', 'theme');
+  if (/^(?:use |show |give me )?(?:the )?(?:original|normal) (?:app )?icons(?: back)?$/.test(t)) return act('done', 'icons', 'original');
   if ((m = t.match(/^(?:set |change )?(?:my |the )?(?:weather )?(?:city|weather)(?: to| for| is) ([a-z\u00c0-\u024f' -]{2,40})$/))) return { ...act('deskCity', 'weather', m[1]), name: m[1] };
   if ((m = t.match(/^(?:make |put |show )?(?:the |my )?(?:second screen|screens|tv|other screen)(?: show)? (side by side|beside|extend|the same|same|mirror|duplicate)$/) ?? t.match(/^(mirror|extend|duplicate) (?:my|the) screens?$/))) return act('done', 'screens', SIDES[m[1]]);
   return null;

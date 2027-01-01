@@ -10,5 +10,14 @@
         <entry name="Calm" type="Bool">
             <default>false</default>
         </entry>
+        <entry name="Gold" type="String">
+            <default>#e9a23d</default>
+        </entry>
+        <entry name="Amber" type="String">
+            <default>#f4c877</default>
+        </entry>
+        <entry name="Cream" type="String">
+            <default>#ffe3b0</default>
+        </entry>
     </group>
 </kcfg>

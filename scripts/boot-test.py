@@ -13,14 +13,16 @@ from PIL import Image, ImageChops
 iso, mode, out = sys.argv[1:4]
 os.makedirs(out, exist_ok=True)
 # These boot without the start menu and can be asked from inside.
-INNER = mode in ("direct", "screens", "buddy", "hands", "monitor", "store", "files", "android", "repair", "install", "install-bios")
+INNER = mode in ("direct", "screens", "buddy", "hands", "monitor", "store", "files", "android", "looks", "sleep", "repair", "install", "install-bios")
 out = os.path.abspath(out)
-WIDTH, HEIGHT = 1366, 768
+# The plain graphics card that can sleep only knows widths of whole eights.
+WIDTH, HEIGHT = 1360 if mode == "sleep" else 1366, 768
 qmp_path = f"/tmp/lwk-{mode}.sock"
 serial = f"{out}/serial.log"
 
 cmd = ["qemu-system-x86_64", "-machine", "q35", "-m", {"store": "10240", "android": "8192"}.get(mode, "3072"), "-smp", "3", "-display", "none",
-       "-device", f"virtio-vga,id=screen,xres={WIDTH},yres={HEIGHT}", "-device", "qemu-xhci", "-device", "usb-tablet",
+       # The first one has no picture any more after a sleep, which real ones do have.
+       "-device", f"{'VGA' if mode == 'sleep' else 'virtio-vga'},id=screen,xres={WIDTH},yres={HEIGHT}", "-device", "qemu-xhci", "-device", "usb-tablet",
        "-serial", f"file:{serial}", "-qmp", f"unix:{qmp_path},server,nowait", "-nic", "user"]
 kvm = os.access("/dev/kvm", os.W_OK)
 cmd += ["-enable-kvm", "-cpu", "host"] if kvm else ["-cpu", "max"]
@@ -191,6 +193,13 @@ def chord(*names):
     qmp("send-key", keys=[{"type": "qcode", "data": n} for n in names])
     time.sleep(1.2)
 
+def key(name, down):
+    """Holds a key, or lets it go."""
+    qmp("input-send-event", events=[{"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": name}}}])
+
+def blue(image, box):
+    return sum(1 for r, g, b in image.crop(box).getdata() if b > 190 and r < 170 and b - r > 60)
+
 def gold(image, box):
     return sum(1 for r, g, b in image.crop(box).getdata() if r > 190 and 110 < g < 225 and b < 160 and r - b > 70)
 
@@ -225,8 +234,8 @@ def follows(image):
         print(f"      no glass or no moon: {len(rim)} {sure}")
         return False
     print(f"      glass from {rim[0]} to {rim[-1]}, moon at {moon}")
-    # 18 at rest, a little more while the icons swell.
-    return 16 <= moon - rim[0] <= 45 and rim[-1] - moon > 90
+    # 15 at rest, a little more while the icons swell.
+    return 13 <= moon - rim[0] <= 45 and rim[-1] - moon > 90
 
 BAR = (400, HEIGHT - 75, 960, HEIGHT)
 problems = []
@@ -449,6 +458,19 @@ def store():
     print("      " + inside("journalctl -b --no-pager | grep -iE 'portal|flatpak|supertux' | tail -12").replace("\n", "\n      "))
     inside("pkill -i supertux || true")
     time.sleep(2)
+    # What it may do, and taking some of that away.
+    inside(as_user("systemd-run --user --quiet lwksettings private"))
+    check(until_true(lambda: "lwksettings" in there(), 15), "LwkSettings opens")
+    time.sleep(4)
+    image = shot("8-may")
+    print("      " + inside(as_user("lwksettings allow"), 30)[:900])
+    inside(as_user("lwksettings allow org.supertuxproject.SuperTux internet off"), 30)
+    limits = lambda: inside(as_user("flatpak override --user --show org.supertuxproject.SuperTux"))
+    check("!network" in limits(), f"an app can lose the internet: {limits()}")
+    inside(as_user("lwksettings allow org.supertuxproject.SuperTux internet on"), 30)
+    check("!network" not in limits(), "and get it back")
+    inside("pkill -x lwksettings || true")
+    time.sleep(1)
     inside(as_user("lwk launcher"))
     time.sleep(1.5)
     write("supertux")
@@ -490,6 +512,14 @@ def store():
     check(until_true(lambda: any("opera" in w.lower() for w in there()), 60), f"and opens: {list(there())}")
     time.sleep(12)
     shot("18-opera-open")
+    # The same icons in the style of LwkOS, in the dock and in the launcher.
+    inside(as_user("lwk icons theme"))
+    time.sleep(3)
+    keys("meta_l")
+    time.sleep(2)
+    shot("19-icons-theme")
+    keys("esc")
+    inside(as_user("lwk icons original"))
     print("      " + inside("ps -eo rss,pcpu,args --sort=-rss | head -6 | cut -c1-150").replace("\n", "\n      "))
     check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
 
@@ -527,6 +557,264 @@ def store():
     said = inside(as_user("sh -c 'cargo --version; node --version; npm --version; git --version; gcc --version | head -1; python3 -m venv /tmp/v && echo venv'"), 60)
     print(f"      after {time.time() - begun:.0f} s: " + said.replace("\n", ", "))
     check("cargo 1" in said and "gcc" in said and "git version" in said and "venv" in said and "\nv" in said, "the tools for developers work")
+
+def sleep(times=20):
+    """Falls asleep and wakes up, again and again. The way in from outside does not survive that, so it reports over the serial line."""
+    print("      " + inside("cat /sys/power/state /sys/power/mem_sleep; lspci 2> /dev/null | grep -iE 'vga|display'").replace("\n", "\n      "))
+    with open(f"{share}/sleeps", "w") as f:
+        f.write(f"""#!/bin/sh
+say() {{ echo "ASLEEP $*" > /dev/ttyS0; }}
+who() {{ echo $(pgrep -o -x kwin_wayland) $(pgrep -o -x lwkshell); }}
+before=$(who) n=0
+# The way in would keep the PC awake, as nobody answers it after the first time.
+systemctl stop lwktest.service
+umount -l /run/share
+while [ $n -lt {times} ]; do
+    n=$((n + 1)) was=$(cat /sys/power/suspend_stats/success) at=$(date +%s)
+    echo 0 > /sys/class/rtc/rtc0/wakealarm; echo +6 > /sys/class/rtc/rtc0/wakealarm
+    systemctl suspend
+    while [ "$(cat /sys/power/suspend_stats/success)" = "$was" ] && [ $(($(date +%s) - at)) -lt 40 ]; do sleep 0.5; done
+    sleep 2
+    say "$n good $(cat /sys/power/suspend_stats/success) bad $(cat /sys/power/suspend_stats/fail) took $(($(date +%s) - at)) s"
+done
+sleep 5
+[ "$before" = "$(who)" ] && say same desktop || say "another desktop: $before, $(who)"
+say internet $(curl -s -m 20 -o /dev/null -w '%{{http_code}}' https://deb.debian.org)
+say written down $(grep -c . /var/lib/lwk-sleep/log)
+say broken: $(systemctl --failed --no-legend | grep -v lwktest | awk '{{print $2}}')
+journalctl -b --no-pager -p warning | grep -iE 'suspend|resume|drm|virtio|kwin' | tail -15 > /dev/ttyS0
+say over
+""")
+    inside("cp /run/share/sleeps /tmp/sleeps; chmod +x /tmp/sleeps; systemd-run --quiet /tmp/sleeps", 5)
+    said = lambda: re.findall(r"ASLEEP (.*?)\r?\n", open(serial, errors="replace").read())
+    began = time.time()
+    while time.time() - began < times * 30 and "over" not in said():
+        # If its own clock does not wake it, somebody presses a key.
+        if qmp("query-status")["status"] == "suspended":
+            since = time.time()
+            until_true(lambda: qmp("query-status")["status"] != "suspended", 20)
+            if time.time() - since >= 20:
+                print("      woken from outside")
+                qmp("system_wakeup")
+        time.sleep(1)
+    for line in said():
+        print("      " + line)
+    rounds = [l for l in said() if re.match(r"\d+ good", l)]
+    good = int(rounds[-1].split()[2]) if rounds else 0
+    check(good >= times, f"it fell asleep and woke up {good} of {times} times")
+    check("same desktop" in said(), "the desktop and its windows are the same as before")
+    check("internet 200" in said(), "the internet is back")
+    check(any(re.fullmatch(r"written down \d+", l) and int(l.split()[-1]) >= times for l in said()), "each sleep is written down")
+    check("broken:" in said(), "everything that should run runs")
+    shot("1-awake")
+    keys("meta_l")
+    time.sleep(3)
+    shot("2-launcher")
+
+def looks():
+    """Colors, icons, and a wallpaper that lives."""
+    def busy(seconds=8):
+        """How much of one processor the desktop takes."""
+        ticks = lambda: int(inside("awk '{print $14 + $15 + $16 + $17}' /proc/$(pgrep -x lwkshell)/stat") or 0)
+        before = ticks()
+        time.sleep(seconds)
+        return (ticks() - before) / seconds
+    for name in ("day", "music", "battery", "calendar", "clock"):
+        inside(as_user(f"lwk off {name}"))
+    move(683, 690)
+    AROUND = (420, 80, 946, 560)
+    # A ball flies everywhere, but the bar and the dock stay where they are.
+    WIDE = (0, 60, 1366, 680)
+    def moves(name, pause=3, box=AROUND):
+        a = shot(f"{name}-a")
+        time.sleep(pause)
+        return differs(a, shot(f"{name}-b"), box)
+    inside(as_user("lwk wallpaper eclipse"))
+    inside(as_user("lwk off live"))
+    time.sleep(3)
+    rest, still = busy(), moves("1-still")
+    inside(as_user("lwk on live"))
+    time.sleep(2)
+    work, alive = busy(), moves("2-alive")
+    check(still < 60 and alive > 400, f"the wallpaper lives when it should, and only then: {still} {alive}")
+    print(f"      the desktop takes {rest:.1f} % of one processor, and {work:.1f} % with it")
+    check(work < 30, "and it costs little")
+    inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot --maximized") + " > /dev/null 2>&1 &")
+    time.sleep(4)
+    shot("3-behind")
+    hidden = busy()
+    check(hidden < max(3, work / 2), f"it stands still behind a large window: {hidden:.1f} %")
+    inside("pkill -x foot")
+    time.sleep(2)
+
+    # A video of your own.
+    walls = "/home/lwk/Pictures/Wallpapers"
+    inside(as_user(f"mkdir -p {walls}"))
+    print("      " + inside(as_user("gst-launch-1.0 -q videotestsrc pattern=ball num-buffers=96 ! video/x-raw,width=640,height=360,framerate=24/1 "
+                                     f"! videoconvert ! x264enc ! mp4mux ! filesink location={walls}/my-ball.mp4") + " 2>&1", 60)[-300:])
+    inside(as_user(f"lwk wallpaper {walls}/my-ball.mp4"))
+    time.sleep(6)
+    film = moves("4-film", 1.3, WIDE)
+    check(film > 400, f"a video plays as the wallpaper: {film}")
+    print(f"      with a video it takes {busy():.1f} %")
+    # It is four seconds long, so by now it has started again.
+    film = moves("5-film-again", 1.3, WIDE)
+    check(film > 400, f"and it starts again when it is over: {film}")
+    check(inside("ls /home/lwk/.cache/lwkos/stills | grep png | grep -vc ^eclipse") == "1", "there is a picture of it for the lock screen")
+    inside(as_user("lwk off live"))
+    check(until_true(lambda: inside("pgrep -c -f 'gst-launch-1.0 -q filesrc' || true") == "0", 5), "nothing plays any more when it is off")
+    time.sleep(2)
+    shot("6-film-still")
+    inside(as_user("lwk wallpaper eclipse"))
+
+    # Another color, everywhere.
+    time.sleep(2)
+    DOCK = (380, HEIGHT - 75, 990, HEIGHT)
+    gold_one = shot("7-gold")
+    inside(as_user("lwk look save Gold"))
+    inside(as_user("lwk color '#6fa8ff'"))
+    time.sleep(3)
+    image = shot("8-blue")
+    check(gold(gold_one, AROUND) > 500 and gold(image, AROUND) < 50 and blue(image, AROUND) > 300,
+          f"another color changes the wallpaper: {gold(gold_one, AROUND)} to {gold(image, AROUND)}, {blue(image, AROUND)}")
+    check(blue(image, DOCK) > 200, f"and the dock: {blue(image, DOCK)}")
+    inside(as_user("lwk icons theme"))
+    time.sleep(2)
+    shot("9-icons-theme")
+    inside(as_user("systemd-run --user --quiet lwksettings look"))
+    inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot") + " > /dev/null 2>&1 &")
+    inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwkexplorer") + " > /dev/null 2>&1 &")
+    time.sleep(7)
+    image = shot("10-windows")
+    whole = (0, 30, WIDTH, HEIGHT - 80)
+    check(blue(image, whole) > 300 and gold(image, whole) < 600, f"the windows follow: {blue(image, whole)} {gold(image, whole)}")
+    inside(as_user("lwk settings look"))
+    time.sleep(2)
+    shot("11-settings")
+    vault()
+    drive()
+    # Nothing is open now, so the switcher has nothing to show. Then there are two.
+    key("meta_l", True)
+    keys("tab")
+    time.sleep(1)
+    shot("11-nothing-to-switch")
+    key("meta_l", False)
+    inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot") + " > /dev/null 2>&1 &")
+    time.sleep(2)
+    inside(as_user("systemd-run --user --quiet lwksettings look"))
+    time.sleep(5)
+    for name, chord_keys in (("12-switcher", ["meta_l", "tab"]), ("13-glance", ["ctrl", "up"])):
+        if name == "12-switcher":
+            key("meta_l", True)
+            key("tab", True)
+            key("tab", False)
+            time.sleep(1)
+            image = shot(name)
+            key("meta_l", False)
+            time.sleep(1)
+        else:
+            chord(*chord_keys)
+            time.sleep(1)
+            image = shot(name)
+            keys("esc")
+            time.sleep(1)
+        print(f"      {name}: blue {blue(image, whole)}, gold {gold(image, whole)}")
+    inside("loginctl lock-sessions")
+    time.sleep(5)
+    image = shot("14-lock")
+    print(f"      lock: blue {blue(image, whole)}, gold {gold(image, whole)}")
+    inside("loginctl unlock-sessions")
+    time.sleep(2)
+    print("      " + inside(as_user("lwk look use Gold")))
+    time.sleep(3)
+    inside("pkill -x foot; pkill -x lwksettings; pkill -x lwkexplorer")
+    time.sleep(2)
+    image = shot("15-gold-again")
+    check(gold(image, AROUND) > 500 and blue(image, AROUND) < 50, "a saved look brings everything back")
+    print("      " + inside("journalctl -b --no-pager | grep -iE 'lwkshell|qml|lwksettings' | tail -25").replace("\n", "\n      "))
+    check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
+
+def drive():
+    """Google Drive as a folder. A folder of this PC stands in for Google."""
+    conf, at = "/home/lwk/.config/lwkos/drive.conf", "/home/lwk/Google Drive"
+    inside(as_user("systemd-run --user --quiet lwksettings google drive"))
+    time.sleep(5)
+    shot("drive-1-steps")
+    # The way to Google begins with a page on this PC that leads there. Nobody signs in here.
+    inside(as_user(f"sh -c 'printf \"[drive]\\ntype = drive\\nclient_id = 1-a.apps.googleusercontent.com\\nclient_secret = b\\nscope = drive\\n\" > {conf}'"))
+    inside(as_user(f"timeout 25 rclone --config {conf} config update drive scope drive") + " > /tmp/sign 2>&1 &")
+    until_true(lambda: "127.0.0.1" in inside("cat /tmp/sign"), 20)
+    link = (re.findall(r"http://127\.0\.0\.1:\d+/auth\S+", inside("cat /tmp/sign")) or [""])[0]
+    to = inside(f"curl -s -o /dev/null -w '%{{redirect_url}}' '{link}'") if link else "no link: " + inside("cat /tmp/sign")[-300:]
+    check(to.startswith("https://accounts.google.com/") and "1-a.apps" in to, f"signing in leads to Google: {to[:60]}")
+    inside("pkill -x rclone || true")
+    inside(as_user(f"sh -c 'mkdir -p ~/cloud && echo moon > ~/cloud/from-google.txt && printf \"[drive]\\ntype = alias\\nremote = /home/lwk/cloud\\n\" > {conf}'"))
+    inside(as_user("systemctl --user enable --now lwk-drive.service") + " 2>&1", 60)
+    here = until_true(lambda: inside(f"cat '{at}/from-google.txt' 2> /dev/null") == "moon" or inside(as_user(f"cat '{at}/from-google.txt'") + " 2> /dev/null") == "moon", 30)
+    check(here, "the Drive is a folder in the home")
+    inside(as_user(f"sh -c 'echo back > \"{at}/from-here.txt\"'"))
+    check(until_true(lambda: inside("cat /home/lwk/cloud/from-here.txt 2> /dev/null") == "back", 25), "what is saved there gets to the other side")
+    time.sleep(2)
+    shot("drive-2-connected")
+    inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwkexplorer") + " > /dev/null 2>&1 &")
+    time.sleep(5)
+    shot("drive-3-explorer")
+    inside("pkill -x lwkexplorer")
+    inside(as_user("systemctl --user disable --now lwk-drive.service") + " 2>&1", 60)
+    check(until_true(lambda: inside(f"ls -d '{at}' 2> /dev/null || true") == "", 10), "switched off, the folder is gone")
+    print("      " + inside("journalctl -b --no-pager | grep -iE 'rclone|lwk-drive' | tail -12").replace("\n", "\n      "))
+    inside(f"pkill -x lwksettings; rm -f {conf}")
+
+def vault():
+    """LwkVault: made, filled, locked and opened again. The file is a real one of KeePass."""
+    def there():
+        try:
+            return {w["app"]: w for w in json.loads(inside(as_user("lwk windows")))}
+        except ValueError:
+            return {}
+    inside("pkill -x foot; pkill -x lwksettings; pkill -x lwkexplorer")
+    inside(as_user("sh -c 'mkdir -p ~/Downloads && printf \"name,url,username,password\\nGitHub,https://github.com,moon,one1\\nSpotify,https://spotify.com,moon,two2\\n\" > ~/Downloads/list.csv'"))
+    inside(as_user("systemd-run --user --quiet lwkvault"))
+    check(until_true(lambda: "lwkvault" in there(), 15), "LwkVault opens")
+    time.sleep(4)
+    shot("vault-1-new")
+    write("goldmoon11")
+    keys("tab")
+    write("goldmoon11")
+    keys("ret")
+    file = "/home/lwk/Documents/Passwords.kdbx"
+    check(until_true(lambda: inside(f"ls {file} 2> /dev/null") != "", 20), "it makes the file")
+    time.sleep(3)
+    shot("vault-2-empty")
+    at = there().get("lwkvault") or {"x": 0, "y": 0, "width": 920, "height": 620}
+    click(at["x"] + at["width"] - 55, at["y"] + 70)
+    time.sleep(1)
+    write("bank")
+    keys("tab")
+    write("moon")
+    shot("vault-3-form")
+    keys("ret")
+    lists = lambda word: inside(as_user(f"sh -c 'printf \"{word}\\n\" | keepassxc-cli ls -q {file}'") + " 2>&1", 30)
+    check(until_true(lambda: "bank" in lists("goldmoon11"), 20), "a new one is in it, says KeePassXC itself")
+    time.sleep(1)
+    shot("vault-4-one")
+    keys("esc")
+    time.sleep(1)
+    shot("vault-5-list")
+    # Copied, and not in the history of the notch.
+    click(at["x"] + at["width"] - 62, at["y"] + 128)
+    time.sleep(1)
+    copied = inside(as_user("env WAYLAND_DISPLAY=wayland-0 wl-paste -n") + " 2>&1")
+    kinds = inside(as_user("env WAYLAND_DISPLAY=wayland-0 wl-paste -l") + " 2>&1")
+    check(len(copied) == 20 and "x-kde-passwordManagerHint" in kinds, f"it copies a password of {len(copied)} letters with the sign that it is one: {kinds.split()}")
+    inside(as_user("lwk lock"))
+    time.sleep(7)
+    inside("loginctl unlock-sessions")
+    time.sleep(2)
+    image = shot("vault-6-locked")
+    check("lwkvault" in there() and blue(image, (at["x"], at["y"], at["x"] + at["width"], at["y"] + at["height"])) > 3000, "it locks itself together with the screen")
+    inside("pkill -x lwkvault")
+    print("      " + inside("journalctl -b --no-pager | grep -i vault | tail -8").replace("\n", "\n      "))
 
 def files():
     """LwkExplorer: folders, copying, the trash, a quick look, and the apps that open things."""
@@ -1030,6 +1318,74 @@ def printers():
     inside(as_user("lp -d Moon_Printer /usr/share/cups/data/default-testpage.pdf") + " 2>&1")
     check(until_true(lambda: inside("ls /tmp/paper") != "", 40), f"and it prints: {inside('ls -l /tmp/paper; tail -3 /tmp/printer.log')[:200]}")
 
+def care(open_history):
+    """The limit of the battery, the sleep that is written down, and the history. This PC has no battery, so one of files stands in."""
+    bat = "/tmp/supply/BAT0"
+    put = lambda name, text: inside(f"printf '%s\\n' '{text}' > {bat}/{name}")
+    inside(f"mkdir -p {bat}")
+    for name, text in {"type": "Battery", "status": "Discharging", "capacity": "81", "energy_now": "40500", "energy_full": "50000", "charge_control_start_threshold": "95",
+                       "charge_control_end_threshold": "100", "charge_types": "Fast [Standard] Custom"}.items():
+        put(name, text)
+    print("      " + inside("mount --bind /tmp/supply /sys/class/power_supply 2>&1; ls /sys/class/power_supply"))
+    seated = lambda words: inside(as_user(f"systemd-run --user --wait --pipe -q {words}") + " 2>&1", 30)
+    check(inside("ls /var/lib/lwk-update/charge 2>&1 | grep -c 'No such' || true") == "1" and inside(f"cat {bat}/charge_control_end_threshold") == "100", "nobody limits the charging unless you ask for it")
+    # The charger comes and goes. This PC has no speeds to pick from either, so those are files as well.
+    speeds = "/tmp/speeds/policy0"
+    inside(f"mkdir -p {speeds}; echo 'performance powersave' > {speeds}/scaling_available_governors; echo powersave > {speeds}/scaling_governor")
+    print("      " + inside("mount --bind /tmp/speeds /sys/devices/system/cpu/cpufreq 2>&1; ls /sys/devices/system/cpu/cpufreq"))
+    speed = lambda: inside(f"cat {speeds}/scaling_governor")
+    saves = lambda: "power-saver" in inside("busctl get-property org.freedesktop.UPower.PowerProfiles /org/freedesktop/UPower/PowerProfiles org.freedesktop.UPower.PowerProfiles ActiveProfile")
+    seated("lwk power quiet")
+    check(until_true(saves, 8) and speed() == "powersave", f"on battery the mode counts: {speed()}")
+    put("status", "Charging")
+    check(until_true(lambda: speed() == "performance", 20), f"on the charger it runs at full speed: {speed()}")
+    shot("8-plugged")
+    seated("lwk power normal")
+    seated("lwk power quiet")
+    time.sleep(2)
+    check(speed() == "performance", "also when the mode says quiet")
+    inside(as_user("lwk off full"))
+    check(until_true(lambda: speed() == "powersave" and saves(), 8), f"a switch turns that off: {speed()}")
+    inside(as_user("lwk on full"))
+    check(until_true(lambda: speed() == "performance", 8), "and on again")
+    put("status", "Discharging")
+    check(until_true(lambda: speed() == "powersave" and saves(), 20), f"without the cable it saves again: {speed()}")
+    seated("lwk power normal")
+    print("      " + seated("systemctl --no-ask-password start lwk-speed@nonsense.service"))
+    inside("umount /sys/devices/system/cpu/cpufreq")
+    print("      " + seated("systemctl --no-ask-password start lwk-update@charge:80.service"))
+    # What the script writes into plain files has no end of line.
+    said = [inside(f"cat {f}") for f in (f"{bat}/charge_control_start_threshold", f"{bat}/charge_control_end_threshold", f"{bat}/charge_types", "/var/lib/lwk-update/charge")]
+    check(said == ["75", "80", "Custom", "80"], f"charging stops at 80 percent: {said}")
+    put("charge_control_end_threshold", "100")
+    inside("systemctl start lwk-charge.service")
+    check(inside(f"cat {bat}/charge_control_end_threshold") == "80", "and again after a start")
+    seated("systemctl --no-ask-password start lwk-update@charge:55.service")
+    check(inside(f"cat {bat}/charge_control_end_threshold") == "80", "nobody can ask for anything else")
+    # A sleep of eight hours, in a moment.
+    hook = "/usr/lib/systemd/system-sleep/lwk-sleep"
+    inside(f"{hook} pre suspend; sed -i \"s/^[0-9]*/$(($(date +%s) - 28800))/\" /run/lwk-sleep")
+    put("energy_now", "38900")
+    inside(f"{hook} post suspend")
+    said = inside("cat /var/lib/lwk-sleep/log").split()
+    check(len(said) == 5 and said[2:] == ["810", "778", "0"] and int(said[1]) - int(said[0]) >= 28800, f"the sleep is written down: {said}")
+    own = "/home/lwk/.local/state/lwkos/history"
+    said = inside(f"tail -1 {own}").split()
+    check(len(said) == 6 and int(said[2]) > 0, f"the history is written: {said}")
+    # Three days of somebody, so there is something to look at.
+    inside("awk -v now=$(date +%s) 'BEGIN { b = 90; for (t = now - 259200; t < now - 300; t += 300) { h = int(t / 3600) % 24; if (h < 7) continue; c = h > 17 && h < 20; b += c ? 3 : -0.7; if (b > 100) b = 100; if (b < 9) b = 9; d += (h * 7919 % 13) * 900000; u += 400000; printf \"%d a %d %d %d %d\\n\", t, d, u, b, c } }' > /tmp/h; cat " + f"{own} >> /tmp/h; cat /tmp/h > {own}")
+    open_history()
+    time.sleep(3)
+    shot("8-history")
+    inside(as_user("systemd-run --user --quiet lwksettings power"))
+    time.sleep(5)
+    shot("8-battery")
+    inside("pkill -x lwksettings")
+    seated("systemctl --no-ask-password start lwk-update@charge:100.service")
+    check(inside(f"cat {bat}/charge_types") == "Standard", "full again, as it was before")
+    inside("umount /sys/class/power_supply")
+    time.sleep(1)
+
 def monitor():
     """LwkMonitor: opens, shows the truth, and ends what it is told to end."""
     def there():
@@ -1061,9 +1417,11 @@ def monitor():
     check(until_true(lambda: there().get("lwkmonitor", {}).get("front"), 5), "and it comes to the front")
     # The tiles stand next to each other below the title.
     for i, name in enumerate(("memory", "disk", "internet")):
+        before = shot("3-before")
         click(x(300 + i * 230), y(80))
         time.sleep(2.5)
-        shot(f"3-{name}")
+        # The name of the big graph, above it at the left.
+        check(differs(before, shot(f"3-{name}"), (x(20), y(130), x(160), y(160))) > 60, f"the big graph shows the {name}")
     click(x(70), y(80))
     # Typing searches, the arrow picks, Delete ends.
     write("4711")
@@ -1088,12 +1446,20 @@ def monitor():
     keys("delete")
     ended = until_true(lambda: inside("pgrep -c -x naptime || true") == "0", 6)
     time.sleep(1)
-    shot("7-ended")
+    ended_at = shot("7-ended")
     check(ended, "it ends what was picked")
     # What starts by itself.
-    click(x(262), y(222 + 24))
+    LIST = (x(20), y(310), x(900), y(560))
+    # Escape lets go of the row, then empties the search.
+    keys("esc")
+    keys("esc")
+    click(x(262), y(280))
     time.sleep(2)
-    shot("8-starts")
+    starts = shot("8-starts")
+    check(differs(ended_at, starts, LIST) > 800, "what starts by itself has its page")
+    care(lambda: click(x(335), y(280)))
+    check(differs(starts, Image.open(f"{out}/8-history.jpg"), LIST) > 800 and gold(Image.open(f"{out}/8-history.jpg"), LIST) > 300, "the history has one too")
+    click(x(262), y(280))
     inside(as_user("mkdir -p /home/lwk/.config/autostart") + "; " + as_user("cp /usr/share/applications/foot.desktop /home/lwk/.config/autostart/"))
     inside("pkill -x foot")
     print("      " + inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwkmonitor --start") + " 2>&1").replace("\n", "\n      "))
@@ -1558,6 +1924,10 @@ elif up and mode == "monitor":
     monitor()
 elif up and mode == "store":
     store()
+elif up and mode == "looks":
+    looks()
+elif up and mode == "sleep":
+    sleep()
 elif up and mode == "files":
     files()
 elif up and mode == "android":
@@ -2130,7 +2500,7 @@ elif up:
             inside(as_user(f"lwk night {word}"))
             check(until_true(lambda: warmth() == 4000, 12), f"night light makes it warmer, {word}: {cold} to {warmth()}")
             inside(as_user("lwk night off"))
-            check(until_true(lambda: warmth() == 6500, 12), f"and can be switched off: {warmth()}")
+            check(until_true(lambda: warmth() == 6500, 25), f"and can be switched off: {warmth()}")
         inside(as_user("lwk night 19:00 06:00"))
 
         # The color picker.

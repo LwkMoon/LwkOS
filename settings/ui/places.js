@@ -7,7 +7,15 @@ const own = (kind, label, more = '') => ({ kind, label, more });
 
 export const PLACES = [
   { id: 'look', name: 'Look', icon: 'M12 3a9 9 0 109 9 7 7 0 01-9-9z', about: 'The picture behind everything, and the glass in front of it.', groups: [
-    ['Wallpaper', [own('walls', 'Wallpaper', 'background picture photo')]],
+    ['Wallpaper', [
+      own('walls', 'Wallpaper', 'background picture photo video'),
+      on('live', 'The eclipse breathes, its stars twinkle, and now and then one falls. Over a picture gold dust drifts, and a video plays. It stands still on battery and behind a window that fills the screen.'),
+    ]],
+    ['Color', [
+      own('color', 'Color', 'accent theme gold blue red pink purple silver maker'),
+      one('icons', 'App icons', [['original', 'Original'], ['theme', 'In the theme']], 'As their makers drew them, or as lines and signs in the color you picked.'),
+    ]],
+    ['Your looks', [own('looks', 'Your looks', 'theme maker save preset color glass wallpaper')]],
     ['Glass', [
       one('glass', 'Glass', [['bend', 'Bends'], ['frost', 'Frosted'], ['solid', 'Solid']], 'Bending looks best. Solid costs the least battery.'),
       on('halo', 'A soft light around the dock, the notch and windows.'),
@@ -72,7 +80,8 @@ export const PLACES = [
     ]],
   ] },
   { id: 'power', name: 'Battery and lock', icon: 'M4 8h13v8H4zM20 11v2M8 11v2', about: '', groups: [
-    ['Power', [one('power', 'Mode', [['quiet', 'Quiet'], ['normal', 'Normal'], ['fast', 'Fast']], 'Quiet makes the battery last. Fast is for games and big jobs.')]],
+    ['Power', [one('power', 'Mode', [['quiet', 'Quiet'], ['normal', 'Normal'], ['fast', 'Fast']], 'Quiet makes the battery last. Fast is for games and big jobs.'), on('full', 'While it is plugged in nothing is held back, whatever the mode says. It gets warmer and the fan is louder. On battery the mode counts again.')]],
+    ['Battery', [own('charge', 'Charge up to', 'battery health care limit stop charging last longer'), own('slept', 'The last sleep', 'sleep standby battery used'), on('history', 'The last month in LwkMonitor, under History. It stays on this PC. Switched off, it is deleted.')]],
     ['When you are away', [
       one('rest', 'Screen goes dark after', [['2', '2'], ['5', '5'], ['10', '10'], ['20', '20'], ['30', '30 min'], ['0', 'Never']], 'Never during a video. After twice that long it sleeps, but only on battery.'),
       on('lock', 'Asks for it when you come back.'),
@@ -106,10 +115,16 @@ export const PLACES = [
   ] },
   { id: 'private', name: 'Privacy', icon: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z', about: 'LwkOS has no account, and nothing is counted or sent home.', groups: [
     ['', [on('watch', 'Gold in the menu bar, with the name of the app.')]],
+    ['What apps may do', [
+      own('allowed', 'App permissions', 'camera microphone internet files sandbox allow block flatpak'),
+      { kind: 'fact', label: 'When it counts', more: 'An app that is open follows the next time you start it. Gold is allowed. A file you pick yourself in its window always opens.' },
+      { kind: 'fact', label: 'Android apps', more: 'Android asks you itself, the first time an app wants something. Hold the app there to change it.' },
+    ]],
     ['What goes to the internet, and when', [
       { kind: 'fact', label: 'The weather', more: 'The place you typed, to open-meteo.com. Nothing until there is one.' },
       { kind: 'fact', label: 'Your builds', more: 'The name you typed, to api.github.com. Nothing until there is one.' },
       { kind: 'fact', label: 'Album covers', more: 'Fetched from the address the player gives. The switch is on the page of the notch.' },
+      { kind: 'fact', label: 'Google Drive', more: 'Only if you connect it. This PC talks to Google directly, with a key that is yours.' },
       { kind: 'fact', label: 'Updates', more: 'Once a day the lists of Debian are fetched. The switch is on the page of the updates.' },
       { kind: 'fact', label: 'LwkStore', more: 'Fetches the list of all apps. Searching stays on this PC.' },
       { kind: 'fact', label: 'Windows and Android apps', more: 'What runs them is fetched when you open the first one: Wine from Flathub, Waydroid from Debian, and its Android from the makers of Waydroid.' },
@@ -138,6 +153,14 @@ export const PLACES = [
       { kind: 'fact', label: 'Not locked', more: 'Whoever has the disk can read the copies, so keep it somewhere safe.' },
     ]],
   ] },
+  { id: 'drive', name: 'Google Drive', icon: 'M7 18a4 4 0 01-.6-7.9A6 6 0 0118 9a4.5 4.5 0 01-.5 9z', about: 'Your Drive as a folder, like every other one.', groups: [
+    ['', [own('drive', 'Google Drive', 'cloud online storage sync account gmail docs')]],
+    ['How it works', [
+      { kind: 'fact', label: 'Files come when you open them', more: 'So it takes no room for what you never use. What you opened lately stays here, up to 2 GB, and is quick the next time.' },
+      { kind: 'fact', label: 'Google Docs', more: 'Open in the browser, because they only exist there.' },
+      { kind: 'fact', label: 'Without the internet', more: 'The folder is away until you are online again. What you saved shortly before is sent then.' },
+    ]],
+  ] },
   { id: 'space', name: 'Room on the disk', icon: 'M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3v10c0 1.7-3.6 3-8 3s-8-1.3-8-3zM4 7c0 1.7 3.6 3 8 3s8-1.3 8-3M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3', about: 'What takes it up, and what of it can go. Nothing goes before you say so.', groups: [
     ['', [own('used', 'What takes it up', 'storage space disk full size folders')]],
     ['What can go', [own('tidy', 'Clean up', 'trash junk cache thumbnails old installers free up space')]],
@@ -158,6 +181,32 @@ export function day(id) {
   const [, y, m, d, h, min] = /^(\d{4})-(\d\d)-(\d\d)_(\d\d)-(\d\d)/.exec(id) ?? [];
   if (!y) return id;
   return `${Number(d)} ${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][m - 1]}, ${h}:${min}`;
+}
+
+/** Colors to start from. The first is the one LwkOS comes with. */
+export const INKS = [['Gold Moon', ''], ['Harvest moon', '#f0803c'], ['Blood moon', '#e8594f'], ['Rose moon', '#f08bb4'], ['Violet hour', '#a98bff'], ['Blue hour', '#6fa8ff'], ['Silver', '#c9cdd6']];
+
+/** A color of the rainbow that looks good on black: 0 and 360 are red. */
+export function rainbow(turn) {
+  const h = ((turn % 360) + 360) % 360, s = 0.86, l = 0.68, a = s * Math.min(l, 1 - l);
+  const part = (n) => { const k = (n + h / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); };
+  return `#${part(0)}${part(8)}${part(4)}`;
+}
+
+/** Where a color lies in the rainbow, or null for a gray one. */
+export function turnOf(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255), most = Math.max(r, g, b), d = most - Math.min(r, g, b);
+  if (!(d > 0.02)) return null;
+  const h = most === r ? ((g - b) / d) % 6 : most === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return Math.round((h * 60 + 360) % 360);
+}
+
+/** What an app may do, in a sentence. Files are named, the rest speaks for itself. */
+export function told(app, names) {
+  const on = app.may.filter((m) => m.on), off = app.may.filter((m) => !m.on);
+  const list = (all) => all.map((m) => (m.what === 'files' && m.more ? m.more : names[m.what].toLowerCase())).join(', ');
+  if (!on.length) return 'All of it is switched off.';
+  return `May use: ${list(on)}.${off.length ? ` Not: ${list(off)}.` : ''}`;
 }
 
 /** How long ago something was, from seconds. */

@@ -225,9 +225,12 @@ fn fitting(words: &[&str]) -> bool {
     match words {
         ["on" | "off", name] => name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'),
         ["glass", "bend" | "frost" | "solid"]
+        | ["icons", "original" | "theme"]
+        | ["color", "moon"]
         | ["night", "off" | "evening" | "always"]
         | ["power", "quiet" | "normal" | "fast"]
         | ["screens", "beside" | "same" | "other" | "own"] => true,
+        ["color", hex] => hex.len() == 7 && hex.starts_with('#') && hex[1..].bytes().all(|b| b.is_ascii_hexdigit()),
         ["store", what] => what.chars().count() <= 60 && !what.starts_with('-'),
         ["weather", city] => city.chars().count() <= 60 && !city.starts_with('-'),
         [word] => {
@@ -295,7 +298,7 @@ fn search(root: &Path, want: &Wanted, patience: Duration) -> Vec<(u64, PathBuf)>
                 continue;
             }
             if kind.is_dir() {
-                if matches!(name.as_str(), "node_modules" | "target" | "__pycache__" | "venv") {
+                if matches!(name.as_str(), "node_modules" | "target" | "__pycache__" | "venv" | "google drive") {
                     continue;
                 }
                 if words.iter().any(|w| name.contains(w)) {

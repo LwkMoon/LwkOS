@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PLACES, ago, day, find, hour, long, room, rows } from '../ui/places.js';
+import { INKS, PLACES, ago, day, find, hour, long, rainbow, room, rows, told, turnOf } from '../ui/places.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const rust = read('../../shell/src/settings.rs');
@@ -41,6 +41,20 @@ test('numbers for people', () => {
   assert.deepEqual([hour('7'), hour('0730'), hour('19.30'), hour('24:00'), hour('x')], ['07:00', '07:30', '19:30', null, null]);
   assert.deepEqual([room(16 * 1024 ** 3, 1024), room(8246337208, 1024), room(238e9), room(512e6), room(0)], ['16 GB', '7.7 GB', '238 GB', '512 MB', '']);
   assert.deepEqual([long(5), long(60), long(3700), long(90000 + 86400)], ['a moment', '1 minute', '1 hour, 1 minute', '2 days, 1 hour']);
+});
+
+test('the rainbow goes round', () => {
+  for (const turn of [0, 35, 120, 217, 300]) assert.ok(Math.abs(turnOf(rainbow(turn)) - turn) <= 1, String(turn));
+  assert.match(rainbow(359), /^#[0-9a-f]{6}$/);
+  assert.equal(turnOf('#c0c0c0'), null);
+  assert.ok(INKS.every(([name, c]) => name && (c === '' || /^#[0-9a-f]{6}$/.test(c))));
+});
+
+test('what an app may do is one sentence', () => {
+  const names = { internet: 'Internet', files: 'Your files' }, may = (net, files) => ({ may: [{ what: 'internet', on: net }, { what: 'files', on: files, more: 'Music, Downloads' }] });
+  assert.equal(told(may(true, true), names), 'May use: internet, Music, Downloads.');
+  assert.equal(told(may(true, false), names), 'May use: internet. Not: Music, Downloads.');
+  assert.equal(told(may(false, false), names), 'All of it is switched off.');
 });
 
 test('copies of the system have a day', () => {

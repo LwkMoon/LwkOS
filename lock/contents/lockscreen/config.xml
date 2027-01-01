@@ -6,6 +6,9 @@
   <group name="General">
     <entry name="wallpaper" type="String"><default>/usr/share/backgrounds/lwkos/lwkmoon.jpg</default></entry>
     <entry name="clock" type="String"><default>HH:mm</default></entry>
+    <entry name="gold" type="String"><default>#E9A23D</default></entry>
+    <entry name="amber" type="String"><default>#F4C877</default></entry>
+    <entry name="cream" type="String"><default>#FFE3B0</default></entry>
     <entry name="hint" type="String"><default></default></entry>
   </group>
 </kcfg>

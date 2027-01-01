@@ -1,0 +1,38 @@
+#!/bin/sh
+# How freely the processor runs, beyond what the power mode does. Runs as root, as lwk-speed@<word>.service.
+#
+#   full   at its full speed all the time, for as long as the PC is plugged in
+#   own    as it was before
+#
+# What the PC itself does against too much heat stays as it is.
+set -u
+export LC_ALL=C.UTF-8 PATH=/usr/sbin:/usr/bin:/sbin:/bin
+kept=/run/lwk-speed
+
+put() { { printf '%s' "$1" > "$2"; } 2> /dev/null; }
+
+case ${1:-} in
+    full)
+        mkdir -p "$kept"
+        for p in /sys/devices/system/cpu/cpufreq/policy*; do
+            grep -qw performance "$p/scaling_available_governors" 2> /dev/null || continue
+            now=$(cat "$p/scaling_governor")
+            [ "$now" = performance ] || echo "$now" > "$kept/${p##*/}"
+            put performance "$p/scaling_governor"
+        done
+        # Limits that something else may have left behind.
+        for limit in intel_pstate/no_turbo:0 intel_pstate/max_perf_pct:100 cpufreq/boost:1; do
+            file=/sys/devices/system/cpu/${limit%:*}
+            [ ! -e "$file" ] || put "${limit#*:}" "$file"
+        done
+        ;;
+    own)
+        for p in /sys/devices/system/cpu/cpufreq/policy*; do
+            [ -e "$kept/${p##*/}" ] || continue
+            put "$(cat "$kept/${p##*/}")" "$p/scaling_governor"
+            rm -f "$kept/${p##*/}"
+        done
+        ;;
+    *) echo "lwk-speed: unknown: ${1:-}" >&2; exit 2 ;;
+esac
+exit 0

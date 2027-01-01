@@ -2,7 +2,7 @@
 # Builds LwkShell, LwkGlass and the Lwk apps, and packs them as .deb files into out/.
 # Runs inside Debian 13.
 #
-# packages.sh [--deps] [shell] [glass] [buddy] [monitor] [store] [settings] [files] [ask]
+# packages.sh [--deps] [shell] [glass] [buddy] [monitor] [store] [settings] [files] [ask] [vault]
 #
 # --deps installs what is needed first. Without a name it builds all.
 set -eu
@@ -11,7 +11,7 @@ export DEBIAN_FRONTEND=noninteractive
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' shell/Cargo.toml | head -1)
 mkdir -p out
 
-deps= shell= glass= buddy= monitor= store= settings= files= ask=
+deps= shell= glass= buddy= monitor= store= settings= files= ask= vault=
 for word in "$@"; do
     case $word in
         --deps) deps=1 ;;
@@ -21,12 +21,13 @@ for word in "$@"; do
         monitor) monitor=1 ;;
         store) store=1 ;;
         settings) settings=1 ;;
+        vault) vault=1 ;;
         files) files=1 ;;
         ask) ask=1 ;;
         *) echo "unknown: $word" >&2; exit 2 ;;
     esac
 done
-[ -n "$shell$glass$buddy$monitor$store$settings$files$ask" ] || shell=1 glass=1 buddy=1 monitor=1 store=1 settings=1 files=1 ask=1
+[ -n "$shell$glass$buddy$monitor$store$settings$files$ask$vault" ] || shell=1 glass=1 buddy=1 monitor=1 store=1 settings=1 files=1 ask=1 vault=1
 
 if [ -n "$deps" ]; then
     # The font is in contrib.
@@ -42,6 +43,9 @@ if [ -n "$deps" ]; then
         build-essential cargo cmake git libgtk-layer-shell-dev libwebkit2gtk-4.1-dev ninja-build nodejs pkg-config rust-clippy rustc >/dev/null
     [ -z "$monitor$store$settings" ] || apt-get install -y -qq --no-install-recommends \
         build-essential cargo libwebkit2gtk-4.1-dev nodejs pkg-config rust-clippy rustc >/dev/null
+    # The vault is tested with the real KeePassXC.
+    [ -z "$vault" ] || apt-get install -y -qq --no-install-recommends \
+        build-essential cargo keepassxc-minimal libwebkit2gtk-4.1-dev nodejs pkg-config rust-clippy rustc >/dev/null
     [ -z "$ask" ] || apt-get install -y -qq --no-install-recommends \
         build-essential cargo libgtk-3-dev libgtk-layer-shell-dev pkg-config rust-clippy rustc >/dev/null
     # LwkExplorer needs a newer Rust, which Debian has for browsers. It takes the place of the other one.
@@ -92,7 +96,7 @@ if [ -n "$shell" ]; then
     chmod 644 out/pack/lwkshell/usr/share/lwkos/emoji.txt
     grep -c . out/pack/lwkshell/usr/share/lwkos/emoji.txt
     grep -m3 -E 'tears of joy|Pakistan|red heart' out/pack/lwkshell/usr/share/lwkos/emoji.txt
-    pack lwkshell x11 "libc6, libxkbcommon0, dbus-bin, libkf6config-bin, fonts-ibm-plex, wl-clipboard, curl, xdg-utils, fonts-noto-color-emoji, pipewire-bin, wireplumber, libkscreen-bin, espeak-ng, qt6-wayland, tesseract-ocr, gstreamer1.0-tools, gstreamer1.0-pipewire, gstreamer1.0-plugins-good, gstreamer1.0-plugins-ugly, gstreamer1.0-libav" "The desktop of LwkOS" LICENSE
+    pack lwkshell x11 "libc6, libxkbcommon0, dbus-bin, libkf6config-bin, fonts-ibm-plex, wl-clipboard, curl, xdg-utils, fonts-noto-color-emoji, ffmpegthumbnailer, pipewire-bin, wireplumber, libkscreen-bin, espeak-ng, qt6-wayland, tesseract-ocr, gstreamer1.0-tools, gstreamer1.0-pipewire, gstreamer1.0-plugins-good, gstreamer1.0-plugins-ugly, gstreamer1.0-libav" "The desktop of LwkOS" LICENSE
 fi
 
 if [ -n "$glass" ]; then
@@ -182,7 +186,7 @@ fi
 if [ -n "$settings" ]; then
     (
         cd settings
-        for file in lwk-update lwk-news lwk-backup lwk-history lwk-repair 42_lwk_older 44_lwk_repair 06_lwk_started; do sh -n data/$file; done
+        for file in lwk-update lwk-news lwk-backup lwk-history lwk-charge lwk-speed lwk-sleep lwk-repair 42_lwk_older 44_lwk_repair 06_lwk_started; do sh -n data/$file; done
         node --test tests/*.test.js
         cargo clippy --release --locked --all-targets -- -D warnings
         cargo test --release --locked
@@ -191,12 +195,25 @@ if [ -n "$settings" ]; then
     install -Dm755 settings/target/release/lwksettings out/pack/lwksettings/usr/bin/lwksettings
     install -Dm644 settings/data/lwksettings.desktop out/pack/lwksettings/usr/share/applications/lwksettings.desktop
     install -Dm644 settings/data/49-lwk-time.rules out/pack/lwksettings/usr/share/polkit-1/rules.d/49-lwk-time.rules
-    for file in lwk-update lwk-news lwk-backup lwk-history lwk-repair; do install -Dm755 settings/data/$file out/pack/lwksettings/usr/libexec/$file; done
+    for file in lwk-update lwk-news lwk-backup lwk-history lwk-charge lwk-speed lwk-repair; do install -Dm755 settings/data/$file out/pack/lwksettings/usr/libexec/$file; done
+    install -Dm755 settings/data/lwk-sleep out/pack/lwksettings/usr/lib/systemd/system-sleep/lwk-sleep
     for file in 06_lwk_started 42_lwk_older 44_lwk_repair; do install -Dm755 settings/data/$file out/pack/lwksettings/etc/grub.d/$file; done
-    for file in lwk-update@.service lwk-update.service lwk-update.timer lwk-started.service lwk-history.service lwk-history.timer lwk-repair.target lwk-repair.service; do install -Dm644 settings/data/$file out/pack/lwksettings/usr/lib/systemd/system/$file; done
-    for file in lwk-news.path lwk-news.service lwk-backup.service lwk-backup.timer; do install -Dm644 settings/data/$file out/pack/lwksettings/usr/lib/systemd/user/$file; done
+    for file in lwk-update@.service lwk-update.service lwk-update.timer lwk-started.service lwk-history.service lwk-history.timer lwk-charge.service lwk-speed@.service lwk-repair.target lwk-repair.service; do install -Dm644 settings/data/$file out/pack/lwksettings/usr/lib/systemd/system/$file; done
+    for file in lwk-news.path lwk-news.service lwk-backup.service lwk-backup.timer lwk-drive.service; do install -Dm644 settings/data/$file out/pack/lwksettings/usr/lib/systemd/user/$file; done
     install -Dm644 settings/data/49-lwk-update.rules out/pack/lwksettings/usr/share/polkit-1/rules.d/49-lwk-update.rules
-    pack lwksettings x11 "libc6, libwebkit2gtk-4.1-0, libgtk-3-0t64, fonts-ibm-plex, libkf6config-bin, libnotify-bin, fuse3, lwkshell, pciutils, polkitd, restic, systemd, udisks2, whiptail, xkb-data" "Everything in LwkOS that can be changed" LICENSE
+    pack lwksettings x11 "libc6, libwebkit2gtk-4.1-0, libgtk-3-0t64, fonts-ibm-plex, libkf6config-bin, libnotify-bin, fuse3, lwkshell, pciutils, polkitd, rclone, restic, systemd, udisks2, whiptail, xdg-utils, xkb-data" "Everything in LwkOS that can be changed" LICENSE
+fi
+if [ -n "$vault" ]; then
+    (
+        cd vault
+        node --test tests/*.test.js
+        cargo clippy --release --locked --all-targets -- -D warnings
+        cargo test --release --locked
+        cargo build --release --locked
+    )
+    install -Dm755 vault/target/release/lwkvault out/pack/lwkvault/usr/bin/lwkvault
+    install -Dm644 vault/data/lwkvault.desktop out/pack/lwkvault/usr/share/applications/lwkvault.desktop
+    pack lwkvault x11 "libc6, libwebkit2gtk-4.1-0, libgtk-3-0t64, fonts-ibm-plex, fonts-jetbrains-mono, keepassxc-minimal" "Your passwords and codes in one encrypted file" LICENSE
 fi
 if [ -n "$files" ]; then
     (

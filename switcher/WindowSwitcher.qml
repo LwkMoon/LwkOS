@@ -12,6 +12,26 @@ KWin.TabBoxSwitcher {
 
     readonly property string folder: StandardPaths.writableLocation(StandardPaths.RuntimeLocation) + "/lwkos/"
 
+    // The colors that were picked. LwkShell leaves them in the folder of the session.
+    property color gold: "#e9a23d"
+    property color amber: "#f4c877"
+    property color cream: "#ffe3b0"
+    Settings {
+        id: look
+        location: StandardPaths.writableLocation(StandardPaths.RuntimeLocation) + "/lwkos/look.ini"
+    }
+    function dress() {
+        look.sync();
+        gold = "#" + look.value("gold", "e9a23d");
+        amber = "#" + look.value("amber", "f4c877");
+        cream = "#" + look.value("cream", "ffe3b0");
+    }
+    function thin(ink, much) {
+        return Qt.rgba(ink.r, ink.g, ink.b, much);
+    }
+    Component.onCompleted: dress()
+    onVisibleChanged: if (visible) dress()
+
     function windowOf(id) {
         const all = KWin.Workspace.windows;
         for (let i = 0; i < all.length; i++) {
@@ -45,7 +65,8 @@ KWin.TabBoxSwitcher {
         /// The one that is chosen.
         readonly property Item chosen: tiles.count > 0 ? tiles.itemAt(tabBox.currentIndex) : null
 
-        visible: tabBox.visible
+        // Without any window there is nothing to pick.
+        visible: tabBox.visible && tiles.count > 0
         flags: Qt.FramelessWindowHint | Qt.BypassWindowManagerHint
         color: "transparent"
         width: Math.round(Math.max(260, count * (side + gap) - gap + 36) + 2 * glow)
@@ -63,7 +84,7 @@ KWin.TabBoxSwitcher {
                 radius: slab.radius + index + 1
                 color: "transparent"
                 border.width: 1
-                border.color: Qt.rgba(0.914, 0.635, 0.239, 0.2 * Math.exp(-(index + 1) / 5))
+                border.color: tabBox.thin(tabBox.gold, 0.2 * Math.exp(-(index + 1) / 5))
             }
         }
 
@@ -74,7 +95,7 @@ KWin.TabBoxSwitcher {
             radius: 22
             color: "#fa0f0d0b"
             border.width: 1
-            border.color: "#b3f4c877"
+            border.color: tabBox.thin(tabBox.amber, 0.70)
         }
 
         Item {
@@ -123,9 +144,9 @@ KWin.TabBoxSwitcher {
                             anchors.margins: -7
                             radius: width * 0.262
                             visible: tile.on
-                            color: "#2ee9a23d"
+                            color: tabBox.thin(tabBox.gold, 0.18)
                             border.width: 2
-                            border.color: "#e9a23d"
+                            border.color: tabBox.gold
                         }
                         Rectangle {
                             anchors.fill: parent
@@ -133,11 +154,11 @@ KWin.TabBoxSwitcher {
                             visible: picture.status !== Image.Ready
                             color: "#1b1916"
                             border.width: 1
-                            border.color: "#61f4c877"
+                            border.color: tabBox.thin(tabBox.amber, 0.38)
                             Text {
                                 anchors.centerIn: parent
                                 text: (tile.key.split(".").pop() || tile.caption).charAt(0).toUpperCase()
-                                color: "#f4c877"
+                                color: tabBox.amber
                                 font.family: "IBM Plex Sans"
                                 font.pixelSize: tile.width * 0.5
                             }
@@ -178,7 +199,7 @@ KWin.TabBoxSwitcher {
                 y: panel.side + 32
                 visible: name.status !== Image.Ready
                 text: name.key.split(".").pop().replace(/^./, c => c.toUpperCase())
-                color: "#ffe3b0"
+                color: tabBox.cream
                 font.family: "IBM Plex Sans"
                 font.pixelSize: 15
             }

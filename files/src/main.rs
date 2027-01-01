@@ -35,6 +35,9 @@ mod shell;
 mod system;
 mod tab;
 mod theme;
+#[cfg(not(windows))]
+#[path = "../../shell/src/tint.rs"]
+mod tint;
 #[cfg_attr(not(windows), path = "linux/tray.rs")]
 mod tray;
 mod views;

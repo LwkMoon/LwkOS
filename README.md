@@ -18,6 +18,7 @@ LwkOS is built on Debian 13. The kernel, the drivers and the packages come from 
 | `store/` | **LwkStore**, the app store: everything on Flathub, searched on the PC, one click to get, open, update and remove. Opera GX, Claude, VS Code and the developer tools come straight from their makers or from Debian |
 | `files/` | **LwkExplorer**, the file explorer: tabs, two panes, search by name and by the words inside, a quick look with Space, archives, sticks, the trash |
 | `settings/` | **LwkSettings**, everything that can be changed in one window, with a search. Updates, backups and printers are in here as well |
+| `vault/` | **LwkVault**, the passwords: one encrypted file of KeePass, codes that change every half minute, good new ones, and yours from the browser. KeePassXC does the encryption |
 | `ask/` | **LwkAsk**, the window that asks for the password, and before a downloaded program is opened |
 | `buddy/` | **LwkBuddy**, the one who lives in it |
 | `windows/` | **LwkWindows**, a script for KWin: small videos stay in a corner |
@@ -32,7 +33,14 @@ LwkOS is built on Debian 13. The kernel, the drivers and the packages come from 
 - **Windows**: halves and quarters at the edges, picture in picture, and Stage Manager, which keeps one app in the middle
 - **From the screen**: screenshots, recordings with sound, the text in any picture without the internet, and colors
 - **On the desktop**: a clock with the weather, a calendar, the music and the battery
+- **Full power on the charger**: while it is plugged in nothing is held back, whatever the power mode says. A switch turns that off
+- **Battery care**: if you want, charging stops at 60, 80 or 90 percent where the laptop allows it, and you see what the last sleep cost
+- **History**: the battery and the internet of the last day, week or month in LwkMonitor. It never leaves this PC, and a switch turns it off
 - **Lwk, the buddy**: he walks on your dock and your windows, shows you around, opens apps, finds files, flips every switch, tells you what your day looks like, finds out why the PC is slow, runs your own shortcuts, translates, types what you say, reminds you, and quizzes you. To talk he needs a brain: Gemini with a free key, or your own Claude Code. You can also just talk: words you pick yourself wake him, and your voice is understood on the PC, without the internet. He can use your apps for you: open, press, type, scroll, with either brain. That is off until you allow it. Then he asks before he starts, and again before anything is sent, paid or deleted. The screen glows while he does it, grabbing the mouse stops him, and passwords are always yours to type
+- **Your look**: one color for everything, out of seven or any you like, icons as their makers drew them or all in the theme, and whole looks to keep and switch between
+- **A wallpaper that lives**: twinkling stars, drifting gold dust, or a video of yours. It stands still on battery and behind a large window
+- **Google Drive**: a folder like every other, with a key of your own. rclone does the work
+- **What apps may do**: every app from LwkStore with what it can use, and a switch to take it away
 - **Updates that can be undone**: before each one LwkOS keeps a copy of the system, and the menu at the start of the PC offers the older ones. Your files never go back
 - **Repair LwkOS**: an entry in the menu at the start of the PC, for when the desktop does not come up
 - **Backups**: pick a disk, and your files are copied to it once a day. Older versions open like folders
@@ -85,6 +93,9 @@ lwk list
 lwk off halo
 lwk on corners      # the lower corners show all windows
 lwk glass frost     # bend, frost or solid
+lwk color #6fa8ff   # everything in another color, or moon
+lwk icons theme     # theme or original
+lwk look save Work  # keeps how it looks. Use or forget it the same way
 lwk on stage        # one app in the middle
 lwk power quiet     # quiet, normal or fast
 lwk store discord   # looks for it in LwkStore
@@ -121,5 +132,7 @@ The dock, notch and buddy exist for Windows already: [LwkDock](https://github.co
 ## Licence
 
 MIT, except `glass/`. LwkGlass is made from the blur effect of KWin by Fredrik Höglund, Philipp Knechtges, Alex Nemeth and Vlad Zahorodnii, and is under the GPL, version 2 or later (`glass/COPYING`).
+
+The logos of other apps in the theme are made from [Simple Icons](https://simpleicons.org) (CC0). They belong to their owners.
 
 LwkOS is based on Debian and is not part of the Debian or KDE projects.

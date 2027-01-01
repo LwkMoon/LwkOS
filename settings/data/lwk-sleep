@@ -1,0 +1,36 @@
+#!/bin/sh
+# systemd runs this before the PC sleeps and after it woke up. It writes down how long that was and what it cost:
+# when it fell asleep, when it woke up, the battery before and after in tenths of a percent, and if it was plugged in.
+export LC_ALL=C.UTF-8 PATH=/usr/sbin:/usr/bin:/sbin:/bin
+now=/run/lwk-sleep
+log=/var/lib/lwk-sleep/log
+
+battery() {
+    for b in /sys/class/power_supply/*; do
+        [ "$(cat "$b/type" 2> /dev/null)" = Battery ] && [ "$(cat "$b/scope" 2> /dev/null)" != Device ] || continue
+        for kind in energy charge; do
+            full=$(cat "$b/${kind}_full" 2> /dev/null) is=$(cat "$b/${kind}_now" 2> /dev/null)
+            if [ "${full:-0}" -gt 0 ] && [ -n "$is" ]; then echo $((is * 1000 / full)); return; fi
+        done
+        is=$(cat "$b/capacity" 2> /dev/null) && echo $((is * 10)) && return
+    done
+    echo -
+}
+plugged() {
+    for b in /sys/class/power_supply/*; do [ "$(cat "$b/online" 2> /dev/null)" != 1 ] || { echo 1; return; }; done
+    echo 0
+}
+
+case $1 in
+    pre) echo "$(date +%s) $(battery) $(plugged)" > "$now" ;;
+    post)
+        if read -r at was cable < "$now"; then
+            mkdir -p "${log%/*}"
+            { tail -n 99 "$log" 2> /dev/null; echo "$at $(date +%s) $was $(battery) $cable"; } > "$log.new" && chmod 644 "$log.new" && mv "$log.new" "$log"
+            rm -f "$now"
+        fi
+        # Some PCs forget it when they sleep.
+        /usr/libexec/lwk-charge apply
+        ;;
+esac
+exit 0

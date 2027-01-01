@@ -3,23 +3,29 @@
 //! `lwkshell` draws the desktop, `lwk` changes its settings.
 
 mod air;
+mod alive;
 mod aloud;
 mod apps;
 mod clips;
+mod diary;
 mod emoji;
 mod files;
 mod film;
 mod find;
 mod icons;
 mod launcher;
+mod look;
+mod mark;
 mod menu;
 mod motion;
 mod music;
 mod notch;
 mod notices;
+mod oneink;
 mod pace;
 mod paint;
 mod projects;
+mod reel;
 mod screens;
 mod settings;
 mod shell;
@@ -31,6 +37,7 @@ mod stage;
 mod status;
 mod streams;
 mod theme;
+mod tint;
 mod today;
 mod top;
 mod tray;
