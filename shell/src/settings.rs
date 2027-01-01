@@ -263,6 +263,8 @@ pub struct Settings {
     pub covers: bool,
     /// The list of what was copied.
     pub clipboard: bool,
+    /// A video or a file that was copied as a link can be downloaded right away.
+    pub offer: bool,
     /// Files can be dropped on the notch.
     pub files: bool,
     /// Files that are dragged with Ctrl open a ring to turn them into something else.
@@ -353,6 +355,7 @@ impl Default for Settings {
             pip: true,
             covers: true,
             clipboard: true,
+            offer: false,
             files: true,
             ring: true,
             today: true,
@@ -378,7 +381,7 @@ pub const NOTCH_PAGE: usize = 3;
 pub const MORE_PAGE: usize = 4;
 
 /// Every switch: its name in the file, what the panel calls it, and its page.
-pub const SWITCHES: [(&str, &str, usize); 53] = [
+pub const SWITCHES: [(&str, &str, usize); 54] = [
     ("cursor_light", "Light under the cursor", 0),
     ("halo", "Gold halo", 0),
     ("stars", "Stars around the eclipse", 0),
@@ -406,6 +409,7 @@ pub const SWITCHES: [(&str, &str, usize); 53] = [
     ("wave", "Moving bars with music", NOTCH_PAGE),
     ("covers", "Album covers from the internet", NOTCH_PAGE),
     ("clipboard", "Remember what was copied", NOTCH_PAGE),
+    ("offer", "Offer to download copied links", NOTCH_PAGE),
     ("files", "Shelf for files", NOTCH_PAGE),
     ("today", "Weather and builds", NOTCH_PAGE),
     ("fahrenheit", "Fahrenheit", NOTCH_PAGE),
@@ -510,6 +514,7 @@ impl Settings {
             "wave" => &mut self.wave,
             "covers" => &mut self.covers,
             "clipboard" => &mut self.clipboard,
+            "offer" => &mut self.offer,
             "files" => &mut self.files,
             "ring" => &mut self.ring,
             "corners" => &mut self.corners,

@@ -837,8 +837,13 @@ impl Shell {
             News::Film(result) => self.film_done(result),
             News::Read(result) => self.text_done(result),
             News::Clip(clip) => {
-                keep_clip(&mut self.notch.clips, clip);
-                self.dirty_notch();
+                if let (true, Clip::Text(text)) = (self.settings.offer, &clip) {
+                    crate::clips::offer(text);
+                }
+                if self.settings.clipboard {
+                    keep_clip(&mut self.notch.clips, clip);
+                    self.dirty_notch();
+                }
             }
             News::Files(new, dropped) => self.shelved(new, dropped),
             News::Cover(url, cover) => {

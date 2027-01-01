@@ -34,7 +34,7 @@ impl Ears {
 
 impl Shell {
     fn copied(&mut self, offer: &ZwlrDataControlOfferV1, kinds: &[String]) {
-        let Some(kind) = clips::kind(kinds).filter(|_| self.settings.clipboard) else { return };
+        let Some(kind) = clips::kind(kinds).filter(|_| self.settings.clipboard || self.settings.offer) else { return };
         let Ok((mut ours, theirs)) = UnixStream::pair() else { return };
         offer.receive(kind.into(), theirs.as_fd());
         // The app gets its own copy of this end, so ours has to go.

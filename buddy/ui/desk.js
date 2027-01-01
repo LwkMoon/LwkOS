@@ -30,6 +30,7 @@ export const NAMES = {
   covers: ['album covers', 'covers'],
   clipboard: ['clipboard history', 'clipboard'],
   ring: ['converter ring', 'file ring', 'ring for files'],
+  offer: ['download offers', 'download offer', 'clipboard watcher'],
   files: ['shelf', 'file shelf', 'shelf for files'],
   today: ['weather and builds', 'weather in the notch', 'builds in the notch'],
   fahrenheit: ['fahrenheit'],

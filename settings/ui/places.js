@@ -54,7 +54,7 @@ export const PLACES = [
       on('fps', 'How many pictures a second a game really shows, over games that fill the screen. Nothing is put into the game.'),
       one('fps_style', 'What it shows', [['number', 'The number'], ['line', 'With a line'], ['all', 'Everything']], 'The line dips when a game stutters. Everything adds the processor and the memory.'),
     ]],
-    ['What it keeps', [on('clipboard', 'The last things you copied. Passwords from a vault are left out.'), on('files', 'Drop files on the notch, and drag them out somewhere else.')]],
+    ['What it keeps', [on('clipboard', 'The last things you copied. Passwords from a vault are left out.'), on('offer', 'Copy the link of a video, a file or a torrent, and the notch asks whether LwkGet should have it.'), on('files', 'Drop files on the notch, and drag them out somewhere else.')]],
     ['Weather and builds', [
       on('today'),
       own('city', 'City for the weather', 'Asks open-meteo.com for it. Without a city nothing is asked.'),
