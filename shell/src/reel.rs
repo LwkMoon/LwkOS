@@ -131,10 +131,15 @@ fn play(file: &Path, size: (u32, u32), desk: &(Mutex<Desk>, Condvar)) {
     }
 }
 
+/// Where pictures are kept that LwkOS made itself and can make again.
+pub fn stills() -> PathBuf {
+    let home = || PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(".cache");
+    env::var_os("XDG_CACHE_HOME").filter(|d| !d.is_empty()).map_or_else(home, PathBuf::from).join("lwkos/stills")
+}
+
 /// A picture of a video, for when it stands still, for the lock screen and for LwkSettings.
 pub fn still(file: &Path) -> Option<PathBuf> {
-    let home = || PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(".cache");
-    let dir = env::var_os("XDG_CACHE_HOME").filter(|d| !d.is_empty()).map_or_else(home, PathBuf::from).join("lwkos/stills");
+    let dir = stills();
     let about = fs::metadata(file).ok()?;
     let when = about.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
     let to = dir.join(format!("{:016x}.png", name(&format!("{} {} {when}", file.display(), about.len()))));

@@ -9,6 +9,7 @@ use crate::screens::{self, Way};
 use crate::theme;
 use crate::tint;
 use crate::today::{self, Place};
+use crate::wallpaper;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -572,7 +573,10 @@ impl Settings {
     /// KWin locks, and looks for all of this in one file.
     fn apply_lock(&self) {
         let picture = match self.wallpaper.as_str() {
-            "" | "eclipse" => icons::wallpapers().into_iter().next().and_then(|p| p.to_str().map(String::from)).unwrap_or_default(),
+            "" | "eclipse" => wallpaper::painted(&reel::stills(), self.stars)
+                .or_else(|| icons::wallpapers().into_iter().next())
+                .and_then(|p| p.to_str().map(String::from))
+                .unwrap_or_default(),
             film if reel::is_film(Path::new(film)) => {
                 reel::still(Path::new(film)).and_then(|p| p.to_str().map(String::from)).unwrap_or_default()
             }

@@ -1,6 +1,27 @@
 //! The eclipse, painted and not stored, so it fits every screen.
 
-use crate::theme;
+use crate::{icons, theme, tint};
+use std::fs;
+use std::path::{Path, PathBuf};
+use tiny_skia::{IntSize, Pixmap};
+
+/// The eclipse as a file in `dir`, for the lock screen, which can only show files. There is one at a time.
+pub fn painted(dir: &Path, stars: bool) -> Option<PathBuf> {
+    let (w, h) = (1920, 1080);
+    let file = dir.join(format!("eclipse-{}{}.png", tint::hex(theme::turned(theme::AMBER)), if stars { "-stars" } else { "" }));
+    if file.exists() {
+        return Some(file);
+    }
+    fs::create_dir_all(dir).ok()?;
+    for old in fs::read_dir(dir).ok()?.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("eclipse-")) {
+        let _ = fs::remove_file(old.path());
+    }
+    let mut data = vec![0; w * h * 4];
+    eclipse(&mut data, w, h, stars);
+    data.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
+    icons::write(&Pixmap::from_vec(data, IntSize::from_wh(w as u32, h as u32)?)?, &file)?;
+    Some(file)
+}
 
 /// Fills `out` with blue, green, red and alpha.
 pub fn eclipse(out: &mut [u8], width: usize, height: usize, stars: bool) {
@@ -59,6 +80,18 @@ fn noise(n: u32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_lock_screen_gets_a_file() {
+        let dir = std::env::temp_dir().join(format!("lwk-painted-{}", std::process::id()));
+        let first = painted(&dir, true).unwrap();
+        let second = painted(&dir, false).unwrap();
+        assert!(second.exists() && !first.exists() && painted(&dir, false).as_ref() == Some(&second));
+        let map = icons::load(&second).unwrap();
+        // The moon is dark, and its edge at the upper left is not.
+        assert!(map.pixel(64, 62).unwrap().red() < 20 && map.pixels().iter().any(|p| p.red() > 150 && p.red() > p.blue()));
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn dark_moon_with_a_gold_rim() {

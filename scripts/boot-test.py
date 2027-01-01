@@ -609,10 +609,12 @@ def looks():
         inside(as_user(f"lwk off {name}"))
     move(683, 690)
     AROUND = (420, 80, 946, 560)
-    def moves(name, pause=3):
+    # A ball flies everywhere, but the bar and the dock stay where they are.
+    WIDE = (0, 60, 1366, 680)
+    def moves(name, pause=3, box=AROUND):
         a = shot(f"{name}-a")
         time.sleep(pause)
-        return differs(a, shot(f"{name}-b"), AROUND)
+        return differs(a, shot(f"{name}-b"), box)
     inside(as_user("lwk wallpaper eclipse"))
     inside(as_user("lwk off live"))
     time.sleep(3)
@@ -638,11 +640,11 @@ def looks():
                                      f"! videoconvert ! x264enc ! mp4mux ! filesink location={walls}/my-ball.mp4") + " 2>&1", 60)[-300:])
     inside(as_user(f"lwk wallpaper {walls}/my-ball.mp4"))
     time.sleep(6)
-    film = moves("4-film", 1.3)
+    film = moves("4-film", 1.3, WIDE)
     check(film > 400, f"a video plays as the wallpaper: {film}")
     print(f"      with a video it takes {busy():.1f} %")
     # It is four seconds long, so by now it has started again.
-    film = moves("5-film-again", 1.3)
+    film = moves("5-film-again", 1.3, WIDE)
     check(film > 400, f"and it starts again when it is over: {film}")
     check(inside("ls /home/lwk/.cache/lwkos/stills | grep -c png") == "1", "there is a picture of it for the lock screen")
     inside(as_user("lwk off live"))
