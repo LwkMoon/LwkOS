@@ -104,6 +104,17 @@ pub fn bag(c: &mut Canvas, r: Rect, ink: Color) {
     c.line(&[at(-4.2, -0.5), at(-4.2, -6.5), at(-2.6, -9.6), at(2.6, -9.6), at(4.2, -6.5), at(4.2, -0.5)], 2.2 * u, ink);
 }
 
+/// A key, for LwkVault.
+pub fn key(c: &mut Canvas, r: Rect, ink: Color) {
+    let u = r.w / 40.0;
+    let at = |dx: f32, dy: f32| (r.cx() + dx * u, r.cy() + dy * u);
+    let (x, y) = at(-5.0, 5.0);
+    c.ring(x, y, 5.4 * u, 2.4 * u, ink);
+    c.line(&[at(-1.0, 1.0), at(9.5, -9.5)], 2.4 * u, ink);
+    c.line(&[at(5.0, -5.0), at(8.6, -1.4)], 2.4 * u, ink);
+    c.line(&[at(9.0, -9.0), at(11.4, -6.6)], 2.4 * u, ink);
+}
+
 pub fn scissors(c: &mut Canvas, x: f32, y: f32, ink: Color) {
     c.ring(x - 3.4, y + 4.0, 2.0, 1.4, ink);
     c.ring(x + 3.4, y + 4.0, 2.0, 1.4, ink);

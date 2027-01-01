@@ -621,6 +621,7 @@ def looks():
     inside(as_user("lwk settings look"))
     time.sleep(2)
     shot("11-settings")
+    vault()
     for name, chord_keys in (("12-switcher", ["meta_l", "tab"]), ("13-glance", ["ctrl", "up"])):
         if name == "12-switcher":
             key = lambda k, down: qmp("input-send-event", events=[{"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": k}}}])
@@ -652,6 +653,57 @@ def looks():
     check(gold(image, AROUND) > 500 and blue(image, AROUND) < 50, "a saved look brings everything back")
     print("      " + inside("journalctl -b --no-pager | grep -iE 'lwkshell|qml|lwksettings' | tail -25").replace("\n", "\n      "))
     check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
+
+def vault():
+    """LwkVault: made, filled, locked and opened again. The file is a real one of KeePass."""
+    def there():
+        try:
+            return {w["app"]: w for w in json.loads(inside(as_user("lwk windows")))}
+        except ValueError:
+            return {}
+    inside("pkill -x foot; pkill -x lwksettings; pkill -x lwkexplorer")
+    inside(as_user("sh -c 'mkdir -p ~/Downloads && printf \"name,url,username,password\\nGitHub,https://github.com,moon,one1\\nSpotify,https://spotify.com,moon,two2\\n\" > ~/Downloads/list.csv'"))
+    inside(as_user("systemd-run --user --quiet lwkvault"))
+    check(until_true(lambda: "lwkvault" in there(), 15), "LwkVault opens")
+    time.sleep(4)
+    shot("vault-1-new")
+    write("goldmoon11")
+    keys("tab")
+    write("goldmoon11")
+    keys("ret")
+    file = "/home/lwk/Documents/Passwords.kdbx"
+    check(until_true(lambda: inside(f"ls {file} 2> /dev/null") != "", 20), "it makes the file")
+    time.sleep(3)
+    shot("vault-2-empty")
+    at = there().get("lwkvault") or {"x": 0, "y": 0, "width": 920, "height": 620}
+    click(at["x"] + at["width"] - 55, at["y"] + 70)
+    time.sleep(1)
+    write("bank")
+    keys("tab")
+    write("moon")
+    shot("vault-3-form")
+    keys("ret")
+    lists = lambda word: inside(as_user(f"sh -c 'printf \"{word}\\n\" | keepassxc-cli ls -q {file}'") + " 2>&1", 30)
+    check(until_true(lambda: "bank" in lists("goldmoon11"), 20), "a new one is in it, says KeePassXC itself")
+    time.sleep(1)
+    shot("vault-4-one")
+    keys("esc")
+    time.sleep(1)
+    shot("vault-5-list")
+    # Copied, and not in the history of the notch.
+    click(at["x"] + at["width"] - 62, at["y"] + 128)
+    time.sleep(1)
+    copied = inside(as_user("env WAYLAND_DISPLAY=wayland-0 wl-paste -n") + " 2>&1")
+    kinds = inside(as_user("env WAYLAND_DISPLAY=wayland-0 wl-paste -l") + " 2>&1")
+    check(len(copied) == 20 and "x-kde-passwordManagerHint" in kinds, f"it copies a password of {len(copied)} letters with the sign that it is one: {kinds.split()}")
+    inside(as_user("lwk lock"))
+    time.sleep(7)
+    inside("loginctl unlock-sessions")
+    time.sleep(2)
+    image = shot("vault-6-locked")
+    check("lwkvault" in there() and gold(image, (at["x"], at["y"], at["x"] + at["width"], at["y"] + at["height"])) > 3000, "it locks itself together with the screen")
+    inside("pkill -x lwkvault")
+    print("      " + inside("journalctl -b --no-pager | grep -i vault | tail -8").replace("\n", "\n      "))
 
 def files():
     """LwkExplorer: folders, copying, the trash, a quick look, and the apps that open things."""
