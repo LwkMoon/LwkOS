@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Buddy } from '../ui/brain.js';
+import { Buddy, DOCK } from '../ui/brain.js';
 import { REST } from '../ui/draw.js';
 import { change, picture, rest } from '../ui/pace.js';
 
@@ -104,4 +104,22 @@ test('how long he holds still', () => {
   assert.equal(rest(b), 24);
   b.goal.run = true;
   assert.equal(rest(b), 0);
+});
+
+test('wherever he wants to go along the dock, he gets there and sits down', () => {
+  for (const wide of [381, 700, 1290]) {
+    const at = (1366 - wide) / 2, dock = { id: DOCK, x: at, y: 700, w: wide, h: 57 };
+    for (const from of [60, 1300, 683]) for (const out of [true, false]) for (let to = 40; to < 1330; to += 9) {
+      const b = new Buddy({ random: () => 0.5 });
+      b.k = 0.58; b.meeting = true;
+      b.world = { monitors: [{ full: { x: 0, y: 0, w: 1366, h: 768 }, work: { x: 0, y: 30, w: 1366, h: 738 } }], windows: [dock], idle_ms: 0 };
+      b.x = from; b.stand();
+      b.goal = { x: to, floor: true, out, brisk: true };
+      b.go('walk');
+      let t = 0;
+      for (; t < 40 && (b.state !== 'idle' || b.goal); t += 0.03) b.step(0.03, { cursor: { x: 20, y: 20 }, down: false, ride: b.ground?.id ? dock : null, hour: 12 });
+      assert.equal(b.state, 'idle', `from ${from} to ${to}, a dock of ${wide}, out ${out}`);
+      assert.ok(Math.abs(b.x - to) < 70, `from ${from} to ${to}, a dock of ${wide}, out ${out}: he is at ${b.x}`);
+    }
+  }
 });

@@ -221,8 +221,15 @@ fn show(words: &[String], log: &Path) -> Result<(), String> {
     // Until the first picture is there, or it gave up. A phone that films itself badly is tried several times by scrcpy.
     for _ in 0..125 {
         sleep(Duration::from_millis(200));
-        if fs::read_to_string(log).is_ok_and(|l| l.contains("Texture: ")) {
+        let said = fs::read_to_string(log).unwrap_or_default();
+        if said.contains("Texture: ") {
             break;
+        }
+        // The phone gave up, and the window would wait for its picture forever.
+        if said.contains("Exception on thread Thread[video") {
+            _ = child.kill();
+            _ = child.wait();
+            return Err(why(&said));
         }
         match child.try_wait() {
             Ok(Some(end)) if !end.success() => return Err(why(&fs::read_to_string(log).unwrap_or_default())),

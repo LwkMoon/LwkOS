@@ -640,7 +640,15 @@ export class Buddy {
     const k = this.k, w = this.monitor().work;
     if (this.goal.floor && !this.low) return this.dropThrough();
     // Only trips may leave the screen.
-    const tx = this.goal.out ? this.goal.x : clamp(this.goal.x, w.x + HALF * k, w.x + w.w - HALF * k);
+    let tx = this.goal.out ? this.goal.x : clamp(this.goal.x, w.x + HALF * k, w.x + w.w - HALF * k);
+    // At an end of the dock there is no room for him, on it or next to it: he would hop down and climb back up forever.
+    const by = this.goal.floor ? this.docked(tx, HALF * k) : null;
+    if (by) {
+      const room = Math.min(HALF * k, by.w / 2), on = clamp(tx, by.x + room, by.x + by.w - room);
+      const next = tx < by.x ? by.x - HALF * k - 1 : by.x + by.w + HALF * k + 1;
+      // Between the dock and the edge of the screen may be no room either.
+      tx = this.docked(tx) || next < w.x + HALF * k || next > w.x + w.w - HALF * k ? on : next;
+    }
     const left = tx - this.x, dir = Math.sign(left);
     const speed = (this.goal.run ? RUN : this.goal.brisk ? 150 : WALK) * k;
     if (Math.abs(left) <= speed * dt + 1) {

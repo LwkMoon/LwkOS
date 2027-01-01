@@ -1414,7 +1414,7 @@ def mirror():
         # The Android in this test machine has one way to film its screen, and that one fails in Android itself.
         # So here only what LwkOS does about it can be seen. The window and the mouse need a real phone.
         print("      NOT TESTED: the window of a phone, because this Android cannot film its screen")
-        check("every way it has to film it fails" in said, f"every other way was tried, and then it says so: {said[-200:]!r}")
+        check("every way it has to film it fails" in said and inside("pgrep -c -x scrcpy || true") == "0", f"every other way was tried, and then it says so: {said[-200:]!r}")
         return
     check(opened, "the screen of a phone is in a window")
     if not opened:
