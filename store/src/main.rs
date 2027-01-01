@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::BufReader;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
@@ -76,6 +77,9 @@ fn with<T>(what: impl FnOnce(&[App]) -> T) -> Result<T, String> {
             catalog::read(BufReader::new(File::open(&file).map_err(|e| e.to_string())?))
         };
         eprintln!("lwkstore: {} apps", list.len());
+        // Once is enough, unless somebody already has the other one.
+        let own = PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share/flatpak/app");
+        let list = list.into_iter().filter(|a| !makers::twin(&a.id, &a.name) || own.join(&a.id).is_dir());
         let list = makers::apps().chain(list).collect();
         *held = (Some(age), list);
     }

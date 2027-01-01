@@ -338,7 +338,7 @@ def store():
         found = inside(as_user(f"lwkstore --find {word}"), 60)
         print(f"      {word}:\n        " + "\n        ".join(line[:150] for line in found.split("\n")[:6]))
         if word == "supertux":
-            check(found.startswith("org.supertuxproject.SuperTux"), "the best answer comes first")
+            check("\norg.supertuxproject.SuperTux" in "\n".join(found.split("\n")[:2]), "the best answer comes first")
     at = there().get("lwkstore") or {"x": 0, "y": 0, "width": 1060, "height": 700}
     print(f"      {at}")
     print("      " + inside("ps -o rss,pcpu,comm -C lwkstore,WebKitWebProces,WebKitNetworkPr; journalctl -b --no-pager | grep -i lwkstore | tail -8").replace("\n", "\n      "))

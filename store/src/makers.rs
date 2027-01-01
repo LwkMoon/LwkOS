@@ -77,6 +77,11 @@ pub fn like(id: &str) -> &'static [&'static str] {
     ALL.iter().find(|m| Some(m.name) == name).map_or(&[], |m| m.like)
 }
 
+/// The same app again, packed by Flathub.
+pub fn twin(id: &str, name: &str) -> bool {
+    ALL.iter().any(|m| m.like.contains(&id) && m.called == name)
+}
+
 pub fn command(id: &str) -> Option<Command> {
     let name = package(id)?;
     ALL.iter().find(|m| m.name == name).map(|m| Command::new(m.run))

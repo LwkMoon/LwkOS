@@ -522,7 +522,7 @@ mod tests {
         assert_eq!(under(&rows, 200.0, 50.0, PAD + 1.0).unwrap().0, &rows[0]);
         assert_eq!(under(&rows, 200.0, 50.0, height(&rows) - PAD - 1.0).unwrap().1, rows.len() - 1);
         // The line, the margin, and outside.
-        assert!(under(&rows, 200.0, 50.0, PAD + 3.0 * ROW + 5.0).is_none());
+        assert!(under(&rows, 200.0, 50.0, PAD + 4.0 * ROW + 5.0).is_none());
         assert!(under(&rows, 200.0, 50.0, 2.0).is_none());
         assert!(under(&rows, 200.0, 201.0, PAD + 1.0).is_none());
     }

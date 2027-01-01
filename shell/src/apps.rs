@@ -35,9 +35,19 @@ pub struct App {
 impl App {
     /// Does a window with this name belong to it?
     pub fn owns(&self, window: &str) -> bool {
-        let last = |s: &str| s.rsplit('.').next().unwrap_or(s).to_lowercase();
-        !window.is_empty()
-            && (self.id.eq_ignore_ascii_case(window) || self.class.eq_ignore_ascii_case(window) || last(&self.id) == last(window))
+        // "Opera GX" and opera-gx are the same.
+        let bare = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+        let last = |s: &str| bare(s.rsplit('.').next().unwrap_or(s));
+        let same = |s: &str| !bare(s).is_empty() && bare(s) == bare(window);
+        let ends = !last(window).is_empty() && last(&self.id) == last(window);
+        ends || [&*self.id, &*self.class, &*self.name, self.program()].into_iter().any(same)
+    }
+
+    /// What really runs, also if it comes in a box.
+    fn program(&self) -> &str {
+        let boxed = self.exec.iter().find_map(|w| w.strip_prefix("--command="));
+        let first = self.exec.first().map_or("", |w| w.rsplit('/').next().unwrap_or(w));
+        boxed.unwrap_or(if ["flatpak", "foot", "env", "sh", "bash", "python3"].contains(&first) { "" } else { first })
     }
 
     pub fn start(&self) -> bool {
@@ -287,5 +297,10 @@ mod tests {
         for name in ["", "file", "com.lwk"] {
             assert!(!app.owns(name), "{name}");
         }
+        let opera = App { id: "opera-gx".into(), name: "Opera GX".into(), exec: vec!["opera-gx".into()], ..App::default() };
+        assert!(opera.owns("Opera GX") && !opera.owns("Opera"));
+        let exec = ["/usr/bin/flatpak", "run", "--command=supertux2", "org.supertuxproject.SuperTux"].map(String::from).to_vec();
+        let game = App { id: "org.supertuxproject.SuperTux".into(), name: "SuperTux".into(), exec, ..App::default() };
+        assert!(game.owns("supertux2") && !game.owns("flatpak"));
     }
 }
