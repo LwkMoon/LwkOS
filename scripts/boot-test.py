@@ -2212,7 +2212,9 @@ def voice():
         if not button:
             break
         click(*find_gold(shot(f"2-lesson-{i}")))
-        time.sleep(0.8)
+        # Under the cursor the button is brighter, and would not be found again.
+        move(120, 420)
+        time.sleep(0.5)
         speak(f"lesson{i}")
         time.sleep(3)
     check(until_true(lambda: size("ears/me.json") not in ("", "0"), 12), "five sentences, and he knows your voice")
@@ -2283,14 +2285,14 @@ def voice():
     check(have, "the small brain arrives")
     print("      free: " + inside("free -m | sed -n 2p; df -h /home | tail -1").replace("\n", " | "))
     said = lambda: [json.loads(l) for l in inside(f"cat {home}/chat.jsonl 2> /dev/null").splitlines() if l.startswith("{")]
-    def chat(words, name, most=90):
+    def chat(words, name, most=90, aloud=True):
         n = len(said())
         inside(as_user("lwkbuddy talk"))
         time.sleep(2)
         begun = time.time()
         write(words)
         keys("ret")
-        loud = until_true(lambda: talks(), most)
+        loud = aloud and until_true(lambda: talks(), most)
         first = time.time() - begun
         until_true(lambda: len(said()) > n, most)
         shot(name)
@@ -2309,11 +2311,12 @@ def voice():
     inside("nmcli networking off")
     time.sleep(3)
     wake(mind="claude", speak=False)
-    answer, _ = chat("why is the sky blue", "15-no-internet", 120)
+    answer, _ = chat("why is the sky blue", "15-no-internet", 120, False)
     check(len(answer) > 10 and "did it" not in answer, "when the internet is gone, the small brain takes over")
     inside("nmcli networking on")
     time.sleep(8)
-    answer, _ = chat("and now", "16-internet-again", 40)
+    answer, _ = chat("and now", "16-internet-again", 40, False)
+    check(len(answer) > 0, f"and when it is back, his usual one answers again: {answer!r}")
     for page in ("mind", "local", "own", "voice", "aloud", "mine"):
         inside(as_user(f"lwkbuddy open:{page}"))
         time.sleep(1.6)

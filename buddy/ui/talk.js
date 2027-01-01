@@ -428,7 +428,7 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
   async function ask() {
     const mine = last;
     // Back to the big one as soon as there is a way out again.
-    if (lone && await invoke('mind_online')) { lone = false; save(); invoke('mind_reset'); speech.meanwhile(line('loneOff')); }
+    if (lone && await invoke('mind_online')) { lone = false; save(); await invoke('mind_reset'); speech.meanwhile(line('loneOff')); }
     if (!waiting || mine !== last) return;
     run = null; raw = ''; tool = false; touched = false; heardAt = Date.now();
     try {
