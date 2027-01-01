@@ -111,6 +111,7 @@ lwk phone send a.pdf
 lwk fps line        # how smooth a game runs: number, line or all
 lwk power quiet     # quiet, normal or fast
 lwk get             # downloads what you copied
+lwkget send FILE    # to a phone or PC in the same Wi-Fi that has LocalSend
 lwkget get LINK     # the same without a window, lwkget help shows the rest
 lwkturn to jpg *.heic   # lwkturn help shows the rest
 lwkpaper a.pdf      # opens it

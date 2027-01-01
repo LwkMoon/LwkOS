@@ -9,6 +9,7 @@ mod grab;
 mod jobs;
 mod media;
 mod names;
+mod near;
 mod parts;
 mod talk;
 mod torrent;
@@ -38,8 +39,8 @@ static FRAME: Frame = Frame {
     ],
     call,
     picture,
-    // The worker goes on alone.
-    busy: || false,
+    // The worker goes on alone. What is sent in the Wi-Fi is not done by it.
+    busy: near::busy,
 };
 
 fn main() -> ExitCode {
@@ -68,7 +69,7 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
         "room" => Ok(json!(fetch::room(&path()?.join("x")))),
         // The browser opens its page for adding it, and it has to find it.
         "button" => button().map(|p| json!(p)),
-        _ => talk::ask(name, args),
+        _ => near::call(name, args).unwrap_or_else(|| talk::ask(name, args)),
     }
 }
 
@@ -87,6 +88,24 @@ fn pick() -> Option<PathBuf> {
         let _ = send.send(ask.filename().filter(|_| yes));
     });
     back.recv_timeout(Duration::from_secs(600)).ok().flatten()
+}
+
+/// Asks for files to send.
+fn pick_files() -> Vec<PathBuf> {
+    let (send, back) = std::sync::mpsc::channel();
+    glib::MainContext::default().invoke(move || {
+        let ask = gtk::FileChooserNative::new(
+            Some("What do you want to send?"),
+            gtk::Window::NONE,
+            gtk::FileChooserAction::Open,
+            Some("Take these"),
+            None,
+        );
+        ask.set_select_multiple(true);
+        let yes = ask.run() == gtk::ResponseType::Accept;
+        let _ = send.send(if yes { ask.filenames() } else { Vec::new() });
+    });
+    back.recv_timeout(Duration::from_secs(600)).unwrap_or_default()
 }
 
 /// Puts the button for the browser where every browser can see it.

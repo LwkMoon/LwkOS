@@ -1,6 +1,6 @@
 //! How everybody talks to the worker, and what LwkGet can do without a window.
 
-use crate::{jobs, work};
+use crate::{jobs, near, work};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -24,6 +24,7 @@ lwkget list                what is going on
 lwkget pause | resume | remove NUMBER
 lwkget pause | resume all
 lwkget limit 500           not more than 500 KB a second, 0 is as fast as it goes
+lwkget send FILE...        opens the window and sends them in this Wi-Fi
 lwkget mcp                 for other programs that talk MCP";
 
 fn door() -> Result<UnixStream, String> {
@@ -87,6 +88,10 @@ pub fn line(words: &[String]) -> Option<ExitCode> {
             println!("{HELP}");
             return Some(ExitCode::SUCCESS);
         }
+        "send" => match near::hand_over(rest) {
+            Ok(()) => return None,
+            bad => bad,
+        },
         "get" => get(rest),
         "list" => ask("list", &Value::Null).map(|v| {
             v["jobs"].as_array().into_iter().flatten().for_each(|j| println!("{}", row(j)));

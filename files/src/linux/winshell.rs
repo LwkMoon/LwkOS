@@ -460,6 +460,15 @@ pub fn to_phone(files: Vec<PathBuf>) {
     super::apps::start(Command::new("lwk").args(["phone", "send"]).args(files));
 }
 
+pub fn can_send() -> bool {
+    Path::new("/usr/libexec/lwk-near").exists()
+}
+
+/// To any device in the same Wi-Fi.
+pub fn send(files: Vec<PathBuf>) {
+    super::apps::start(Command::new("lwkget").arg("send").args(files));
+}
+
 /// LwkOS keeps how your files were, every few hours, if the disk can do that.
 pub fn has_older(path: &Path) -> bool {
     path.strip_prefix("/home").is_ok_and(|rest| rest.components().nth(1).is_some())

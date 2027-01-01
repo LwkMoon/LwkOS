@@ -48,7 +48,7 @@ if [ -n "$deps" ]; then
     [ -z "$monitor$store$settings$play" ] || apt-get install -y -qq --no-install-recommends \
         build-essential cargo libwebkit2gtk-4.1-dev nodejs pkg-config rust-clippy rustc >/dev/null
     [ -z "$get" ] || apt-get install -y -qq --no-install-recommends \
-        build-essential cargo libcurl4-openssl-dev libssl-dev libwebkit2gtk-4.1-dev nodejs pkg-config rust-clippy rustc >/dev/null
+        build-essential cargo libcurl4-openssl-dev libssl-dev libwebkit2gtk-4.1-dev nodejs openssl pkg-config python3 rust-clippy rustc >/dev/null
     # The papers are tested with the real programs.
     [ -z "$turn" ] || apt-get install -y -qq --no-install-recommends \
         build-essential cargo libwebkit2gtk-4.1-dev nodejs pkg-config python3-fonttools python3-pymupdf python3-yaml rust-clippy rustc >/dev/null
@@ -289,17 +289,19 @@ if [ -n "$get" ]; then
     (
         cd get
         node --test tests/*.test.js
+        python3 -I tests/near.test.py
         cargo clippy --release --locked --all-targets -- -D warnings
         cargo test --release --locked
         cargo build --release --locked
     )
     install -Dm755 get/target/release/lwkget out/pack/lwkget/usr/bin/lwkget
+    install -Dm755 get/hand/lwk_near.py out/pack/lwkget/usr/libexec/lwk-near
     install -Dm644 get/data/lwkget.desktop out/pack/lwkget/usr/share/applications/lwkget.desktop
     install -Dm644 get/data/lwkget-wake.desktop out/pack/lwkget/etc/xdg/autostart/lwkget-wake.desktop
     # The button for browsers, which LwkGet hands out.
     for file in get/data/button/*; do install -Dm644 "$file" "out/pack/lwkget/usr/share/lwkget/button/${file##*/}"; done
     parts get lwkget
-    pack lwkget x11 "aria2, ffmpeg, fonts-ibm-plex, libc6, libcurl4t64, libglib2.0-bin, libgtk-3-0t64, libnotify-bin, libssl3t64, libwebkit2gtk-4.1-0, python3, quickjs, xdg-utils" "Gets files, videos, songs and torrents" LICENSE
+    pack lwkget x11 "aria2, ffmpeg, fonts-ibm-plex, libc6, libcurl4t64, libglib2.0-bin, libgtk-3-0t64, libnotify-bin, libssl3t64, libwebkit2gtk-4.1-0, openssl, python3, quickjs, xdg-utils" "Gets files, videos, songs and torrents" LICENSE
 fi
 if [ -n "$turn" ]; then
     (

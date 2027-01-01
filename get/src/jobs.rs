@@ -102,8 +102,8 @@ pub struct Rules {
     pub cookies: String,
     /// The button in the browser may talk to it.
     pub browser: bool,
-    /// Asks when a link is copied.
-    pub clip: bool,
+    /// Others in the same Wi-Fi may offer files.
+    pub near: bool,
     pub notify: bool,
 }
 
@@ -123,7 +123,7 @@ impl Default for Rules {
             sponsor: false,
             cookies: String::new(),
             browser: false,
-            clip: false,
+            near: false,
             notify: true,
         }
     }

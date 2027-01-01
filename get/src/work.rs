@@ -3,7 +3,7 @@
 
 use crate::fetch::{self, End, Live, look};
 use crate::jobs::{self, Job, Kind, Rules, Shape, State, keep};
-use crate::{browser, grab, media, names, torrent};
+use crate::{browser, grab, media, names, near, torrent};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -91,7 +91,7 @@ pub fn read() -> Book {
 /// Whether there is a reason to start after you signed in.
 pub fn wanted() -> bool {
     let book = read();
-    book.rules.browser || book.jobs.iter().any(|j| matches!(j.state, State::Waits | State::Runs))
+    book.rules.browser || book.rules.near || book.jobs.iter().any(|j| matches!(j.state, State::Waits | State::Runs))
 }
 
 pub fn run() {
@@ -120,7 +120,10 @@ pub fn run() {
             });
         }
     });
+    let (on, folder) = with(|h| (h.book.rules.near, h.book.rules.folder.clone()));
+    near::mind(on, &folder);
     turn();
+    near::mind(false, Path::new(""));
     let _ = fs::remove_file(socket());
 }
 
@@ -146,6 +149,8 @@ fn turn() {
         thread::sleep(Duration::from_millis(250));
         if clock.0.elapsed() > Duration::from_secs(20) {
             clock = (Instant::now(), hour());
+            let (on, folder) = with(|h| (h.book.rules.near, h.book.rules.folder.clone()));
+            near::mind(on, &folder);
         }
         let (todo, busy, last) = with(|h| {
             h.measure();
@@ -169,7 +174,7 @@ fn turn() {
             saved = Instant::now();
             save();
         }
-        if busy || GUESTS.load(Relaxed) > 0 || with(|h| h.book.rules.browser || h.leaves.is_some()) {
+        if busy || GUESTS.load(Relaxed) > 0 || with(|h| h.book.rules.browser || h.book.rules.near || h.leaves.is_some()) {
             idle = Instant::now();
         } else if idle.elapsed() > Duration::from_secs(30) {
             return save();
@@ -753,6 +758,10 @@ fn set(args: &Value) -> Result<Value, String> {
         fetch::LIMIT.store(h.book.rules.limit * 1024, Relaxed);
         Ok::<_, String>(())
     })?;
+    if ["near", "folder"].contains(&key) {
+        let (on, folder) = with(|h| (h.book.rules.near, h.book.rules.folder.clone()));
+        near::mind(on, &folder);
+    }
     if key == "browser" {
         browser::fit();
     }

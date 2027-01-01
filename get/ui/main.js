@@ -13,6 +13,7 @@ const SIGNS = {
   archive: '<rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v11h14V9M10 13h4"/>', program: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/>',
   torrent: '<path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4zM6 8h4M14 8h4"/>', other: '<path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 20h14"/>', page: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17"/>',
   pause: '<path d="M9 6v12M15 6v12"/>', play: '<path d="M8 5.5v13l10.5-6.5z"/>', cross: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>', folder: '<path d="M3.5 18V6.5h6l2 2.5h9v9z"/>', again: '<path d="M19 12a7 7 0 1 1-2.2-5.1M19 4v4h-4"/>', up: '<path d="M6 14l6-6 6 6"/>', bin: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>', open: '<path d="M14 5h5v5M19 5l-8 8M17 14v5H5V7h5"/>',
+  phone: '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>', screen: '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M9 20h6"/>',
   moon: '<path d="M19 14.5A8 8 0 1 1 10 4.2a6.5 6.5 0 0 0 9 10.3z"/><path d="M17.5 4l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/>',
 };
 const sign = (name) => { const s = el('span', { innerHTML: `<svg viewBox="0 0 24 24">${SIGNS[name] ?? SIGNS.other}</svg>` }); return s.firstChild; };
@@ -31,6 +32,7 @@ const set = (key, value) => ask('set', { key, value }).then(load);
 
 // ---- What is behind a link ------------------------------------------------------------
 async function look(text) {
+  if (near) { near = null; $('near').classList.remove('on'); }
   const links = text.trim().split(/\s+/).filter(Boolean);
   if (!links.length) return $('url').focus();
   const turn = ++looks;
@@ -219,6 +221,60 @@ function knock() {
   $('list').before(box);
 }
 
+// ---- To a device near you ----------------------------------------------------------------
+let near = null;
+function sending(files) {
+  near = { files: files ?? [], around: [], looks: false, timer: near?.timer };
+  toggle(false);
+  $('near').classList.add('on');
+  drawNear();
+  around();
+}
+async function around() {
+  if (!near || near.looks) return;
+  near.looks = true;
+  near.bad = '';
+  drawNear();
+  const mine = near;
+  try { mine.around = await invoke('around'); } catch (e) { mine.bad = String(e); }
+  mine.looks = false;
+  if (near === mine) drawNear();
+}
+function drawNear() {
+  const box = $('found');
+  box.hidden = false;
+  box.className = 'nears';
+  const typed = box.querySelector('.field')?.value ?? '', many = near.files.length;
+  const give = (to) => ask('hand', { to, files: near.files.map((f) => f.file) }).then(hands);
+  const pick = async () => { const got = await ask('files'); if (got.length) { near.files = got; drawNear(); } };
+  const kind = (d) => (/mobile|phone/.test(d.kind) ? 'phone' : 'screen');
+  const at = el('input', { className: 'field', placeholder: 'Or an address: 192.168.1.20', ariaLabel: 'Address', value: typed, spellcheck: false });
+  at.onkeydown = (e) => { if (e.key === 'Enter' && at.value.trim()) { const [address, port] = at.value.trim().split(':'); give({ address, port: Number(port) || 53317 }); } };
+  box.replaceChildren(el('div', {},
+    el('h1', { textContent: many ? `Send ${many === 1 ? near.files[0].name : `${many} files`}` : 'Send to a device near you' }),
+    el('p', { textContent: many ? `${size(near.files.reduce((a, f) => a + f.size, 0))} in all. Nothing leaves your Wi-Fi.` : 'Pick files, or drop them here. Phones and PCs with the free app LocalSend take them, and nothing leaves your Wi-Fi.' }),
+    el('div', { className: 'around' }, ...near.around.map((d) => el('button', { className: 'near', disabled: !many, title: d.address, onclick: () => give(d) }, sign(kind(d)), el('b', { textContent: d.name }), el('small', { textContent: d.what || d.address }))),
+      near.looks ? el('div', { className: 'seeks' }, el('i', { className: 'ring' }), 'Looking who is there') : !near.around.length && el('div', { className: 'seeks' }, near.bad || 'Nobody answered. Open LocalSend over there, in the same Wi-Fi.')),
+    el('div', { className: 'hands' }),
+    el('div', { className: 'ends' }, at, el('span'), el('button', { className: 'quiet', textContent: 'Look again', onclick: around }), el('button', { className: 'quiet', textContent: 'Close', onclick: closeNear }), el('button', { className: many ? 'quiet' : 'gold', textContent: many ? 'Other files' : 'Pick files', onclick: pick }))));
+  hands();
+}
+async function hands() {
+  if (!near) return;
+  clearTimeout(near.timer);
+  const all = await invoke('hands').catch(() => []), box = document.querySelector('#found .hands');
+  if (!near || !box) return;
+  const word = (h) => ({ asks: 'Waits for a yes over there', sends: `${Math.round(h.percent)}%`, done: 'Is there', failed: h.why })[h.state] ?? '';
+  box.replaceChildren(...all.slice(-4).reverse().map((h) => el('div', { className: `hand ${h.state}` }, el('b', { textContent: h.name }), el('span', { textContent: word(h) }), el('div', { className: 'bar' }, el('i', { style: `width:${h.state === 'done' ? 100 : h.percent}%` })), ['asks', 'sends'].includes(h.state) && el('button', { ariaLabel: 'Stop', title: 'Stop', onclick: () => ask('letgo', { id: h.id }).then(hands) }, sign('cross')))));
+  if (all.some((h) => ['asks', 'sends'].includes(h.state))) near.timer = setTimeout(hands, 300);
+}
+function closeNear() {
+  clearTimeout(near?.timer);
+  near = null;
+  $('near').classList.remove('on');
+  close();
+}
+
 // ---- Settings -------------------------------------------------------------------------
 async function load() {
   ({ rules, browsers, friends } = await invoke('rules'));
@@ -252,6 +308,8 @@ function settings() {
     on('browser', 'Button in the browser', 'Downloads of your browser come here, with a button on every video.'),
     rules.browser && row('Put it into your browser', 'Opens a folder with the button and how to add it. Takes a minute, once.', el('button', { className: 'small', textContent: 'Show me', onclick: () => ask('button') })),
     ...(rules.browser ? friends.map((f) => row(f.name, 'May hand downloads over.', el('button', { className: 'small', textContent: 'Forget', onclick: () => ask('unfriend', { id: f.id }).then(load) }))) : []),
+    el('h2', { textContent: 'Near you' }),
+    on('near', 'Take files from others', 'Phones and PCs in this Wi-Fi can send you files with the free app LocalSend. You are asked every time.'),
     el('h2', { textContent: 'When all is there' }),
     row('My command', 'Only runs if you pick "Then run my command" below.', el('input', { className: 'field wide', value: rules.run, spellcheck: false, ariaLabel: 'My command', onchange: (e) => set('run', e.target.value) })),
     on('notify', 'Tell me when one is done', 'A note in the notch, with a button to open it.'),
@@ -271,7 +329,8 @@ async function tick() {
   knock();
 }
 async function called() {
-  const word = await invoke('word');
+  const files = await invoke('handed').catch(() => null), word = await invoke('word');
+  if (files) return sending(files);
   if (word) { $('url').value = word; look(word); } else $('url').focus();
 }
 globalThis.lwk.called = called;
@@ -282,13 +341,14 @@ $('url').onpaste = (e) => {
   // Nobody pastes a link to then think about it.
   if (!$('url').value && /^\s*(https?|ftps?|magnet):/i.test(text)) { e.preventDefault(); $('url').value = text.trim().replace(/\s+/g, ' '); look(text); }
 };
+$('near').onclick = () => (near ? closeNear() : sending());
 $('gear').onclick = () => toggle($('sheet').hidden);
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { if (!$('sheet').hidden) toggle(false); else if (!$('found').hidden) close(); }
+  if (e.key === 'Escape') { if (!$('sheet').hidden) toggle(false); else if (near) closeNear(); else if (!$('found').hidden) close(); }
   if ((e.ctrlKey || e.metaKey) && e.key === ',') toggle($('sheet').hidden);
 });
 document.addEventListener('dragover', (e) => e.preventDefault());
-document.addEventListener('drop', (e) => { e.preventDefault(); const t = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text'); if (t) { $('url').value = t; look(t); } });
+document.addEventListener('drop', (e) => { e.preventDefault(); const t = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text'); if (/^file:/.test(t)) ask('dropped').then((f) => f.length && sending(f)); else if (t) { $('url').value = t; look(t); } });
 
 await load().catch((e) => say(String(e)));
 await tick();
