@@ -69,6 +69,8 @@ struct Live {
     /// How to go on after the line was cut.
     handle: Option<String>,
     cuts: u8,
+    /// Since when this line is open.
+    since: Instant,
     player: Option<Player>,
     work: Option<Sender<Value>>,
     /// What Google's voice said this time, when his own is the one you hear.
@@ -164,6 +166,7 @@ pub fn start(args: &Value) -> Result<Value, String> {
                 ready: false,
                 handle: None,
                 cuts: 0,
+                since: Instant::now(),
                 player: None,
                 work: None,
                 kept: Vec::new(),
@@ -292,10 +295,13 @@ fn cut(round: u64, code: u16, said: &str) {
     if low.contains("api key") || code == 1008 && low.contains("permission") {
         return end("key");
     }
+    // Where he was is forgotten after a while. Then he starts over with the same one.
+    if with(|l| l.handle.take().is_some()) == Some(true) {
+        return again(round, "cut");
+    }
     // Used up for one of them is not used up for the others.
     let more = with(|l| {
         l.attempt += if low.contains("quota") || low.contains("exhausted") || low.contains("not found") { 2 - l.attempt % 2 } else { 1 };
-        l.handle = None;
         l.attempt < MINDS.len() * 2
     });
     match more {
@@ -307,6 +313,10 @@ fn cut(round: u64, code: u16, said: &str) {
 /// Goes on where it was, a few times.
 fn again(round: u64, why: &'static str) {
     let Some(cuts) = with(|l| {
+        // A line that held for a while was a good one.
+        if l.ready && l.since.elapsed() > Duration::from_secs(40) {
+            l.cuts = 0;
+        }
         (l.line, l.ready) = (None, false);
         l.cuts += 1;
         l.cuts
@@ -365,7 +375,7 @@ fn hear(round: u64, v: &Value) {
     if v.get("setupComplete").is_some() {
         let first = with(|l| {
             l.ready = true;
-            l.cuts = 0;
+            l.since = Instant::now();
             l.work.is_none()
         });
         if first == Some(true) {
@@ -448,7 +458,7 @@ fn hear(round: u64, v: &Value) {
         if call["name"] == "end_live" {
             return end("bye");
         }
-        fresh();
+        // If you stopped him with the mouse he stays stopped until you say something again.
         with(|l| l.work.as_ref().map(|w| w.send(call.clone())));
     }
 }
@@ -609,6 +619,7 @@ mod tests {
             ready: false,
             handle: handle.map(Into::into),
             cuts: 0,
+            since: Instant::now(),
             player: None,
             work: None,
             kept: Vec::new(),
