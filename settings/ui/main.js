@@ -464,7 +464,7 @@ function go(id) {
 
 /** Opened for something, like `lwksettings night light`. */
 async function called() {
-  again();
+  sized();
   const word = await invoke('word');
   if (PLACES.some((p) => p.id === word)) return go(word);
   if (word) { search.value = word; draw(); }
@@ -477,11 +477,11 @@ document.addEventListener('keydown', (e) => {
   if ((e.key === 'f' && e.ctrlKey) || (e.key === '/' && document.activeElement?.type !== 'text')) { e.preventDefault(); search.focus(); search.select(); }
 });
 /** The size can be changed without this window. */
-function again() { if (known.size != null) learn('size', 'size'); }
+function sized() { if (known.size != null) learn('size', 'size'); }
 // Something may have been changed in the menu bar meanwhile.
 addEventListener('focus', async () => {
   if (!desk || document.activeElement?.type === 'text') return;
-  again();
+  sized();
   const now = await invoke('desk').catch(() => null);
   if (now && JSON.stringify(now) !== JSON.stringify(desk)) { desk = now; draw(); }
 });

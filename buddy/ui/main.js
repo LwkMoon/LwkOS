@@ -477,7 +477,7 @@ async function watchDesktop() {
   }
 }
 
-async function live() {
+async function breathe() {
   let last = performance.now(), was = '', carriedAt = -1e9, idle = false;
   for (;;) {
     // In step with the screen while he moves. Not worth waking it up for a look around.
@@ -587,7 +587,7 @@ async function start() {
   }, 40_000));
   watchDesktop();
   if (!meet.on && !(hello && !hello.skipped)) setTimeout(() => { if (!buddy.quiet && !talk.open && !speech.active) speech.say(line(greeting(sense.hour))); }, 1500);
-  live();
+  breathe();
 }
 
 start();

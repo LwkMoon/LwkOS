@@ -2161,6 +2161,10 @@ impl PointerHandler for Shell {
                     if notch {
                         self.point_notch(None);
                     }
+                    // Away from the bar or the dock and never into what opened there: nobody wants it any more.
+                    if let Some(p) = self.popup.as_mut().filter(|p| (dock || top) && p.cursor.is_none() && !p.kind.types()) {
+                        p.leaves = Some(Instant::now() + 2 * PATIENCE);
+                    }
                     if let Some(p) = self.popup.as_mut().filter(|p| popup && !p.kind.types()) {
                         p.cursor = None;
                         p.leaves = Some(Instant::now() + PATIENCE);
