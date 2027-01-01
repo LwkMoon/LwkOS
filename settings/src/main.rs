@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, PoisonError};
 
-static PAGE: [(&str, &[u8]); 8] = [
+static PAGE: [(&str, &[u8]); 9] = [
     ("base.css", include_bytes!("../../store/ui/style.css")),
     ("host.js", include_bytes!("../../store/ui/host.js")),
     ("index.html", include_bytes!("../ui/index.html")),
