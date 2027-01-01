@@ -58,7 +58,6 @@ struct Wishes {
 }
 
 struct Live {
-    round: u64,
     wishes: Wishes,
     session: soup::Session,
     line: Option<soup::WebsocketConnection>,
@@ -158,7 +157,6 @@ pub fn start(args: &Value) -> Result<Value, String> {
     glib::idle_add_once(move || {
         LIVE.with(|l| {
             *l.borrow_mut() = Some(Live {
-                round,
                 wishes,
                 session: soup::Session::new(),
                 line: None,
@@ -611,7 +609,6 @@ mod tests {
 
     fn live(attempt: usize, handle: Option<&str>) -> Live {
         Live {
-            round: 1,
             wishes: Wishes { level: Access::Ask, sees: "window".into(), window: "{a}".into(), theirs: false, loud: 0.7, over: false },
             session: soup::Session::new(),
             line: None,
