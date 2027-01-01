@@ -2986,6 +2986,7 @@ def voice():
     begun = time.time()
     speak("yes")
     check(until_true(pads, 12), f"yours is: {time.time() - begun:.1f} s with playing it")
+    print("      " + inside("grep -E 'alike|heard the' /run/buddy.log | tail -4").replace("\n", "\n      "))
     shot("8-said-yes")
     time.sleep(3)
     inside("pkill mousepad")
