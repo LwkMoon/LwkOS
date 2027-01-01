@@ -660,7 +660,7 @@ def looks():
     # It is four seconds long, so by now it has started again.
     film = moves("5-film-again", 1.3, WIDE)
     check(film > 400, f"and it starts again when it is over: {film}")
-    check(inside("ls /home/lwk/.cache/lwkos/stills | grep -c png") == "1", "there is a picture of it for the lock screen")
+    check(inside("ls /home/lwk/.cache/lwkos/stills | grep png | grep -vc ^eclipse") == "1", "there is a picture of it for the lock screen")
     inside(as_user("lwk off live"))
     check(until_true(lambda: inside("pgrep -c -f 'gst-launch-1.0 -q filesrc' || true") == "0", 5), "nothing plays any more when it is off")
     time.sleep(2)
