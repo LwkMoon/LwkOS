@@ -38,8 +38,8 @@ fn door() -> Result<UnixStream, String> {
     std::os::unix::process::CommandExt::process_group(&mut c, 0);
     let mut child = c.spawn().map_err(|e| e.to_string())?;
     std::thread::spawn(move || child.wait());
-    for _ in 0..100 {
-        std::thread::sleep(Duration::from_millis(40));
+    for _ in 0..800 {
+        std::thread::sleep(Duration::from_millis(5));
         if let Ok(s) = UnixStream::connect(work::socket()) {
             return Ok(s);
         }
@@ -121,7 +121,7 @@ fn get(words: &[String]) -> Result<(), String> {
         return Ok(());
     }
     loop {
-        std::thread::sleep(Duration::from_millis(400));
+        std::thread::sleep(Duration::from_millis(40));
         let all = ask("list", &Value::Null)?;
         let mine: Vec<&Value> =
             all["jobs"].as_array().into_iter().flatten().filter(|j| ids.as_array().is_some_and(|i| i.contains(&j["id"]))).collect();

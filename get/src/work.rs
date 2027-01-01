@@ -13,7 +13,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -131,10 +131,15 @@ fn serve(guest: UnixStream) {
     let Ok(mut to) = guest.try_clone() else { return };
     for line in BufReader::new(guest).lines().map_while(Result::ok) {
         let v: Value = serde_json::from_str(&line).unwrap_or_default();
-        let said = match answer(v["name"].as_str().unwrap_or(""), &v["args"]) {
+        let name = v["name"].as_str().unwrap_or("");
+        let said = match answer(name, &v["args"]) {
             Ok(v) => json!({ "good": v }),
             Err(e) => json!({ "bad": e }),
         };
+        // These only look.
+        if !["list", "look", "rules"].contains(&name) {
+            ring();
+        }
         if writeln!(to, "{said}").is_err() {
             return;
         }
@@ -143,10 +148,24 @@ fn serve(guest: UnixStream) {
 
 // ---- What runs when --------------------------------------------------------------------
 
+/// Something has changed, so whoever decides what runs need not wait for its next round.
+static BELL: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+
+fn ring() {
+    *BELL.0.lock().unwrap_or_else(PoisonError::into_inner) = true;
+    BELL.1.notify_all();
+}
+
+fn listen(most: Duration) {
+    let held = BELL.0.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut rung, _) = BELL.1.wait_timeout_while(held, most, |rung| !*rung).unwrap_or_else(PoisonError::into_inner);
+    *rung = false;
+}
+
 fn turn() {
     let (mut idle, mut saved, mut clock) = (Instant::now(), Instant::now(), (Instant::now(), hour()));
     loop {
-        thread::sleep(Duration::from_millis(250));
+        listen(Duration::from_millis(250));
         if clock.0.elapsed() > Duration::from_secs(20) {
             clock = (Instant::now(), hour());
             let (on, folder) = with(|h| (h.book.rules.near, h.book.rules.folder.clone()));
@@ -164,6 +183,7 @@ fn turn() {
             thread::spawn(move || {
                 let end = work(&job);
                 with(|h| h.end(job.id, end));
+                ring();
             });
         }
         if let Some((what, run)) = last {

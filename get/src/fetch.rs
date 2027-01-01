@@ -16,6 +16,9 @@ use std::time::{Duration, Instant};
 
 /// Less than this is not worth a connection of its own.
 const LEAST: u64 = 512 * 1024;
+/// How often it asks itself whether more connections would help, and what is there so soon that they would not.
+const STEP: Duration = Duration::from_millis(120);
+const SOON: f64 = 1.5;
 /// So many times in a row nothing may come before it gives up.
 const TRIES: u32 = 7;
 const AGENT: &str = concat!("LwkGet/", env!("CARGO_PKG_VERSION"), " (LwkOS)");
@@ -291,7 +294,7 @@ pub fn get(want: &Want, live: &Live) -> Result<End, String> {
     let mut busy: Vec<(usize, Easy2Handle<Hand>)> = Vec::new();
     let (mut count, mut most, mut tries, mut best) = (0usize, want.most.clamp(1, 32), 0u32, 0u64);
     let (mut allowed, mut grown, mut rest, mut noted) = (1usize, Instant::now(), None::<Instant>, Instant::now());
-    let mut room_checked = false;
+    let (mut room_checked, mut before) = (false, None::<u64>);
     loop {
         if live.stop.load(Relaxed) {
             drop(busy);
@@ -300,9 +303,19 @@ pub fn get(want: &Want, live: &Live) -> Result<End, String> {
             return Ok(End::Stopped);
         }
         // More of them, step by step: a server that is asked thirty-two times at once shuts the door.
+        // Greeting another one takes longer than the rest of a file that is nearly there.
         let settled = work.borrow().settled;
-        if settled && allowed < most && grown.elapsed() > Duration::from_millis(250) {
-            (allowed, grown) = ((allowed * 2).min(most), Instant::now());
+        if !settled {
+            (grown, before) = (Instant::now(), None);
+        } else if allowed < most && grown.elapsed() > STEP {
+            let w = work.borrow();
+            let got = w.parts.got();
+            let speed = got.saturating_sub(before.unwrap_or(0)) as f64 / grown.elapsed().as_secs_f64();
+            let left = w.parts.size().saturating_sub(got) as f64;
+            if left > speed * SOON {
+                allowed = (allowed * 2).max(4).min(most);
+            }
+            (grown, before) = (Instant::now(), Some(got));
         }
         if settled && !room_checked {
             room_checked = true;
@@ -415,7 +428,10 @@ pub fn get(want: &Want, live: &Live) -> Result<End, String> {
         if w.settled && busy.is_empty() && w.parts.done() {
             note(&w, live, 0);
             let _ = w.file.set_len(w.about.size);
-            w.file.sync_all().map_err(|e| format!("It cannot be written: {e}"))?;
+            // The disk may take its time with it. Nobody has to wait for that.
+            if let Ok(file) = w.file.try_clone() {
+                std::thread::spawn(move || file.sync_all());
+            }
             return Ok(End::Done(w.about.clone()));
         }
         drop(w);
