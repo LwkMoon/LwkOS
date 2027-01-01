@@ -4,10 +4,11 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src lwk: http://localhost:*; style-src lwk: http://localhost:* 'unsafe-inline'; img-src lwk: http://localhost:*">
 <title>LwkPlay</title>
 <link rel="stylesheet" href="style.css">
+<div id="back" aria-hidden="true"></div>
 <header>
-  <input id="search" type="text" placeholder="Search your games" aria-label="Search your games" spellcheck="false" autocomplete="off">
+  <label id="find"><svg viewBox="0 0 24 24"><path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5L20 20"/></svg><input id="search" type="text" placeholder="Search your games" aria-label="Search your games" spellcheck="false" autocomplete="off"></label>
   <nav id="places" role="radiogroup" aria-label="Where they are from"></nav>
-  <button class="gold" id="add">Add a game</button>
+  <button class="soft" id="add"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add a game</button>
 </header>
 <main id="page" tabindex="-1"></main>
 <div id="menu" role="menu" hidden></div>

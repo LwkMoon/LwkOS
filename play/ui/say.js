@@ -19,13 +19,7 @@ export function when(last, now) {
   return `in ${new Date(last * 1000).toLocaleDateString('en', { month: 'long', year: 'numeric' })}`;
 }
 
-export function about(g, now) {
-  const time = long(g.played), last = when(g.last, now);
-  if (!time && !last) return `${g.from}, not played yet`;
-  return [g.from, time && `${time} played`, last && `last ${last}`].filter(Boolean).join(', ');
-}
-
-/** The same in few words, for under its picture. */
+/** A few words for under its picture. */
 export function brief(g, now) {
   return [long(g.played), when(g.last, now)].filter(Boolean).join(', ') || 'Not played yet';
 }
@@ -46,8 +40,10 @@ export function places(games) {
   return [...count].sort((a, b) => b[1] - a[1]).map(([name]) => name);
 }
 
-/** One or two letters for a game without a picture. */
-export function letters(name) {
-  const words = name.replace(/[^\p{L}\p{N} ]+/gu, ' ').split(/\s+/).filter(Boolean);
-  return ((words[0]?.[0] ?? '?') + (words[1]?.[0] ?? '')).toUpperCase();
+/** The stars for a game without a picture: [x, y, size] in 210 by 280. Its name decides, so it always has the same ones. */
+export function stars(name) {
+  let seed = 2166136261;
+  for (const c of name) seed = Math.imul(seed ^ c.codePointAt(0), 16777619) >>> 0;
+  const next = (from, to) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return from + Math.floor((seed / 2 ** 32) * (to - from + 1)); };
+  return Array.from({ length: 6 }, (_, i) => [next(24, 186), 30 + i * 30 + next(-10, 10), [2, 2.6, 3.8][next(0, 2)]]);
 }
