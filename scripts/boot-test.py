@@ -582,6 +582,8 @@ def store():
         time.sleep(4)
         inside(as_user("systemd-run --user --quiet --pipe --wait xdg-open /home/lwk/Downloads/putty.exe") + " > /dev/null 2>&1 &")
         check(until_true(putty, 60), "the second time it opens without a question")
+        inside("pkill -i putty || true")
+        tried(there)
 
     # Everything for writing software, the way the button asks for it.
     # The disk of this machine is in its memory, so the rest has to go first.
@@ -593,6 +595,41 @@ def store():
     said = inside(as_user("sh -c 'cargo --version; node --version; npm --version; git --version; gcc --version | head -1; python3 -m venv /tmp/v && echo venv'"), 60)
     print(f"      after {time.time() - begun:.0f} s: " + said.replace("\n", ", "))
     check("cargo 1" in said and "gcc" in said and "git version" in said and "venv" in said and "\nv" in said, "the tools for developers work")
+
+def afar(name):
+    """What the store says about a program from Windows or Android."""
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    part = open(f"{here}/store/src/afar.rs").read().split(f'name: "{name}"')[1]
+    return [re.search(rf'\b{key}: "([^"]*)"', part)[1] for key in ("url", "sum", "entry")]
+
+def tried(there):
+    """The programs for Windows that the store shows, each installed without its questions, and opened."""
+    wine = "flatpak run --user --filesystem=/home/lwk/Downloads org.winehq.Wine "
+    for name, quiet, program in (("notepadpp", "start /wait /unix {} /S", "C:/Program Files/Notepad++/notepad++.exe"),
+                                 ("7zip", "start /wait /unix {} /S", "C:/Program Files/7-Zip/7zFM.exe"),
+                                 ("winmerge", "start /wait /unix {} /VERYSILENT /SUPPRESSMSGBOXES /NORESTART", "C:/users/lwk/AppData/Local/Programs/WinMerge/WinMergeU.exe"),
+                                 ("putty", "msiexec /i {} /qn", "C:/Program Files/PuTTY/putty.exe")):
+        url, sum_, entry = afar(name)
+        file = "/home/lwk/Downloads/" + url.split("/")[-1]
+        said = inside(f"curl -fsSL -o {file} {url}; chown lwk: {file}; sha256sum {file} | cut -d' ' -f1; stat -c %s {file}", 90).split("\n")
+        check(said[0] == sum_, f"{name} is the file of its maker: {said}")
+        before = set(there())
+        inside(as_user("env WINEDEBUG=-all " + wine + quiet.format(file)) + " > /run/share/wine.log 2>&1", 150)
+        inside(as_user(f"systemd-run --user --quiet -E WINEDEBUG=-all {wine} '{program}'"))
+        check(until_true(lambda: set(there()) - before, 60), f"{name} opens: {list(there())}")
+        time.sleep(6)
+        shot(f"23-{name}")
+        inside("pkill -f 'Program Files|Programs/WinMerge|Programs.WinMerge' || true")
+        time.sleep(3)
+    inside(as_user("systemd-run --user --quiet lwkask remove"))
+    time.sleep(12)
+    shot("23-remove")
+    inside("pkill -f uninstaller || true")
+    until_true(lambda: inside("pgrep -fc 'lwkask remove' || true") in ("0", ""), 20)
+    entries = inside("ls /home/lwk/.local/share/applications")
+    print("      " + entries.replace("\n", " "))
+    for name in ("notepadpp", "7zip", "winmerge", "putty"):
+        check(afar(name)[2] in entries, f"{name} is in the launcher")
 
 def sleep(times=20):
     """Falls asleep and wakes up, again and again. The way in from outside does not survive that, so it reports over the serial line."""
@@ -1423,6 +1460,16 @@ def android():
     check(until_true(lambda: "org.fdroid" in there(), 60), f"and has a window of its own: {there()[:300]}")
     time.sleep(20)
     shot("android-6-open")
+    # The other one in the store.
+    url, sum_, entry = afar("newpipe")
+    said = inside(f"curl -fsSL -o /home/lwk/Downloads/n.apk {url}; chown lwk: /home/lwk/Downloads/n.apk; sha256sum /home/lwk/Downloads/n.apk | cut -d' ' -f1", 90)
+    check(said == sum_, f"NewPipe is the file of its maker: {said}")
+    inside(as_user("waydroid app install /home/lwk/Downloads/n.apk"), 90)
+    inside(as_user("waydroid app launch org.schabi.newpipe"), 30)
+    check(until_true(lambda: "newpipe" in there(), 60), f"NewPipe opens: {there()[:300]}")
+    time.sleep(15)
+    shot("android-7-newpipe")
+    print("      " + inside("ls /home/lwk/.local/share/applications; sha256sum /home/lwk/Downloads/F-Droid.apk").replace("\n", " "))
     mirror()
     print("      " + inside("ls /home/lwk/.local/share/applications; free -m; df -h /var/lib/waydroid; systemctl --no-pager status waydroid-container | tail -5; tail -40 /var/lib/waydroid/waydroid.log | cut -c1-200; dpkg -l | grep -E 'bpo13|waydroid' | cut -c1-100").replace("\n", "\n      "))
     inside(as_user("waydroid session stop"), 60)

@@ -199,6 +199,13 @@ fn wine(file: &Path) -> ! {
     exit(if end.is_ok_and(|e| e.success()) { 0 } else { 3 })
 }
 
+/// The list of Windows's own programs, where they are taken off again.
+pub fn remove() -> ! {
+    let end = flatpak(&["run", "--user", WINE, "uninstaller"]).env("WINEDEBUG", "-all").status();
+    shortcuts();
+    exit(if end.is_ok_and(|e| e.success()) { 0 } else { 3 })
+}
+
 /// Wine writes an entry for every program that was installed. They get a way to start from here.
 fn shortcuts() {
     let apps = env::var_os("XDG_DATA_HOME").map_or_else(|| home().join(".local/share"), PathBuf::from).join("applications");

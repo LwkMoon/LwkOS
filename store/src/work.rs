@@ -1,7 +1,7 @@
 //! Installing, updating and removing, one after the other. `flatpak` does it,
 //! into the home folder, so nobody has to type a password.
 
-use crate::makers;
+use crate::{afar, makers};
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
@@ -144,6 +144,15 @@ fn run(job: &Job) -> Result<(), String> {
         let mut c = Command::new("pkexec");
         c.args(["/usr/libexec/lwk-maker", what, name]).stdin(Stdio::null());
         return watch(job, c, apt);
+    }
+    if afar::is(id) {
+        // Whether it goes on, which it does not when somebody stopped it.
+        let tell = |percent: f64, pid: Option<u32>| {
+            let mut b = bench();
+            let mine = b.jobs.iter_mut().find(|j| j.id == job.id && j.state == "runs");
+            mine.map(|j| (j.percent, j.pid) = (percent, pid)).is_some()
+        };
+        return if job.what == "remove" { afar::remove(id, &tell) } else { afar::get(id, &tell) };
     }
     let watch = |job: &Job, words: &[&str]| watch(job, flatpak(words), progress);
     match job.what.as_str() {

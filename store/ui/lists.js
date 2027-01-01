@@ -2,6 +2,7 @@
 export const PICKS = [
   ['For playing', ['com.valvesoftware.Steam', 'org.prismlauncher.PrismLauncher', 'com.heroicgameslauncher.hgl', 'net.lutris.Lutris', 'org.vinegarhq.Sober', 'com.usebottles.bottles']],
   ['Start here', ['lwk.maker.opera-gx-stable', 'com.discordapp.Discord', 'com.spotify.Client', 'lwk.maker.claude-desktop', 'lwk.maker.code', 'org.mozilla.firefox', 'com.google.Chrome', 'org.videolan.VLC', 'org.localsend.localsend_app']],
+  ['From Windows and Android', ['lwk.afar.notepadpp', 'lwk.afar.7zip', 'lwk.afar.winmerge', 'lwk.afar.putty', 'lwk.afar.fdroid', 'lwk.afar.newpipe']],
   ['Talk', ['org.telegram.desktop', 'org.signal.Signal', 'us.zoom.Zoom', 'com.slack.Slack', 'com.rtosta.zapzap', 'org.mozilla.Thunderbird']],
   ['Make', ['com.obsproject.Studio', 'org.kde.kdenlive', 'org.blender.Blender', 'org.gimp.GIMP', 'org.kde.krita', 'org.inkscape.Inkscape', 'org.audacityteam.Audacity', 'org.godotengine.Godot']],
   ['Write software', ['lwk.maker.build-essential', 'com.jetbrains.IntelliJ-IDEA-Community', 'com.google.AndroidStudio', 'io.github.shiftey.Desktop', 'com.getpostman.Postman', 'org.sqlitebrowser.sqlitebrowser']],
