@@ -47,6 +47,7 @@ export const PLACES = [
       on('quiet', 'Nothing pops up. It is all in the list later.'),
     ]],
     ['In games', [
+      on('pads', 'Plug one in, or connect it with Bluetooth, and the notch says which one it is.'),
       on('fps', 'How many pictures a second a game really shows, over games that fill the screen. Nothing is put into the game.'),
       one('fps_style', 'What it shows', [['number', 'The number'], ['line', 'With a line'], ['all', 'Everything']], 'The line dips when a game stutters. Everything adds the processor and the memory.'),
     ]],

@@ -162,6 +162,8 @@ pub enum Pop {
     /// The network it is on now.
     Wifi(Option<String>),
     Blue(String, bool, Option<u8>),
+    /// The same for a controller.
+    Pad(String, bool, Option<u8>),
     /// The time is up. True after work, false after a break.
     Timer(bool),
     /// A screenshot, small, and whether it was copied. None if there is none.
@@ -1212,14 +1214,15 @@ impl Notch {
                 words(name.as_deref().unwrap_or("Wi-Fi"), if name.is_some() { "Connected" } else { "Disconnected" }, white);
                 network(c, x, y, if name.is_some() { Network::Wifi(100) } else { Network::Off }, rgb(GOLD, 1.0));
             }
-            Pop::Blue(name, on, charge) => {
+            Pop::Blue(name, on, charge) | Pop::Pad(name, on, charge) => {
                 let right = match (on, charge) {
                     (true, Some(p)) => format!("{p}%"),
                     (true, None) => "Connected".into(),
                     _ => "Disconnected".into(),
                 };
                 words(name, &right, white);
-                signs::blue(c, x, y, rgb(GOLD, if *on { 1.0 } else { 0.45 }));
+                let sign = if matches!(pop, Pop::Pad(..)) { signs::pad } else { signs::blue };
+                sign(c, x, y, rgb(GOLD, if *on { 1.0 } else { 0.45 }));
             }
             Pop::Timer(work) => {
                 words(if *work { "Time for a break" } else { "Back to work" }, "Click to start", white);

@@ -218,6 +218,12 @@ impl Shell {
 
     /// Once a second.
     pub(super) fn tick_notch(&mut self) {
+        let (came, left) = self.pads.news();
+        if self.settings.pads {
+            for (pad, on) in left.iter().map(|p| (p, false)).chain(came.iter().map(|p| (p, true))) {
+                self.pop(Pop::Pad(pad.name.clone(), on, pad.battery().filter(|_| on)));
+            }
+        }
         if let Some(pop) = self.notch.time_is_up() {
             self.pop(pop);
         }

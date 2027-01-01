@@ -686,6 +686,24 @@ def looks():
     inside("pkill -x foot")
     time.sleep(2)
 
+    # A controller that is not there: the kernel is told that one was plugged in.
+    inside("modprobe uinput")
+    fake = '''import fcntl, os, struct, time
+f = os.open("/dev/uinput", os.O_WRONLY)
+for how, what in ((0x40045564, 1), (0x40045564, 3), *((0x40045565, k) for k in range(0x130, 0x13c)), *((0x40045567, a) for a in range(6))): fcntl.ioctl(f, how, what)
+os.write(f, struct.pack("80sHHHHi256i", b"Sony Interactive Entertainment DualSense Wireless Controller", 3, 0x54c, 0xce6, 1, 0, *[32767] * 64, *[-32767] * 64, *[0] * 128))
+fcntl.ioctl(f, 0x5501)
+time.sleep(12)
+'''
+    check("No controller" in inside(as_user("lwk controllers")), "without a controller it says so")
+    inside(f"echo {base64.b64encode(fake.encode()).decode()} | base64 -d > /tmp/pad.py; python3 /tmp/pad.py > /tmp/pad.txt 2>&1 &")
+    came = until_true(lambda: "PlayStation 5 controller" in inside(as_user("lwk controllers")), 8)
+    time.sleep(1.5)
+    shot("3-controller")
+    check(came, "a controller is known by its name: " + inside(as_user("lwk controllers") + "; cat /tmp/pad.txt"))
+    check(inside(as_user("sh -c 'test -w /dev/input/js0 && echo yes'")) == "yes", "and games may use it")
+    time.sleep(12)
+
     # A video of your own.
     walls = "/home/lwk/Pictures/Wallpapers"
     inside(as_user(f"mkdir -p {walls}"))

@@ -49,6 +49,7 @@ export const NAMES = {
   find_projects: ['projects in the launcher', 'projects'],
   snap: ['snapping', 'snap windows', 'window snapping'],
   stage: ['stage manager', 'stage'],
+  pads: ['controllers', 'controller', 'gamepad', 'joystick'],
   fps: ['fps', 'fps counter', 'fps in games', 'frame counter', 'frames per second'],
   pip: ['small videos in the corner', 'automatic picture in picture', 'picture in picture'],
   shot_copy: ['copy screenshots', 'copying screenshots'],

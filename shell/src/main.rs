@@ -24,6 +24,7 @@ mod notch;
 mod notices;
 mod oneink;
 mod pace;
+mod pads;
 mod paint;
 mod projects;
 mod reel;

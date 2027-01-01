@@ -78,6 +78,9 @@ xdg-desktop-portal-gtk
 power-profiles-daemon
 upower
 
+# Lets games and Steam use the controllers of all makers
+steam-devices
+
 # More room in the memory, by compressing what is not used right now
 systemd-zram-generator
 

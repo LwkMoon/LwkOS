@@ -213,6 +213,8 @@ pub struct Settings {
     pub stage: bool,
     /// Lwk, who lives on the desktop.
     pub buddy: bool,
+    /// Says which controller was plugged in.
+    pub pads: bool,
     /// How smooth a game runs, in the notch.
     pub fps: bool,
     pub fps_style: frames::Style,
@@ -317,6 +319,7 @@ impl Default for Settings {
             snap: true,
             stage: false,
             buddy: true,
+            pads: true,
             fps: false,
             fps_style: frames::Style::Line,
             pip: true,
@@ -346,7 +349,7 @@ pub const NOTCH_PAGE: usize = 3;
 pub const MORE_PAGE: usize = 4;
 
 /// Every switch: its name in the file, what the panel calls it, and its page.
-pub const SWITCHES: [(&str, &str, usize); 49] = [
+pub const SWITCHES: [(&str, &str, usize); 50] = [
     ("cursor_light", "Light under the cursor", 0),
     ("halo", "Gold halo", 0),
     ("stars", "Stars around the eclipse", 0),
@@ -382,6 +385,7 @@ pub const SWITCHES: [(&str, &str, usize); 49] = [
     ("quiet", "Do not disturb", NOTCH_PAGE),
     ("auto_hide", "Hide it behind windows", NOTCH_PAGE),
     ("fps", "FPS in games", NOTCH_PAGE),
+    ("pads", "Controllers", NOTCH_PAGE),
     ("buddy", "Lwk, the buddy", MORE_PAGE),
     ("day", "Clock and weather on the desktop", MORE_PAGE),
     ("calendar", "Calendar on the desktop", MORE_PAGE),
@@ -481,6 +485,7 @@ impl Settings {
             "buddy" => &mut self.buddy,
             "pip" => &mut self.pip,
             "fps" => &mut self.fps,
+            "pads" => &mut self.pads,
             "pops" => &mut self.pops,
             "notices" => &mut self.notices,
             "quiet" => &mut self.quiet,
@@ -900,6 +905,16 @@ pub fn command(args: &[String]) -> i32 {
             }
         },
         ["windows"] => return windows(),
+        ["controllers"] => {
+            let all = crate::pads::all();
+            for pad in &all {
+                println!("{}{}", pad.name, pad.battery().map_or(String::new(), |p| format!(", {p}%")));
+            }
+            if all.is_empty() {
+                println!("No controller. Plug one in, or connect it with Bluetooth.");
+            }
+            return 0;
+        }
         // Everything at once, for LwkSettings.
         ["json"] => {
             let switches: Vec<_> = SWITCHES.iter().map(|(name, label, _)| serde_json::json!({ "name": name, "label": label })).collect();
@@ -947,7 +962,7 @@ pub fn command(args: &[String]) -> i32 {
         ["reset"] => s = Settings::default(),
         _ => {
             eprintln!(
-                "lwk list\nlwk json\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk color <#6fa8ff>|moon\nlwk icons original|theme\nlwk fps number|line|all\nlwk look save|use|forget <name>\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk power quiet|normal|fast\nlwk rest <minutes>|never\nlwk weather <city>|off\nlwk github <name>|off\nlwk projects <folder> ...\nlwk screens beside|same|other|own\nlwk size <100 to 200>\nlwk store <what to look for>\nlwk settings <what to look for>\nlwk stage\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
+                "lwk list\nlwk json\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk color <#6fa8ff>|moon\nlwk icons original|theme\nlwk fps number|line|all\nlwk controllers\nlwk look save|use|forget <name>\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk power quiet|normal|fast\nlwk rest <minutes>|never\nlwk weather <city>|off\nlwk github <name>|off\nlwk projects <folder> ...\nlwk screens beside|same|other|own\nlwk size <100 to 200>\nlwk store <what to look for>\nlwk settings <what to look for>\nlwk stage\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
                 WORDS.join("|")
             );
             return 2;

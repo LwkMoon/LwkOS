@@ -147,6 +147,20 @@ pub fn blue(c: &mut Canvas, x: f32, y: f32, ink: Color) {
     c.line(&[(x - 3.8, y - 3.6), (x + 3.6, y + 3.6), (x, y + 7.2), (x, y - 7.2), (x + 3.6, y - 3.6), (x - 3.8, y + 3.6)], 1.5, ink);
 }
 
+/// A controller: two grips, a cross and two buttons.
+pub fn pad(c: &mut Canvas, x: f32, y: f32, ink: Color) {
+    let side = |way: f32| {
+        [(0.0, -4.6), (4.6, -5.0), (7.4, -3.0), (8.8, 3.2), (7.6, 5.6), (5.4, 5.0), (3.2, 2.0), (0.0, 2.0)]
+            .map(|(dx, dy)| (x + dx * way, y + dy))
+    };
+    let all: Vec<(f32, f32)> = side(1.0).into_iter().chain(side(-1.0).into_iter().rev()).collect();
+    c.line(&all, 1.5, ink);
+    c.line(&[(x - 5.8, y - 1.6), (x - 2.4, y - 1.6)], 1.3, ink);
+    c.line(&[(x - 4.1, y - 3.3), (x - 4.1, y + 0.1)], 1.3, ink);
+    c.dot(x + 3.0, y - 0.8, 1.0, ink);
+    c.dot(x + 5.4, y - 2.4, 1.0, ink);
+}
+
 pub fn lock(c: &mut Canvas, x: f32, y: f32, ink: Color) {
     c.fill(Rect::new(x - 3.6, y - 0.6, 7.2, 5.4), 1.4, ink);
     c.arc((x, y - 1.4), 2.3, 180.0, 360.0, 1.3, ink);

@@ -30,6 +30,7 @@ use crate::music::{self, Track};
 use crate::notch::{Notch, Pop, Tab};
 use crate::notices::{Said, Voice};
 use crate::pace::Pace;
+use crate::pads::Pads;
 use crate::paint::{Canvas, Rect, Type};
 use crate::projects;
 use crate::screens::{self, Way};
@@ -331,6 +332,7 @@ pub fn run(drive: bool) -> Fallible<()> {
         area: Rect::default(),
         waving: false,
         frames: None,
+        pads: Pads::default(),
         track: None,
         cover: (String::new(), None),
         ears: clips::Ears::new(&globals, &qh),
@@ -601,6 +603,7 @@ struct Shell {
     waving: bool,
     /// Counts while a game fills the screen.
     frames: Option<Frames>,
+    pads: Pads,
     track: Option<Track>,
     /// The address of the last cover from the net, and what was there.
     cover: (String, Option<Arc<Pixmap>>),
