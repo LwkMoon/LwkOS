@@ -36,7 +36,7 @@ if INNER:
                            "-extract", pick("/live/initrd"), "/tmp/initrd"], stderr=subprocess.DEVNULL)
     cmd += ["-kernel", "/tmp/vmlinuz", "-initrd", "/tmp/initrd", "-append",
             # The way into the running system, so tests need nothing in the ISO.
-            "systemd.wants=lwktest.service boot=live components username=lwk hostname=lwkos console=ttyS0 systemd.journald.forward_to_console=1"
+            "systemd.wants=lwktest.service boot=live components username=lwk user-fullname=Moon hostname=lwkos console=ttyS0 systemd.journald.forward_to_console=1"
             # Measures how smooth it is, and moves the dock around for that.
             + (" lwk.drive" if mode == "direct" else "")]
 cmd += ["-cdrom", iso]
@@ -435,7 +435,7 @@ def monitor():
     # Something that keeps one core busy, and something that sleeps.
     inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot -T Busy sh -c 'while :; do :; done'") + " > /dev/null 2>&1 &")
     until_true(lambda: "foot" in there(), 10)
-    inside(as_user("env sleep 4711") + " > /dev/null 2>&1 &")
+    inside("cp /usr/bin/sleep /usr/local/bin/naptime; " + as_user("systemd-run --user -q /usr/local/bin/naptime 4711"))
     time.sleep(2)
     # Back to the front, through the dock's own way.
     inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwkmonitor") + " > /dev/null 2>&1 &")
@@ -455,7 +455,7 @@ def monitor():
     shot("4-nothing")
     for _ in range(4):
         keys("backspace")
-    write("sleep")
+    write("naptime")
     time.sleep(2.5)
     shot("5-search")
     keys("down")
@@ -470,7 +470,7 @@ def monitor():
     keys("up")
     time.sleep(1.5)
     keys("delete")
-    ended = until_true(lambda: inside("pgrep -f 'sleep 4711' | wc -l") == "0", 6)
+    ended = until_true(lambda: inside("pgrep -c -x naptime || true") == "0", 6)
     time.sleep(1)
     shot("7-ended")
     check(ended, "it ends what was picked")
@@ -698,6 +698,11 @@ wait
         shot("12-listens")
         begun = time.time()
         print("      " + speak("wake"))
+        linked = inside(as_user("pw-link -l") + " | grep -A3 -i buddy")
+        print("      his microphone: " + linked.replace("\n", " "))
+        # What he can make out of it, without the microphone in between.
+        for name in ("wake", "talk"):
+            print(f"      {name}: " + inside(as_user(f"/usr/lib/lwkbuddy/whisper-cli -m /home/lwk/.lwkbuddy/ears/words.bin -f /run/share/{name}.wav -nt -np") + " 2>&1 | tail -3", 60).replace("\n", " "))
         check(until_true(seconds, 25), f"his name and a wish, said out loud: {time.time() - begun:.1f} s")
         shot("12-heard")
         time.sleep(6)

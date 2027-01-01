@@ -78,6 +78,11 @@ impl Power {
         if *last == Some(self) || (last.is_none() && self == Power::Normal) {
             return;
         }
+        *last = Some(self);
+        self.set();
+    }
+    /// Right away, whatever it was before.
+    fn set(self) {
         const AT: [&str; 6] = [
             "set-property",
             "org.freedesktop.UPower.PowerProfiles",
@@ -87,7 +92,6 @@ impl Power {
             "s",
         ];
         quiet(Command::new("busctl").args(AT).arg(Self::ALL[self as usize].2));
-        *last = Some(self);
     }
 }
 
@@ -628,7 +632,10 @@ pub fn command(args: &[String]) -> i32 {
             }
         },
         ["power", word] => match Power::parse(word) {
-            Some(p) => s.power = p,
+            Some(p) => {
+                s.power = p;
+                p.set();
+            }
             None => {
                 eprintln!("Power can be quiet, normal or fast.");
                 return 2;

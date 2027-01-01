@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
 cat > /usr/lib/os-release <<END
-PRETTY_NAME="LwkOS (step 0)"
+PRETTY_NAME="LwkOS"
 NAME="LwkOS"
 ID=lwkos
 ID_LIKE=debian
