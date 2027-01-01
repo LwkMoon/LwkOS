@@ -37,8 +37,8 @@ for v in VOICES:
     how = json.load(open("v.json")); rate = how["audio"]["sample_rate"]; s = how["inference"]
     print("==", file, rate, os.path.getsize("v.onnx"), subprocess.run(["sha256sum", "v.onnx", "v.json"], stdout=-1, text=True).stdout.split()[::2], how["espeak"], s, "speakers", how["num_speakers"])
     print("   ", " / ".join(l.strip() for l in open("card") if re.search("icen|URL|ataset|inetun", l)))
-    for kind, by, me in [(a, b, w) for a, b in (("normal", 1.0), ("higher", 1.08), ("cute", 1.17)) for w in ("lowkey",)]:
-        p = subprocess.Popen(["./lwk-voice", "say", "v.onnx", str(s["noise_scale"]), str(s["length_scale"] * by), str(s["noise_w"]), str(by)], stdin=-1, stdout=-1)
+    for kind, by, me, tool in [(a + "-" + k, b, "lowkey", p) for a, b in (("normal", 1.0), ("higher", 1.08), ("cute", 1.17)) for k, p in (("clear", "./lwk-clear"), ("soft", "./lwk-voice"))]:
+        p = subprocess.Popen([tool, "say", "v.onnx", str(s["noise_scale"]), str(s["length_scale"] * by), str(s["noise_w"]), str(by)], stdin=-1, stdout=-1)
         all, t = [], time.time()
         for w in WORDS:
             line = ids(sounds(w.replace("LWK", me), how["espeak"]["voice"]), how["phoneme_id_map"]); p.stdin.write((" ".join(map(str, line)) + "\n").encode()); p.stdin.flush()
