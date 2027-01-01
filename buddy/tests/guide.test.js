@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { LIVE, NAMES, STOPS, beside, calm, gone, keys, look, told } from '../ui/guide.js';
 
 const rest = { screen: [0, 0, 1366, 768], top: 30, dock: [483, 700, 400, 58], notch: [588, 0, 190, 32], open: null, desk: 'a', wide: false, up: true, views: false, windows: [] };
@@ -60,4 +60,15 @@ test('the page only uses parts that are there', () => {
   const page = readFileSync(new URL('../ui/hello.js', import.meta.url), 'utf8') + readFileSync(new URL('../ui/hello.html', import.meta.url), 'utf8');
   const program = readFileSync(new URL('../src/hello.rs', import.meta.url), 'utf8');
   for (const [, name] of page.matchAll(/invoke\('(\w+)'/g)) assert.ok(program.includes(`"${name}"`), name);
+});
+
+// KWin asks the first menu entry it finds for his program what he may do.
+test('every menu entry of his lets him see and use the mouse', () => {
+  const folder = new URL('../data/', import.meta.url);
+  for (const file of readdirSync(folder).filter((f) => f.endsWith('.desktop'))) {
+    const text = readFileSync(new URL(file, folder), 'utf8');
+    if (!/^Exec=(?:\/usr\/bin\/)?lwkbuddy/m.test(text)) continue;
+    assert.match(text, /^X-KDE-DBUS-Restricted-Interfaces=.*ScreenShot2/m, file);
+    assert.match(text, /^X-KDE-Wayland-Interfaces=.*fake_input/m, file);
+  }
 });

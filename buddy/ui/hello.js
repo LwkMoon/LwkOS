@@ -12,6 +12,7 @@ function el(tag, more = {}, ...inside) {
   return e;
 }
 const button = (text, onclick, className = '') => el('button', { className, onclick }, text);
+const note = (text) => { invoke('note', { text }).catch(() => {}); };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -207,8 +208,8 @@ async function tour(i, by = 1, only = null) {
   if (old) card.classList.remove('in');
 
   let was = '', yes = false, yesAt = 0;
-  console.info(`at ${stop.id}`);
-  const note = {};
+  note(`at ${stop.id}`);
+  const kept = {};
   const lay = (s) => {
     const spot = stop.spot?.(s) ?? null, [W, H] = screen(), [w, h] = [card.offsetWidth, card.offsetHeight];
     // What opened needs the room: the card waits at the side.
@@ -216,7 +217,7 @@ async function tour(i, by = 1, only = null) {
     const key = JSON.stringify([spot, x, y, aside, gone(s), yes]);
     if (key === was) return;
     was = key;
-    console.info(`card ${x} ${y} ${w} ${h}`);
+    note(`card ${x} ${y} ${w} ${h}`);
     document.body.classList.toggle('leaves', gone(s));
     shine(yes ? null : spot, aside || yes ? 'calm' : '');
     Object.assign(card.style, { left: `${x}px`, top: `${y}px` });
@@ -229,9 +230,9 @@ async function tour(i, by = 1, only = null) {
     await wait(220);
     const s = await state();
     if (mine !== round) return;
-    if (!yes && stop.did?.(before, s, note)) {
+    if (!yes && stop.did?.(before, s, kept)) {
       yes = true; yesAt = Date.now();
-      console.info(`did ${stop.id}`);
+      note(`did ${stop.id}`);
       box.className = 'turnbox yes row';
       box.replaceChildren(el('span', { className: 'tick' }, '\u2713'), el('b', {}, 'That\'s it!'));
       him.cheer();

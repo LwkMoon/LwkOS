@@ -183,6 +183,13 @@ fn ask(name: &str, args: &Value) -> Result<Value, String> {
             let good = WORDS.iter().any(|(word, n)| words.first() == Some(word) && words.len() == n + 1) && words.iter().all(|w| fine(w));
             if good { Ok(json!(pc::said("lwk", &words).is_some())) } else { Err("not one of its words".into()) }
         }
+        // What it is at, for the tests.
+        "note" => {
+            if std::env::var_os("LWK_TALK").is_some() {
+                eprintln!("{}", args["text"].as_str().unwrap_or(""));
+            }
+            Ok(Value::Null)
+        }
         "open" => match APPS.iter().find(|a| args["app"] == **a) {
             Some(app) => Ok(json!(pc::run(&mut Command::new(app)))),
             None => Err("not one of its apps".into()),
@@ -201,7 +208,8 @@ fn now(views: bool) -> Value {
     if !all.is_object() {
         all = json!({});
     }
-    all["windows"] = read("lwkos-windows.json");
+    let front = all["front"].take();
+    all["windows"] = if front.is_object() { json!([front]) } else { json!([]) };
     // Asking KWin costs a moment, so only while it matters.
     all["views"] = json!(views && glance());
     all

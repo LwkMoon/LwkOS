@@ -95,6 +95,28 @@ function clearDock(window) {
     put(window, at.x, all.y + Math.max(0, (free - height) / 2), at.width, height);
 }
 
+// The screen has less room than before: everything got larger, or another screen was unplugged.
+// What sticks out comes back in.
+function fit(window) {
+    if (!window.normalWindow || !window.moveable || !window.resizeable || window.fullScreen || window.minimized || isSmall(window)) {
+        return;
+    }
+    const all = room(window), at = window.frameGeometry;
+    const width = Math.min(at.width, all.width), height = Math.min(at.height, all.height);
+    const x = Math.min(Math.max(at.x, all.x), all.x + all.width - width), y = Math.min(Math.max(at.y, all.y), all.y + all.height - height);
+    // One that fills the screen is taken care of already.
+    if ((x !== at.x || y !== at.y || width !== at.width || height !== at.height) && at.width < all.width + 400) {
+        put(window, x, y, width, height);
+    }
+}
+
+// The bar and the dock take their places a moment later.
+const later = new QTimer();
+later.singleShot = true;
+later.interval = 700;
+later.timeout.connect(() => workspace.windowList().forEach(fit));
+workspace.virtualScreenSizeChanged.connect(() => later.start());
+
 workspace.windowList().forEach(watch);
 workspace.windowAdded.connect(window => {
     watch(window);

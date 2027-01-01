@@ -100,7 +100,8 @@ impl Shell {
 
     /// Writes down where the dock, the bar and the notch are, if that has changed.
     pub(super) fn tell_buddy(&mut self) {
-        if !self.settings.buddy || !self.back.ready() || !self.bar.ready() {
+        // The guide needs it too, also when he is switched off.
+        if !self.back.ready() || !self.bar.ready() {
             return;
         }
         let info = self.main.as_ref().and_then(|o| self.outputs.info(o));
@@ -126,9 +127,14 @@ impl Shell {
             None => None,
         };
         let up = self.sunk.to == 0.0;
+        // The window in front, without its title.
+        let front = self.windows.iter().find(|w| w.about.shown() && w.about.active()).map(|w| {
+            let (x, y, w, h, app) = (w.about.at.0, w.about.at.1, w.about.at.2, w.about.at.3, &w.about.app);
+            serde_json::json!({"app": app, "x": x, "y": y, "width": w, "height": h, "front": true})
+        });
         let now = serde_json::json!({
             "screen": [x, y, w, h], "top": top, "dock": dock, "notch": notch,
-            "open": open, "desk": self.desk, "wide": self.aside, "up": up,
+            "open": open, "desk": self.desk, "wide": self.aside, "up": up, "front": front,
         });
         let now = now.to_string();
         if now == self.buddy.told {

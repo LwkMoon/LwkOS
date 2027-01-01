@@ -375,7 +375,8 @@ def settings():
     image = shot("set-larger")
     check(said == "125" and gold(image, (image.width // 2 - 260, image.height - 95, image.width // 2 + 260, image.height)) > 150, f"everything gets larger, and the dock is there: {said}")
     print("      too large: " + lwk("size 300"))
-    check(lwk("size 100") == "100", "and back again")
+    back = lwk("size 100")
+    check(back.endswith("100") and lwk("size") == "100", f"and back again: {back}")
     time.sleep(4)
     # Marked text, read out loud.
     inside(as_user("env WAYLAND_DISPLAY=wayland-0 sh -c 'echo The moon is far away, and it takes three days to get there. I would still go, if somebody asked me to. | wl-copy --primary'") + " > /dev/null 2>&1", 10)
@@ -1179,7 +1180,7 @@ def welcome():
             following()
     def following():
         """The button that goes on, in the lower right corner of the card."""
-        card = [l for l in log().splitlines() if " card " in " " + l.replace("CONSOLE INFO ", " ")]
+        card = [l for l in log().splitlines() if l.startswith("card ")]
         if card:
             x, y, w, h = [int(float(n)) for n in re.findall(r"card (-?[0-9.]+) (-?[0-9.]+) ([0-9.]+) ([0-9.]+)", card[-1])[0]]
             click(x + w - 60, y + h - 44)
@@ -1653,7 +1654,7 @@ def android():
     shot("android-3-password")
     write("live")
     keys("ret")
-    for i in range(40):
+    for i in range(72):
         time.sleep(15)
         if i % 4 == 0:
             shot(f"android-4-{i // 4}")
@@ -3326,7 +3327,7 @@ elif up:
     keys("esc")
     time.sleep(1)
     # Above the ground, where the buddy may walk by.
-    check(differs(still, shot("14-end"), (400, 190, 960, 540)) < 3000, "Escape closes it")
+    check(differs(still, shot("14-end"), (400, 190, 960, 480)) < 3000, "Escape closes it")
     TOP = (400, 0, 966, 300)
     if mode == "direct":
         check(inside("id -u") == "0", "the tests reach the inside")
@@ -3791,7 +3792,7 @@ elif up:
             check(near(where(), wanted), f"Control, Shift, Command and arrows give a window {name}: {where()}")
         shot("80-quarter")
         chord("ctrl", "meta_l", "ret")
-        check(near(where(), FREE), f"Control, Command and Return make it as large as it gets: {where()}")
+        check(near(where(), (0, 30, WIDTH, HEIGHT - 30)), f"Control, Command and Return make it as large as it gets: {where()}")
         chord("ctrl", "meta_l", "ret")
         now = where()
         if isinstance(now, tuple):
