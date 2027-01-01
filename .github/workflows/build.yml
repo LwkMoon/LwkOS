@@ -60,7 +60,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [direct, screens, buddy, hands, monitor, store, files, android, repair, install, install-bios, bios, uefi]
+        mode: [direct, screens, buddy, hands, monitor, store, files, android, looks, repair, install, install-bios, bios, uefi]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8

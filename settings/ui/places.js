@@ -7,7 +7,15 @@ const own = (kind, label, more = '') => ({ kind, label, more });
 
 export const PLACES = [
   { id: 'look', name: 'Look', icon: 'M12 3a9 9 0 109 9 7 7 0 01-9-9z', about: 'The picture behind everything, and the glass in front of it.', groups: [
-    ['Wallpaper', [own('walls', 'Wallpaper', 'background picture photo')]],
+    ['Wallpaper', [
+      own('walls', 'Wallpaper', 'background picture photo video'),
+      on('live', 'The eclipse breathes, its stars twinkle, and now and then one falls. Over a picture gold dust drifts, and a video plays. It stands still on battery and behind a window that fills the screen.'),
+    ]],
+    ['Color', [
+      own('color', 'Color', 'accent theme gold blue red pink purple silver maker'),
+      one('icons', 'App icons', [['original', 'Original'], ['theme', 'In the theme']], 'As their makers drew them, or as signs in the color you picked.'),
+    ]],
+    ['Your looks', [own('looks', 'Your looks', 'theme maker save preset color glass wallpaper')]],
     ['Glass', [
       one('glass', 'Glass', [['bend', 'Bends'], ['frost', 'Frosted'], ['solid', 'Solid']], 'Bending looks best. Solid costs the least battery.'),
       on('halo', 'A soft light around the dock, the notch and windows.'),
@@ -106,6 +114,11 @@ export const PLACES = [
   ] },
   { id: 'private', name: 'Privacy', icon: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z', about: 'LwkOS has no account, and nothing is counted or sent home.', groups: [
     ['', [on('watch', 'Gold in the menu bar, with the name of the app.')]],
+    ['What apps may do', [
+      own('allowed', 'App permissions', 'camera microphone internet files sandbox allow block flatpak'),
+      { kind: 'fact', label: 'When it counts', more: 'An app that is open follows the next time you start it. Gold is allowed. A file you pick yourself in its window always opens.' },
+      { kind: 'fact', label: 'Android apps', more: 'Android asks you itself, the first time an app wants something. Hold the app there to change it.' },
+    ]],
     ['What goes to the internet, and when', [
       { kind: 'fact', label: 'The weather', more: 'The place you typed, to open-meteo.com. Nothing until there is one.' },
       { kind: 'fact', label: 'Your builds', more: 'The name you typed, to api.github.com. Nothing until there is one.' },
@@ -158,6 +171,32 @@ export function day(id) {
   const [, y, m, d, h, min] = /^(\d{4})-(\d\d)-(\d\d)_(\d\d)-(\d\d)/.exec(id) ?? [];
   if (!y) return id;
   return `${Number(d)} ${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][m - 1]}, ${h}:${min}`;
+}
+
+/** Colors to start from. The first is the one LwkOS comes with. */
+export const INKS = [['Gold Moon', ''], ['Harvest moon', '#f0803c'], ['Blood moon', '#e8594f'], ['Rose moon', '#f08bb4'], ['Violet hour', '#a98bff'], ['Blue hour', '#6fa8ff'], ['Silver', '#c9cdd6']];
+
+/** A color of the rainbow that looks good on black: 0 and 360 are red. */
+export function rainbow(turn) {
+  const h = ((turn % 360) + 360) % 360, s = 0.86, l = 0.68, a = s * Math.min(l, 1 - l);
+  const part = (n) => { const k = (n + h / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); };
+  return `#${part(0)}${part(8)}${part(4)}`;
+}
+
+/** Where a color lies in the rainbow, or null for a gray one. */
+export function turnOf(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255), most = Math.max(r, g, b), d = most - Math.min(r, g, b);
+  if (!(d > 0.02)) return null;
+  const h = most === r ? ((g - b) / d) % 6 : most === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return Math.round((h * 60 + 360) % 360);
+}
+
+/** What an app may do, in a sentence. Files are named, the rest speaks for itself. */
+export function told(app, names) {
+  const on = app.may.filter((m) => m.on), off = app.may.filter((m) => !m.on);
+  const list = (all) => all.map((m) => (m.what === 'files' && m.more ? m.more : names[m.what].toLowerCase())).join(', ');
+  if (!on.length) return 'All of it is switched off.';
+  return `May use: ${list(on)}.${off.length ? ` Not: ${list(off)}.` : ''}`;
 }
 
 /** How long ago something was, from seconds. */

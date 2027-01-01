@@ -100,7 +100,7 @@ static TOOLS: [Tool; 18] = [
         Kind::Use,
         false,
         "Changes how the desktop is set. \"list\" tells all switches and how they are. Then \"on night\" or \"off notch\" turns one. Also: glass bend, \
-         glass frost, glass solid, power quiet, power normal, power fast, lock, record, brighter, darker, settings, store <app>, weather <city>.",
+         glass frost, glass solid, power quiet, power normal, power fast, color #6fa8ff (the color of everything, color moon is gold again), icons theme, icons original, lock, record, brighter, darker, settings, store <app>, weather <city>.",
         &[("words", "string", true, "like on stage")],
     ),
     tool(

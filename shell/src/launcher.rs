@@ -253,7 +253,7 @@ pub fn icon_on_tile(c: &mut Canvas, font: &Type, shelf: &Shelf, id: &str, name: 
 
 /// Leaves the tiles and names of the apps for LwkSwitcher, which is a part of
 /// KWin and could not draw them the same way.
-pub fn leave_tiles(shelf: &Shelf) {
+pub fn leave_tiles(shelf: &Shelf, again: bool) {
     let Some(folder) = std::env::var_os("XDG_RUNTIME_DIR").map(|d| std::path::PathBuf::from(d).join("lwkos")) else { return };
     if std::fs::create_dir_all(&folder).is_err() {
         return;
@@ -262,7 +262,7 @@ pub fn leave_tiles(shelf: &Shelf) {
     for app in &shelf.apps {
         for key in tile_keys(&app.id, &app.class) {
             let tile = folder.join(format!("{key}.png"));
-            if tile.exists() {
+            if tile.exists() && !again {
                 continue;
             }
             let font = font.get_or_insert_with(Type::load);

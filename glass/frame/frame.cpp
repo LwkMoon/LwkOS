@@ -7,6 +7,8 @@
 #include <QImage>
 #include <QPainter>
 #include <QPainterPath>
+#include <QSettings>
+#include <QStandardPaths>
 
 #include <algorithm>
 #include <cmath>
@@ -29,10 +31,25 @@ constexpr int Reach = 44;
 const QColor Page(0x0b, 0x0a, 0x09);
 const QColor Card(0x16, 0x14, 0x12);
 const QColor Line(0x2c, 0x27, 0x20);
-const QColor Gold(0xe9, 0xa2, 0x3d);
-const QColor Amber(0xf4, 0xc8, 0x77);
-const QColor Cream(0xff, 0xe3, 0xb0);
+// These three can be picked. LwkShell leaves them in the folder of the session.
+QColor Gold(0xe9, 0xa2, 0x3d);
+QColor Amber(0xf4, 0xc8, 0x77);
+QColor Cream(0xff, 0xe3, 0xb0);
 const QColor Dim(0x9c, 0x9c, 0xa3);
+
+static void dress()
+{
+    const QSettings look(QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + QStringLiteral("/lwkos/look.ini"), QSettings::IniFormat);
+    const auto read = [&look](const QString &name, QColor &color) {
+        const QColor picked(QLatin1Char('#') + look.value(name).toString());
+        if (picked.isValid()) {
+            color = picked;
+        }
+    };
+    read(QStringLiteral("gold"), Gold);
+    read(QStringLiteral("amber"), Amber);
+    read(QStringLiteral("cream"), Cream);
+}
 
 Frame::Frame(QObject *parent, const QVariantList &args)
     : Decoration(parent, args)
@@ -63,7 +80,13 @@ bool Frame::init()
         shade();
         update();
     });
+    dress();
     const auto s = settings();
+    connect(s.get(), &KDecoration3::DecorationSettings::reconfigured, this, [this] {
+        dress();
+        shade();
+        update();
+    });
     connect(s.get(), &KDecoration3::DecorationSettings::decorationButtonsLeftChanged, this, again, Qt::QueuedConnection);
     connect(s.get(), &KDecoration3::DecorationSettings::decorationButtonsRightChanged, this, again, Qt::QueuedConnection);
 
@@ -175,7 +198,13 @@ static qreal fade(qreal distance, qreal reach)
 void Frame::shade()
 {
     static std::shared_ptr<KDecoration3::DecorationShadow> made[2];
+    static QColor light;
     const int on = window()->isActive() ? 1 : 0;
+    if (light != Gold) {
+        made[0].reset();
+        made[1].reset();
+        light = Gold;
+    }
     if (!made[on]) {
         const int middle = 2 * int(Round) + 2;
         const int side = 2 * Reach + middle;

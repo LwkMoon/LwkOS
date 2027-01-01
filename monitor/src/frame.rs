@@ -4,12 +4,16 @@
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use serde_json::{Value, json};
+use std::cell::Cell;
 use std::sync::{Mutex, PoisonError};
 use std::{env, process::Command, thread, time::Duration};
 use webkit2gtk::{
     SecurityManagerExt, SettingsExt, URISchemeRequest, URISchemeRequestExt, UserContentManager, UserContentManagerExt, WebContext,
     WebContextExt, WebView, WebViewExt,
 };
+
+#[path = "../../shell/src/tint.rs"]
+mod tint;
 
 /// The file, and what kind it is.
 pub type Picture = (Vec<u8>, &'static str);
@@ -103,6 +107,7 @@ fn build(app: &gtk::Application, frame: &'static Frame) {
                 Err(e) => (false, json!(e)),
             };
             if let Some(view) = answers.upgrade() {
+                follow(&view);
                 let script = format!("window.lwk.answer({id},{good},{})", safe(&value));
                 view.evaluate_javascript(&script, None, None, gio::Cancellable::NONE, |_| {});
             }
@@ -130,8 +135,27 @@ fn build(app: &gtk::Application, frame: &'static Frame) {
         });
         glib::Propagation::Stop
     });
+    let seen = view.downgrade();
+    window.connect_focus_in_event(move |_, _| {
+        if let Some(view) = seen.upgrade() {
+            follow(&view);
+        }
+        glib::Propagation::Proceed
+    });
     window.show_all();
     view.grab_focus();
+}
+
+/// Another color was picked while the window is open: the page reads its styles again.
+fn follow(view: &WebView) {
+    thread_local!(static WORN: Cell<Option<tint::Ink>> = Cell::new(tint::chosen()));
+    let now = tint::chosen();
+    if WORN.replace(now) == now {
+        return;
+    }
+    let name = now.map_or_else(|| "moon".into(), tint::hex);
+    let script = format!("for (const l of document.querySelectorAll('link[rel=stylesheet]')) l.href = l.href.split('?')[0] + '?{name}'");
+    view.evaluate_javascript(&script, None, None, gio::Cancellable::NONE, |_| {});
 }
 
 /// JSON is also a value in JavaScript, except that these two end a line there.
@@ -160,9 +184,20 @@ fn serve(request: &URISchemeRequest, frame: &Frame) {
                 Some("css") => "text/css",
                 _ => "text/javascript",
             };
-            let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from_static(bytes));
+            let bytes = worn(name, bytes);
+            let stream = gio::MemoryInputStream::from_bytes(&bytes);
             request.finish(&stream, bytes.len() as i64, Some(kind));
         }
         None => request.finish_error(&mut glib::Error::new(gio::IOErrorEnum::NotFound, "not here")),
+    }
+}
+
+/// A style or a graph in the color that was picked. Other scripts are left alone: in
+/// LwkSettings they have the colors to pick from.
+fn worn(name: &str, bytes: &'static [u8]) -> glib::Bytes {
+    let accent = tint::chosen().filter(|_| !name.ends_with(".js") || name == "graph.js");
+    match (accent, std::str::from_utf8(bytes)) {
+        (Some(accent), Ok(text)) => glib::Bytes::from_owned(tint::dress(text, accent).into_bytes()),
+        _ => glib::Bytes::from_static(bytes),
     }
 }

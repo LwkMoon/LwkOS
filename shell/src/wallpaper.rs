@@ -1,10 +1,14 @@
 //! The eclipse, painted and not stored, so it fits every screen.
 
+use crate::theme;
+
 /// Fills `out` with blue, green, red and alpha.
 pub fn eclipse(out: &mut [u8], width: usize, height: usize, stars: bool) {
     let (w, h) = (width as f32, height as f32);
     let r = h * 0.21;
     let (cx, cy) = (w * 0.5, h * 0.42);
+    let [red, green, blue] = theme::turned(theme::AMBER).map(f32::from);
+    let light = [blue, green, red];
     // Every pixel gets its distance to the moon and the side it lies on.
     for (i, px) in out.chunks_exact_mut(4).enumerate() {
         let (x, y) = ((i % width) as f32, (i / width) as f32);
@@ -21,7 +25,6 @@ pub fn eclipse(out: &mut [u8], width: usize, height: usize, stars: bool) {
         };
         let grain = (noise(i as u32) - 0.5) * 0.9;
         let base = if away > 0.0 { [9.0, 10.0, 11.0] } else { [6.0, 6.0, 7.0] };
-        let light = [0x77 as f32, 0xC8 as f32, 0xF4 as f32];
         for k in 0..3 {
             px[k] = (base[k] + light[k] * glow + grain).clamp(0.0, 255.0) as u8;
         }

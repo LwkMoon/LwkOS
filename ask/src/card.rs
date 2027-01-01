@@ -1,5 +1,6 @@
 //! The look of every small window here: a dark card with the eclipse on it, over the dimmed screen.
 
+use crate::tint;
 use gtk::gdk::keys::constants::Escape;
 use gtk::prelude::*;
 use gtk::{Align, Orientation, glib};
@@ -41,7 +42,8 @@ pub struct Card {
 /// Escape and the left button end the program with 1.
 pub fn card(what: &str, who: &str, no: &str, yes: &str) -> Card {
     let css = gtk::CssProvider::new();
-    if let (Ok(()), Some(screen)) = (css.load_from_data(LOOK.as_bytes()), gtk::gdk::Screen::default()) {
+    let look = tint::chosen().map_or_else(|| LOOK.to_string(), |accent| tint::dress(LOOK, accent));
+    if let (Ok(()), Some(screen)) = (css.load_from_data(look.as_bytes()), gtk::gdk::Screen::default()) {
         gtk::StyleContext::add_provider_for_screen(&screen, &css, gtk::STYLE_PROVIDER_PRIORITY_USER);
     }
     let window = gtk::Window::new(gtk::WindowType::Toplevel);

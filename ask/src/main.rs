@@ -8,6 +8,9 @@ mod card;
 mod open;
 mod window;
 
+#[path = "../../shell/src/tint.rs"]
+mod tint;
+
 use futures_channel::oneshot;
 use serde_json::json;
 use std::collections::HashMap;

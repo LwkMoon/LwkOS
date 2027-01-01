@@ -1,13 +1,16 @@
 //! Pictures from files: app icons and wallpapers.
 
 use crate::apps::{self, App, data};
+use crate::oneink;
 use crate::projects;
-use crate::settings::Settings;
+use crate::reel;
+use crate::settings::{Icons, Settings};
+use crate::theme::{self, CREAM, GOLD};
 use image::{DynamicImage, ImageReader, imageops::FilterType};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
-use tiny_skia::{IntSize, Pixmap, Transform};
+use tiny_skia::{FilterQuality, IntSize, Pixmap, PixmapPaint, Transform};
 
 /// Large enough for a swollen icon on a screen with double scale.
 const SIDE: u32 = 128;
@@ -27,11 +30,29 @@ impl Shelf {
     /// Takes a moment, so it runs on a thread of its own.
     pub fn read() -> Self {
         let apps = apps::installed();
-        let icons = apps.iter().filter_map(|a| Some((a.id.clone(), load(&find(&a.icon)?)?))).collect();
         let settings = Settings::load();
+        let icon = |a: &App| {
+            let map = load(&find(&a.icon)?)?;
+            let map = if settings.icons == Icons::Theme { in_theme(&map).unwrap_or(map) } else { map };
+            Some((a.id.clone(), map))
+        };
+        let icons = apps.iter().filter_map(icon).collect();
         let projects = if settings.find_projects { projects::find(&settings.projects) } else { Vec::new() };
         Self { apps, icons, projects }
     }
+}
+
+/// The sign of an app in the color of LwkOS, as large as the others.
+fn in_theme(map: &Pixmap) -> Option<Pixmap> {
+    let mut own = map.clone();
+    let (l, t, r, b) = oneink::paint(own.data_mut(), map.width() as usize, [0xB87422, GOLD, CREAM].map(theme::turned))?;
+    let (w, h) = ((r - l) as f32, (b - t) as f32);
+    let mut out = Pixmap::new(SIDE, SIDE)?;
+    let scale = 0.86 * SIDE as f32 / w.max(h);
+    let at = Transform::from_translate(-(l as f32) - w / 2.0, -(t as f32) - h / 2.0).post_scale(scale, scale);
+    let paint = PixmapPaint { quality: FilterQuality::Bicubic, ..PixmapPaint::default() };
+    out.draw_pixmap(0, 0, own.as_ref(), &paint, at.post_translate(SIDE as f32 / 2.0, SIDE as f32 / 2.0), None);
+    Some(out)
 }
 
 /// An icon by its name. `extra` is a folder of the app itself, or empty.
@@ -138,7 +159,7 @@ pub fn wallpapers() -> Vec<PathBuf> {
         let mut here: Vec<PathBuf> = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
         here.retain(|p| {
             let end = p.extension().and_then(|e| e.to_str()).unwrap_or_default().to_lowercase();
-            ["jpg", "jpeg", "png"].contains(&end.as_str())
+            ["jpg", "jpeg", "png"].contains(&end.as_str()) || reel::is_film(p)
         });
         here.sort();
         list.extend(here);
@@ -187,6 +208,22 @@ mod tests {
         fs::write(&png, "no picture").unwrap();
         assert!(load(&png).is_none());
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_sign_in_the_theme_fills_its_place() {
+        let mut map = Pixmap::new(64, 64).unwrap();
+        map.fill(tiny_skia::Color::from_rgba8(88, 101, 242, 255));
+        let white = tiny_skia::Rect::from_xywh(24.0, 28.0, 16.0, 8.0).unwrap();
+        let mut ink = tiny_skia::Paint::default();
+        ink.set_color_rgba8(255, 255, 255, 255);
+        map.fill_rect(white, &ink, Transform::identity(), None);
+        let out = in_theme(&map).unwrap();
+        assert_eq!(out.pixel(64, 20).unwrap().alpha(), 0);
+        let mid = out.pixel(64, 64).unwrap();
+        assert!(mid.alpha() == 255 && mid.red() > mid.blue());
+        assert!(out.pixel(14, 64).unwrap().alpha() > 200 && out.pixel(4, 64).unwrap().alpha() == 0);
+        assert!(in_theme(&Pixmap::new(8, 8).unwrap()).is_none());
     }
 
     #[test]

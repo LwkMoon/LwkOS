@@ -1,5 +1,5 @@
 import { invoke } from './host.js';
-import { PLACES, ago, day, find, hour, long, room } from './places.js';
+import { INKS, PLACES, ago, day, find, hour, long, rainbow, room, told, turnOf } from './places.js';
 
 const $ = (id) => document.getElementById(id);
 const page = $('page'), search = $('find').querySelector('input');
@@ -48,7 +48,7 @@ function once(name) {
 // ---- Rows --------------------------------------------------------------------
 
 const line = (row, control, tall = false) => el('div', { cls: tall ? 'line tall' : 'line' },
-  el('div', {}, el('b', {}, label(row)), row.more && !['walls', 'about', 'news', 'older', 'backup', 'copies', 'versions', 'printers', 'used', 'tidy', 'large', 'hours', 'warmth', 'zone', 'size', 'layouts', 'projects', 'touchpad', 'mouse'].includes(row.kind) ? el('p', {}, row.more) : ''), control ?? '');
+  el('div', {}, el('b', {}, label(row)), row.more && !['walls', 'about', 'news', 'older', 'backup', 'copies', 'versions', 'printers', 'used', 'tidy', 'large', 'hours', 'warmth', 'zone', 'size', 'allowed', 'color', 'looks', 'layouts', 'projects', 'touchpad', 'mouse'].includes(row.kind) ? el('p', {}, row.more) : ''), control ?? '');
 const toggle = (name, on, change) => el('button', { cls: 'toggle', role: 'switch', 'aria-checked': String(!!on), 'aria-label': name, 'data-key': name, onclick: () => change(!on) });
 const choose = (name, options, now, change) => el('div', { cls: 'pickone', role: 'radiogroup', 'aria-label': name },
   options.map(([value, word]) => el('button', { role: 'radio', 'aria-checked': String(value === now), 'data-key': `${name} ${value}`, onclick: () => value !== now && change(value) }, word)));
@@ -98,11 +98,32 @@ const ROWS = {
     const now = desk.settings.wallpaper;
     const first = desk.walls[0]?.path;
     const button = (text, on, words, look) => el('button', { role: 'radio', 'aria-checked': String(on), 'aria-label': text, 'data-key': `wall ${text}`, onclick: () => lwk('wallpaper', words), cls: look ? null : 'dark' }, look, el('span', {}, text));
-    const file = el('input', { type: 'file', accept: 'image/jpeg,image/png', hidden: true, onchange: (e) => add(e.target.files[0]) });
+    const file = el('input', { type: 'file', accept: 'image/jpeg,image/png,video/mp4,video/webm,video/x-matroska', hidden: true, onchange: (e) => add(e.target.files[0]) });
     return el('div', { cls: 'line tall' }, el('div', { cls: 'walls', role: 'radiogroup', 'aria-label': 'Wallpaper' },
       desk.walls.map((w, i) => button(w.name, now === w.path || (now === '' && w.path === first), w.path, el('img', { src: `icon/${i}`, alt: '', loading: 'lazy' }))),
       button('Eclipse', now === 'eclipse', 'eclipse', null),
-      el('button', { cls: 'add', 'data-key': 'add wall', onclick: () => file.click() }, icon('M12 5v14M5 12h14'), 'Your own picture')), file);
+      el('button', { cls: 'add', 'data-key': 'add wall', onclick: () => file.click() }, icon('M12 5v14M5 12h14'), 'Your own picture or video')), file);
+  },
+  color: () => {
+    const now = desk.settings.accent, own = now && !INKS.some(([, c]) => c === now);
+    const typed = (v) => (/^#?[0-9a-f]{6}$/i.test(v) ? lwk('color', v.startsWith('#') ? v : `#${v}`) : (say('Write it like #6fa8ff.'), draw()));
+    return [
+      el('div', { cls: 'line tall' }, el('div', {}, el('b', {}, 'Color'), el('p', {}, 'It takes the place of gold everywhere: the dock, the notch, windows, the lock screen and all Lwk apps. Some follow when they are opened again.')),
+        el('div', { cls: 'inks', role: 'radiogroup', 'aria-label': 'Color' }, INKS.map(([name, c]) => el('button', { role: 'radio', 'aria-checked': String(c === now), 'data-key': `ink ${name}`, onclick: () => lwk('color', c || 'moon') }, el('i', { style: `--ink: ${c || 'hsl(35 80% 58%)'}` }), el('span', {}, name))))),
+      line({ label: 'Your own', more: own ? `This one is ${now}.` : 'Slide, or write the code of a color.' }, el('div', { cls: 'chips', style: 'align-items: center; flex-wrap: nowrap' },
+        slide('Your own color', 0, 359, 1, turnOf(now || '#eaa23e') ?? 0, (v) => lwk('color', rainbow(v)), 'rainbow'), write('Code of the color', now, '#6fa8ff', typed, 'when code'))),
+    ];
+  },
+  looks: () => {
+    const mine = desk.settings.looks ?? [];
+    const keep = el('input', { type: 'text', cls: 'word', placeholder: 'A name for it', maxlength: 30, spellcheck: 'false', autocomplete: 'off', 'aria-label': 'A name for this look', 'data-key': 'look name' });
+    const save = () => { const name = keep.value.trim().replace(/\s+/g, ' '); if (name) { keep.value = ''; lwk('look', 'save', ...name.split(' ')); } };
+    keep.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
+    return [
+      ...mine.map((l) => el('div', { cls: 'line' }, el('i', { cls: 'ink', style: `--ink: ${l.accent || 'hsl(35 80% 58%)'}` }), el('div', { style: 'flex: 1' }, el('b', {}, l.name)),
+        el('div', { cls: 'chips' }, el('button', { cls: 'act', 'data-key': `wear ${l.name}`, onclick: () => lwk('look', 'use', ...l.name.split(' ')) }, 'Use'), el('button', { cls: 'act', 'data-key': `drop ${l.name}`, onclick: () => ask(`Delete ${l.name}?`, 'What you see now stays. Only the saved look goes.', 'Delete', () => lwk('look', 'forget', ...l.name.split(' '))) }, 'Delete')))),
+      line({ label: 'Save how it looks now', more: 'The color, icons, glass, wallpaper, halo and stars, under one name.' }, el('div', { cls: 'chips', style: 'flex-wrap: nowrap' }, keep, el('button', { cls: 'act', 'data-key': 'save look', onclick: save }, 'Save'))),
+    ];
   },
   city: (row) => line(row, write(row.label, desk.settings.place?.name ?? '', 'None', (v) => lwk('weather', ...(v ? v.split(/\s+/) : ['off'])))),
   github: (row) => line(row, write(row.label, desk.settings.github, 'None', (v) => lwk('github', v || 'off'))),
@@ -215,6 +236,17 @@ const ROWS = {
       name === it.first ? '' : el('button', { cls: 'act', 'data-key': `first ${name}`, onclick: () => does('first', name) }, 'Pick first'),
       el('button', { cls: 'act', 'data-key': `test ${name}`, onclick: () => does('test', name) }, 'Test page'))));
   },
+  allowed: () => {
+    const it = once('allowed');
+    if (!it) return line({ label: 'Looking' });
+    const NAMES = { internet: 'Internet', sound: 'Sound and microphone', devices: 'Camera and devices', files: 'Your files' };
+    const does = (id, what, on) => learn('allowed', 'allow', { id, what, on });
+    const open = it.open.length ? [line({ label: it.open.join(', '), more: 'Came straight from the makers and can do what you can do. Flatpak does not guard these, so there is nothing to switch off.' })] : [];
+    if (!it.apps.length) return [line({ label: 'No apps yet', more: 'What you get from LwkStore shows up here, with what it may do.' }), ...open];
+    return [...it.apps.map((app) => el('div', { cls: 'line tall' },
+      el('div', {}, el('b', {}, app.name), el('p', {}, app.may.length ? told(app, NAMES) : 'Asks for nothing. It cannot go online, hear you or open your files by itself.')),
+      app.may.length ? el('div', { cls: 'chips', role: 'group', 'aria-label': app.name }, app.may.map((m) => el('button', { cls: 'may', role: 'switch', 'aria-checked': String(m.on), 'data-key': `${app.id} ${m.what}`, onclick: () => does(app.id, m.what, !m.on) }, NAMES[m.what]))) : '')), ...open];
+  },
   used: () => {
     const it = once('space');
     if (!it) return line({ label: 'Counting', more: 'With many files this takes a moment.' });
@@ -259,7 +291,7 @@ setInterval(async () => {
 
 async function add(file) {
   if (!file) return;
-  if (file.size > 40e6) return say('That picture is larger than 40 MB.');
+  if (file.size > 80e6) return say('That one is larger than 80 MB. Put it into Pictures, Wallpapers yourself, and it shows up here.');
   const read = new FileReader();
   read.onload = async () => {
     try { desk = await invoke('wall', { name: file.name, data: read.result.split(',')[1] ?? '' }); } catch (e) { say(e); }
@@ -304,7 +336,7 @@ function go(id) {
   place = id;
   search.value = '';
   // Things that can be plugged in and out are asked for again.
-  for (const name of ['pads', 'about', 'updates', 'backups', 'printers', 'space']) delete known[name];
+  for (const name of ['pads', 'about', 'updates', 'backups', 'printers', 'space', 'allowed']) delete known[name];
   draw();
   page.scrollTop = 0;
 }

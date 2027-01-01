@@ -225,9 +225,12 @@ fn fitting(words: &[&str]) -> bool {
     match words {
         ["on" | "off", name] => name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'),
         ["glass", "bend" | "frost" | "solid"]
+        | ["icons", "original" | "theme"]
+        | ["color", "moon"]
         | ["night", "off" | "evening" | "always"]
         | ["power", "quiet" | "normal" | "fast"]
         | ["screens", "beside" | "same" | "other" | "own"] => true,
+        ["color", hex] => hex.len() == 7 && hex.starts_with('#') && hex[1..].bytes().all(|b| b.is_ascii_hexdigit()),
         ["store", what] => what.chars().count() <= 60 && !what.starts_with('-'),
         ["weather", city] => city.chars().count() <= 60 && !city.starts_with('-'),
         [word] => {

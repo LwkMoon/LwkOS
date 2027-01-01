@@ -13,7 +13,7 @@ from PIL import Image, ImageChops
 iso, mode, out = sys.argv[1:4]
 os.makedirs(out, exist_ok=True)
 # These boot without the start menu and can be asked from inside.
-INNER = mode in ("direct", "screens", "buddy", "hands", "monitor", "store", "files", "android", "repair", "install", "install-bios")
+INNER = mode in ("direct", "screens", "buddy", "hands", "monitor", "store", "files", "android", "looks", "repair", "install", "install-bios")
 out = os.path.abspath(out)
 WIDTH, HEIGHT = 1366, 768
 qmp_path = f"/tmp/lwk-{mode}.sock"
@@ -449,6 +449,19 @@ def store():
     print("      " + inside("journalctl -b --no-pager | grep -iE 'portal|flatpak|supertux' | tail -12").replace("\n", "\n      "))
     inside("pkill -i supertux || true")
     time.sleep(2)
+    # What it may do, and taking some of that away.
+    inside(as_user("systemd-run --user --quiet lwksettings private"))
+    check(until_true(lambda: "lwksettings" in there(), 15), "LwkSettings opens")
+    time.sleep(4)
+    image = shot("8-may")
+    print("      " + inside(as_user("lwksettings allow"), 30)[:900])
+    inside(as_user("lwksettings allow org.supertuxproject.SuperTux internet off"), 30)
+    limits = lambda: inside(as_user("flatpak override --user --show org.supertuxproject.SuperTux"))
+    check("!network" in limits(), f"an app can lose the internet: {limits()}")
+    inside(as_user("lwksettings allow org.supertuxproject.SuperTux internet on"), 30)
+    check("!network" not in limits(), "and get it back")
+    inside("pkill -x lwksettings || true")
+    time.sleep(1)
     inside(as_user("lwk launcher"))
     time.sleep(1.5)
     write("supertux")
@@ -527,6 +540,118 @@ def store():
     said = inside(as_user("sh -c 'cargo --version; node --version; npm --version; git --version; gcc --version | head -1; python3 -m venv /tmp/v && echo venv'"), 60)
     print(f"      after {time.time() - begun:.0f} s: " + said.replace("\n", ", "))
     check("cargo 1" in said and "gcc" in said and "git version" in said and "venv" in said and "\nv" in said, "the tools for developers work")
+
+def looks():
+    """Colors, icons, and a wallpaper that lives."""
+    def blue(image, box):
+        return sum(1 for r, g, b in image.crop(box).getdata() if b > 190 and r < 170 and b - r > 60)
+    def busy(seconds=8):
+        """How much of one processor the desktop takes."""
+        ticks = lambda: int(inside("awk '{print $14 + $15 + $16 + $17}' /proc/$(pgrep -x lwkshell)/stat") or 0)
+        before = ticks()
+        time.sleep(seconds)
+        return (ticks() - before) / seconds
+    for name in ("day", "music", "battery", "calendar", "clock"):
+        inside(as_user(f"lwk off {name}"))
+    move(683, 690)
+    AROUND = (420, 80, 946, 560)
+    def moves(name, pause=3):
+        a = shot(f"{name}-a")
+        time.sleep(pause)
+        return differs(a, shot(f"{name}-b"), AROUND)
+    inside(as_user("lwk wallpaper eclipse"))
+    inside(as_user("lwk off live"))
+    time.sleep(3)
+    rest, still = busy(), moves("1-still")
+    inside(as_user("lwk on live"))
+    time.sleep(2)
+    work, alive = busy(), moves("2-alive")
+    check(still < 60 and alive > 400, f"the wallpaper lives when it should, and only then: {still} {alive}")
+    print(f"      the desktop takes {rest:.1f} % of one processor, and {work:.1f} % with it")
+    check(work < 30, "and it costs little")
+    inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot --maximized") + " > /dev/null 2>&1 &")
+    time.sleep(4)
+    shot("3-behind")
+    hidden = busy()
+    check(hidden < max(3, work / 2), f"it stands still behind a large window: {hidden:.1f} %")
+    inside("pkill -x foot")
+    time.sleep(2)
+
+    # A video of your own.
+    walls = "/home/lwk/Pictures/Wallpapers"
+    inside(as_user(f"mkdir -p {walls}"))
+    print("      " + inside(as_user("gst-launch-1.0 -q videotestsrc pattern=ball num-buffers=96 ! video/x-raw,width=640,height=360,framerate=24/1 "
+                                     f"! videoconvert ! x264enc ! mp4mux ! filesink location={walls}/my-ball.mp4") + " 2>&1", 60)[-300:])
+    inside(as_user(f"lwk wallpaper {walls}/my-ball.mp4"))
+    time.sleep(6)
+    film = moves("4-film", 1.3)
+    check(film > 400, f"a video plays as the wallpaper: {film}")
+    print(f"      with a video it takes {busy():.1f} %")
+    # It is four seconds long, so by now it has started again.
+    film = moves("5-film-again", 1.3)
+    check(film > 400, f"and it starts again when it is over: {film}")
+    check(inside("ls /home/lwk/.cache/lwkos/stills | grep -c png") == "1", "there is a picture of it for the lock screen")
+    inside(as_user("lwk off live"))
+    check(until_true(lambda: inside("pgrep -c -f 'gst-launch-1.0 -q filesrc' || true") == "0", 5), "nothing plays any more when it is off")
+    time.sleep(2)
+    shot("6-film-still")
+    inside(as_user("lwk wallpaper eclipse"))
+
+    # Another color, everywhere.
+    time.sleep(2)
+    DOCK = (380, HEIGHT - 75, 990, HEIGHT)
+    gold_one = shot("7-gold")
+    inside(as_user("lwk look save Gold"))
+    inside(as_user("lwk color '#6fa8ff'"))
+    time.sleep(3)
+    image = shot("8-blue")
+    check(gold(gold_one, AROUND) > 500 and gold(image, AROUND) < 50 and blue(image, AROUND) > 300,
+          f"another color changes the wallpaper: {gold(gold_one, AROUND)} to {gold(image, AROUND)}, {blue(image, AROUND)}")
+    check(blue(image, DOCK) > 200, f"and the dock: {blue(image, DOCK)}")
+    inside(as_user("lwk icons theme"))
+    time.sleep(2)
+    shot("9-icons-theme")
+    inside(as_user("systemd-run --user --quiet lwksettings look"))
+    inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot") + " > /dev/null 2>&1 &")
+    inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwkexplorer") + " > /dev/null 2>&1 &")
+    time.sleep(7)
+    image = shot("10-windows")
+    whole = (0, 30, WIDTH, HEIGHT - 80)
+    check(blue(image, whole) > 300 and gold(image, whole) < 600, f"the windows follow: {blue(image, whole)} {gold(image, whole)}")
+    inside(as_user("lwk settings look"))
+    time.sleep(2)
+    shot("11-settings")
+    for name, chord_keys in (("12-switcher", ["meta_l", "tab"]), ("13-glance", ["ctrl", "up"])):
+        if name == "12-switcher":
+            key = lambda k, down: qmp("input-send-event", events=[{"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": k}}}])
+            key("meta_l", True)
+            key("tab", True)
+            key("tab", False)
+            time.sleep(1)
+            image = shot(name)
+            key("meta_l", False)
+            time.sleep(1)
+        else:
+            chord(*chord_keys)
+            time.sleep(1)
+            image = shot(name)
+            keys("esc")
+            time.sleep(1)
+        print(f"      {name}: blue {blue(image, whole)}, gold {gold(image, whole)}")
+    inside("loginctl lock-sessions")
+    time.sleep(5)
+    image = shot("14-lock")
+    print(f"      lock: blue {blue(image, whole)}, gold {gold(image, whole)}")
+    inside("loginctl unlock-sessions")
+    time.sleep(2)
+    print("      " + inside(as_user("lwk look use Gold")))
+    time.sleep(3)
+    inside("pkill -x foot; pkill -x lwksettings; pkill -x lwkexplorer")
+    time.sleep(2)
+    image = shot("15-gold-again")
+    check(gold(image, AROUND) > 500 and blue(image, AROUND) < 50, "a saved look brings everything back")
+    print("      " + inside("journalctl -b --no-pager | grep -iE 'lwkshell|qml|lwksettings' | tail -25").replace("\n", "\n      "))
+    check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
 
 def files():
     """LwkExplorer: folders, copying, the trash, a quick look, and the apps that open things."""
@@ -1558,6 +1683,8 @@ elif up and mode == "monitor":
     monitor()
 elif up and mode == "store":
     store()
+elif up and mode == "looks":
+    looks()
 elif up and mode == "files":
     files()
 elif up and mode == "android":

@@ -2,6 +2,7 @@
 //! a web page. The desktop's own things go through `lwk`, the same command
 //! that works in a terminal, so there is only one place that knows the rules.
 
+mod allow;
 mod fresh;
 mod pc;
 mod save;
@@ -42,6 +43,24 @@ static FRAME: frame::Frame = frame::Frame {
 static WALLS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 fn main() {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    // From the terminal: what the apps may do, and `lwksettings allow <app> internet|sound|devices|files on|off`.
+    if words.first().is_some_and(|w| w == "allow") {
+        match words[1..].iter().map(String::as_str).collect::<Vec<_>>()[..] {
+            [] => println!("{:#}", allow::state()),
+            [id, what, on @ ("on" | "off")] => {
+                if let Err(e) = allow::set(id, what, on == "on") {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+            }
+            _ => {
+                eprintln!("lwksettings allow <app> internet|sound|devices|files on|off");
+                std::process::exit(2);
+            }
+        }
+        return;
+    }
     frame::run(&FRAME);
 }
 
@@ -74,6 +93,8 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
         "update" => fresh::start(text("what")).map(|()| fresh::state()),
         "backups" => Ok(save::state()),
         "backup" => save::act(text("what"), text("id")).map(|()| save::state()),
+        "allowed" => Ok(allow::state()),
+        "allow" => allow::set(text("id"), text("what"), args["on"] == true).map(|()| allow::state()),
         "space" => Ok(space::state()),
         "make_space" => space::act(text("what"), text("path")).map(|()| if text("what") == "show" { json!(true) } else { space::state() }),
         "restart" => run(Command::new("systemctl").args(["--no-ask-password", "reboot"])).map(|_| json!(true)),
@@ -95,14 +116,20 @@ fn desk() -> Result<Value, String> {
     // The page only needs their names and which one it is.
     let name = |p: &PathBuf| p.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     all["walls"] = json!(walls.iter().map(|p| json!({ "name": name(p), "path": p })).collect::<Vec<_>>());
-    *WALLS.lock().unwrap_or_else(PoisonError::into_inner) = walls;
+    let stills = all["stills"].as_array().into_iter().flatten().map(|s| PathBuf::from(s.as_str().unwrap_or_default())).collect();
+    *WALLS.lock().unwrap_or_else(PoisonError::into_inner) = stills;
     Ok(all)
 }
 
 /// Only what changes a setting. `lwk` itself looks at the rest of it.
 fn fitting(words: &[&str]) -> bool {
     match words {
-        ["on" | "off" | "glass" | "power" | "rest" | "github" | "wallpaper", _] | ["night", _] | ["night", _, _] | ["reset"] => true,
+        ["on" | "off" | "glass" | "power" | "rest" | "github" | "wallpaper", _]
+        | ["night", _]
+        | ["night", _, _]
+        | ["color" | "icons", _]
+        | ["reset"] => true,
+        ["look", "save" | "use" | "forget", rest @ ..] => !rest.is_empty(),
         ["weather" | "projects", rest @ ..] => !rest.is_empty(),
         _ => false,
     }
@@ -134,7 +161,7 @@ fn open(what: &str) -> Result<Value, String> {
 /// Keeps a picture of yours in Pictures/Wallpapers and shows it.
 fn add_wall(name: &str, data: &str) -> Result<Value, String> {
     let bytes = gtk::glib::base64_decode(data);
-    let end = kind(&bytes).ok_or("Only JPG and PNG pictures can be the wallpaper.")?;
+    let end = kind(&bytes).ok_or("Only JPG and PNG pictures and MP4, WebM and MKV videos can be the wallpaper.")?;
     let home = std::env::var_os("HOME").ok_or("no home")?;
     let folder = PathBuf::from(home).join("Pictures/Wallpapers");
     fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
@@ -148,6 +175,15 @@ fn kind(bytes: &[u8]) -> Option<&'static str> {
     match bytes {
         [0xFF, 0xD8, 0xFF, ..] => Some("jpg"),
         [0x89, b'P', b'N', b'G', ..] => Some("png"),
+        [_, _, _, _, b'f', b't', b'y', b'p', ..] => Some("mp4"),
+        // WebM is a kind of Matroska, and says so a little later.
+        [0x1A, 0x45, 0xDF, 0xA3, rest @ ..] => {
+            Some(if rest.iter().take(60).collect::<Vec<_>>().windows(4).any(|w| w == [&b'w', &b'e', &b'b', &b'm']) {
+                "webm"
+            } else {
+                "mkv"
+            })
+        }
         _ => None,
     }
 }
@@ -164,7 +200,11 @@ fn picture(id: &str) -> Option<frame::Picture> {
     let at: usize = id.parse().ok()?;
     let file = WALLS.lock().unwrap_or_else(PoisonError::into_inner).get(at)?.clone();
     let bytes = fs::read(file).ok()?;
-    let kind = if kind(&bytes)? == "png" { "image/png" } else { "image/jpeg" };
+    let kind = match kind(&bytes)? {
+        "png" => "image/png",
+        "jpg" => "image/jpeg",
+        _ => return None,
+    };
     Some((bytes, kind))
 }
 
@@ -175,6 +215,12 @@ mod tests {
     #[test]
     fn only_settings_can_be_changed() {
         assert!(fitting(&["on", "halo"]) && fitting(&["night", "19:00", "06:00"]) && fitting(&["weather", "New", "Delhi"]));
+        assert!(
+            fitting(&["color", "#6fa8ff"])
+                && fitting(&["look", "save", "Blue", "hour"])
+                && !fitting(&["look", "save"])
+                && !fitting(&["look", "x", "y"])
+        );
         assert!(!fitting(&["shelf", "/etc/passwd"]) && !fitting(&["weather"]) && !fitting(&[]) && !fitting(&["drive"]));
         assert!(open("foot").is_err());
     }
@@ -184,6 +230,7 @@ mod tests {
         assert_eq!(tame("../../my moon.final.png"), "my moon-final");
         assert_eq!(tame(".."), "wallpaper");
         assert_eq!(tame("Mond über Lahore.jpg"), "Mond über Lahore");
+        assert_eq!((kind(b"\0\0\0\x20ftypisom"), kind(b"\x1A\x45\xDF\xA3\x01B\x82webm")), (Some("mp4"), Some("webm")));
         assert!(kind(b"<svg>").is_none() && kind(&[0xFF, 0xD8, 0xFF, 0xE0]) == Some("jpg"));
         assert!(picture("0").is_none() && picture("../x").is_none());
     }

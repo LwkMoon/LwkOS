@@ -1,6 +1,7 @@
 //! Other screens: each has the wallpaper, and stays in step with the first.
 
 use super::*;
+use crate::reel;
 use crate::screens::{self, Way};
 
 /// The wallpaper on another screen.
@@ -8,7 +9,7 @@ pub(super) struct Wall {
     output: wl_output::WlOutput,
     pub(super) sheet: Sheet,
     /// What is on it.
-    drawn: Option<(u32, u32, String, bool)>,
+    pub(super) drawn: Option<(u32, u32, String, bool)>,
 }
 
 impl Wall {
@@ -104,18 +105,24 @@ impl Shell {
     }
 }
 
-/// Draws the wallpaper on the whole of a window.
-pub(super) fn paint_wall(pool: &mut SlotPool, sheet: &Sheet, settings: &Settings) -> Fallible<()> {
-    let (w, h) = (sheet.size.0 * sheet.scale, sheet.size.1 * sheet.scale);
+/// Paints the wallpaper. Of a video it is one picture.
+pub(super) fn fill_wall(out: &mut [u8], w: u32, h: u32, settings: &Settings) {
     let picture = match settings.wallpaper.as_str() {
         "eclipse" => None,
-        "" => icons::wallpapers().into_iter().next(),
+        "" => icons::wallpapers().into_iter().find(|p| !reel::is_film(p)),
+        film if reel::is_film(film.as_ref()) => reel::still(film.as_ref()),
         path => Some(path.into()),
     };
-    let (buffer, out) = pool.create_buffer(w as i32, h as i32, w as i32 * 4, wl_shm::Format::Argb8888)?;
     if !picture.is_some_and(|p| icons::cover(&p, out, w, h)) {
         wallpaper::eclipse(out, w as usize, h as usize, settings.stars);
     }
+}
+
+/// Draws the wallpaper on the whole of a window.
+pub(super) fn paint_wall(pool: &mut SlotPool, sheet: &Sheet, settings: &Settings) -> Fallible<()> {
+    let (w, h) = (sheet.size.0 * sheet.scale, sheet.size.1 * sheet.scale);
+    let (buffer, out) = pool.create_buffer(w as i32, h as i32, w as i32 * 4, wl_shm::Format::Argb8888)?;
+    fill_wall(out, w, h, settings);
     let surface = sheet.layer.wl_surface();
     surface.set_buffer_scale(sheet.scale as i32);
     surface.damage_buffer(0, 0, w as i32, h as i32);

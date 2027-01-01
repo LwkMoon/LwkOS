@@ -1,12 +1,32 @@
 // Shows where a window will land when it is dragged to an edge.
 import QtQuick
 import QtQuick.Window
+import QtCore
 
 Window {
     id: window
 
     // KWin gives the place as `outline`.
     readonly property rect all: outline.unifiedGeometry
+
+    // The colors that were picked. LwkShell leaves them in the folder of the session.
+    property color gold: "#e9a23d"
+    property color amber: "#f4c877"
+    property color cream: "#ffe3b0"
+    Settings {
+        id: look
+        location: StandardPaths.writableLocation(StandardPaths.RuntimeLocation) + "/lwkos/look.ini"
+    }
+    function dress() {
+        look.sync();
+        gold = "#" + look.value("gold", "e9a23d");
+        amber = "#" + look.value("amber", "f4c877");
+        cream = "#" + look.value("cream", "ffe3b0");
+    }
+    function thin(ink, much) {
+        return Qt.rgba(ink.r, ink.g, ink.b, much);
+    }
+    Component.onCompleted: dress()
 
     function place(at, moves) {
         slab.moves = moves;
@@ -27,6 +47,7 @@ Window {
     onVisibleChanged: {
         if (!visible)
             return;
+        dress();
         // It grows out of the window that is held.
         if (outline.visualParentGeometry.width > 0)
             place(outline.visualParentGeometry, false);
@@ -55,8 +76,8 @@ Window {
             anchors.fill: parent
             anchors.margins: 8
             radius: 16
-            color: "#33e9a23d"
-            border.color: "#e9a23d"
+            color: window.thin(window.gold, 0.20)
+            border.color: window.gold
             border.width: 2
         }
     }

@@ -17,6 +17,9 @@ mod reach;
 mod senses;
 mod work;
 
+#[path = "../../shell/src/tint.rs"]
+mod tint;
+
 #[path = "../../shell/src/apps.rs"]
 #[allow(dead_code)]
 mod apps;
@@ -171,6 +174,7 @@ fn main() {
         with(step_aside);
         glib::ControlFlow::Continue
     });
+    let _look = follow_look();
     gtk::main();
     let _ = std::fs::remove_file(socket());
 }
@@ -254,11 +258,47 @@ fn serve(request: &URISchemeRequest) {
                 Some("js") => "text/javascript",
                 _ => "text/plain",
             };
-            let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from_static(bytes));
+            let bytes = worn(name, bytes);
+            let stream = gio::MemoryInputStream::from_bytes(&bytes);
             request.finish(&stream, bytes.len() as i64, Some(kind));
         }
         None => request.finish_error(&mut glib::Error::new(gio::IOErrorEnum::NotFound, "not here")),
     }
+}
+
+/// His menu and his bubble are in the color that was picked. He himself stays as he is.
+fn worn(name: &str, bytes: &'static [u8]) -> glib::Bytes {
+    let accent = tint::chosen().filter(|_| ["menu.css", "index.html"].contains(&name));
+    match (accent, std::str::from_utf8(bytes)) {
+        (Some(accent), Ok(text)) => glib::Bytes::from_owned(tint::dress(text, accent).into_bytes()),
+        _ => glib::Bytes::from_static(bytes),
+    }
+}
+
+/// Another color was picked: he changes without going away for it.
+fn follow_look() -> Option<gio::FileMonitor> {
+    let dir = std::env::var_os("XDG_CONFIG_HOME").filter(|d| !d.is_empty()).map(PathBuf::from);
+    let dir = dir.or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    let watch = gio::File::for_path(dir.join("lwkos/settings.json"))
+        .monitor_file(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE)
+        .ok()?;
+    let worn_now = std::cell::Cell::new(tint::chosen());
+    watch.connect_changed(move |_, _, _, _| {
+        let now = tint::chosen();
+        if worn_now.replace(now) == now {
+            return;
+        }
+        let Some((name, page)) = PAGE.iter().find(|p| p.0 == "index.html") else { return };
+        let page = worn(name, page);
+        let style = String::from_utf8_lossy(&page);
+        let style = style.split_once("<style>").and_then(|s| s.1.split_once("</style>")).map_or("", |s| s.0);
+        let name = now.map_or_else(|| "moon".into(), tint::hex);
+        run(&format!(
+            "{{ const s = document.querySelector('style'); if (s) s.textContent = {}; for (const l of document.querySelectorAll('link[rel=stylesheet]')) l.href = l.href.split('?')[0] + '?{name}'; }}",
+            safe(&json!(style))
+        ));
+    });
+    Some(watch)
 }
 
 fn run(script: &str) {

@@ -12,9 +12,9 @@ Item {
     property bool suspendToRamSupported: false
     signal suspendToRam()
 
-    readonly property color gold: "#E9A23D"
-    readonly property color amber: "#F4C877"
-    readonly property color cream: "#FFE3B0"
+    readonly property color gold: setting("gold", "#E9A23D")
+    readonly property color amber: setting("amber", "#F4C877")
+    readonly property color cream: setting("cream", "#FFE3B0")
     readonly property color dim: "#9C9CA3"
     readonly property string face: "IBM Plex Sans"
     readonly property real unit: Math.max(0.7, Math.min(width / 1920, height / 1080))

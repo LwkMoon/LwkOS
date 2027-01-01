@@ -1,6 +1,7 @@
 //! The dock, the menu bar, the menus and the wallpaper.
 
 mod again;
+mod alive;
 mod buddy;
 mod cards;
 mod clips;
@@ -281,6 +282,8 @@ pub fn run(drive: bool) -> Fallible<()> {
         qh: qh.clone(),
         back: Sheet::new(back),
         wall: None,
+        alive: alive::Alive::default(),
+        tiles: None,
         bar: Sheet::new(bar),
         top: None,
         popup: None,
@@ -528,6 +531,10 @@ struct Shell {
     conn: Connection,
     qh: QueueHandle<Shell>,
     back: Sheet,
+    /// What moves on the wallpaper.
+    alive: alive::Alive,
+    /// The color and the kind of icons the tiles were drawn with.
+    tiles: Option<(String, settings::Icons)>,
     /// What the wallpaper on the screen was made from.
     wall: Option<(u32, u32, String, bool)>,
     bar: Sheet,
@@ -824,12 +831,28 @@ impl Shell {
 
     fn look_for_apps(&mut self) {
         self.shelf_at = Instant::now();
+        // The tiles that lie around may have been drawn in another color.
+        let look = (self.settings.accent.clone(), self.settings.icons);
+        let again = self.tiles.as_ref() != Some(&look);
+        self.tiles = Some(look);
         let to = self.news.clone();
         thread::spawn(move || {
             let shelf = Shelf::read();
             let _ = to.send(News::Shelf(shelf.clone()));
-            leave_tiles(&shelf);
+            leave_tiles(&shelf, again);
         });
+    }
+
+    /// Another color, or another kind of icons: everything that was drawn is drawn again.
+    fn follow_look(&mut self) {
+        if self.tiles.as_ref().is_none_or(|(accent, icons)| *accent == self.settings.accent && *icons == self.settings.icons) {
+            return;
+        }
+        crate::theme::pick(&self.settings.accent);
+        self.wall = None;
+        self.walls.iter_mut().for_each(|w| w.drawn = None);
+        self.look_for_apps();
+        self.redraw_all();
     }
 
     /// What a window belongs to: the id of an app, or its own name.
@@ -949,11 +972,13 @@ impl Shell {
         self.tick_film();
         self.tick_buddy();
         self.tick_again();
+        self.wake_wall();
         // `lwk` may have changed the file.
         let now = changed();
         if now != self.read_at {
             self.read_at = now;
             self.settings = Settings::load();
+            self.follow_look();
             self.fit_rest();
             self.dress_track();
             self.fit_top();
@@ -984,6 +1009,7 @@ impl Shell {
             eprintln!("could not save the settings: {e}");
         }
         self.settings.apply();
+        self.follow_look();
         self.fit_keys();
         self.fit_rest();
         self.dress_track();

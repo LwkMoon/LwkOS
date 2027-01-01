@@ -29,6 +29,10 @@ impl Rest {
         Self { manager, seat: None, waits: Vec::new(), minutes: 0, dark: false }
     }
 
+    pub(super) fn dark(&self) -> bool {
+        self.dark
+    }
+
     pub(super) fn meet(&mut self, seat: &wl_seat::WlSeat) {
         self.seat.get_or_insert_with(|| seat.clone());
     }
