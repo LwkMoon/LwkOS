@@ -349,7 +349,11 @@ fn fitting(words: &[&str]) -> bool {
         | ["color", "moon"]
         | ["night", "off" | "evening" | "always"]
         | ["power", "quiet" | "normal" | "fast"]
-        | ["screens", "beside" | "same" | "other" | "own"] => true,
+        | ["screens", "beside" | "same" | "other" | "own"]
+        | ["phone", "ring" | "screen" | "paste" | "files"]
+        | ["settings", "phone"]
+        | ["get"] => true,
+        ["get", url] | ["get", url, "audio"] => link(url),
         ["color", hex] => hex.len() == 7 && hex.starts_with('#') && hex[1..].bytes().all(|b| b.is_ascii_hexdigit()),
         ["store", what] => what.chars().count() <= 60 && !what.starts_with('-'),
         ["weather", city] => city.chars().count() <= 60 && !city.starts_with('-'),
@@ -358,6 +362,14 @@ fn fitting(words: &[&str]) -> bool {
         }
         _ => false,
     }
+}
+
+/// An address to download from, and nothing that could mean something else on the way.
+fn link(url: &str) -> bool {
+    let low = url.to_lowercase();
+    url.len() < 4000
+        && ["http://", "https://", "magnet:?"].iter().any(|s| low.starts_with(s))
+        && !url.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
 /// Where Moon can be told something. Nothing is sent from here: that is still up to you.
@@ -771,6 +783,13 @@ mod tests {
     #[test]
     fn the_desktop_only_hears_harmless_words() {
         assert!(fitting(&["on", "stage"]) && fitting(&["weather", "new york"]) && fitting(&["color"]));
+        assert!(
+            fitting(&["phone", "ring"])
+                && fitting(&["settings", "phone"])
+                && fitting(&["get", "https://a.de/X"])
+                && fitting(&["get", "https://a.de/X", "audio"])
+        );
+        assert!(!fitting(&["get", "--odd"]) && !fitting(&["get", "file:///etc/passwd"]) && !fitting(&["phone", "send"]));
         assert!([&["reset"][..], &["wallpaper", "/etc/passwd"], &["on", "--x"], &["quit"], &[]].iter().all(|w| !fitting(w)));
     }
 

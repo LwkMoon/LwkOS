@@ -18,6 +18,7 @@ LwkOS is built on Debian 13. The kernel, the drivers and the packages come from 
 | `store/` | **LwkStore**, the app store: everything on Flathub, searched on the PC, one click to get, open, update and remove. Opera GX, Claude, VS Code and the developer tools come straight from their makers or from Debian |
 | `files/` | **LwkExplorer**, the file explorer: tabs, two panes, search by name and by the words inside, a quick look with Space, archives, sticks, the trash |
 | `settings/` | **LwkSettings**, everything that can be changed in one window, with a search. Updates, backups and printers are in here as well |
+| `get/` | **LwkGet**, the downloader: up to 32 connections for a file, videos and songs from more than a thousand sites, torrents, everything that is on a page, a queue with hours and limits, a button for the browser, and a command line |
 | `vault/` | **LwkVault**, the passwords: one encrypted file of KeePass, codes that change every half minute, good new ones, and yours from the browser. KeePassXC does the encryption |
 | `ask/` | **LwkAsk**, the window that asks for the password, and before a downloaded program is opened |
 | `buddy/` | **LwkBuddy**, the one who lives in it |
@@ -106,6 +107,8 @@ lwk phone ring      # finds it under the sofa
 lwk phone send a.pdf
 lwk fps line        # how smooth a game runs: number, line or all
 lwk power quiet     # quiet, normal or fast
+lwk get             # downloads what you copied
+lwkget get LINK     # the same without a window, lwkget help shows the rest
 lwk store discord   # looks for it in LwkStore
 lwk rest 10         # dark after 10 minutes without you, or never
 lwk weather Karachi

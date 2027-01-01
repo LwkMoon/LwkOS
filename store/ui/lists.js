@@ -18,6 +18,7 @@ export const STARS = [
 
 /** They come with LwkOS. The signs are the ones of the dock. */
 export const OWN = [
+  ['lwk.own.lwkget', 'LwkGet', 'Files, videos and songs, fast', 'M5 4v2l7 4 7-4V4M12 4v11M8 11.5l4 4 4-4M5 20h14'],
   ['lwk.own.lwkvault', 'LwkVault', 'Your passwords, locked away', 'M15 9a4 4 0 1 1-3.5 5.9L5 21H3v-3l6.4-6.4A4 4 0 0 1 15 9zM16 12h.01'],
   ['lwk.own.lwkmonitor', 'LwkMonitor', 'What your PC is doing', 'M6 19v-6M12 19V6M18 19v-9'],
   ['lwk.own.lwkexplorer', 'LwkExplorer', 'Your files, in tabs', 'M3 6h6l2 2h10v11H3zM13 10l-3 4h4l-3 4'],

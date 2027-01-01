@@ -632,7 +632,7 @@ mod tests {
     }
 
     fn body(n: usize) -> Arc<Vec<u8>> {
-        Arc::new((0..n as u64).map(|i| (i * 2_654_435_761 >> 13) as u8).collect())
+        Arc::new((0..n as u64).map(|i| ((i * 2_654_435_761) >> 13) as u8).collect())
     }
 
     fn want(url: String, name: &str) -> Want {

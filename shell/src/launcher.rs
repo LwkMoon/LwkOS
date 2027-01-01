@@ -241,6 +241,8 @@ pub fn icon_on_tile(c: &mut Canvas, font: &Type, shelf: &Shelf, id: &str, name: 
         signs::sliders(c, r, rgb(GOLD, 1.0));
     } else if id == "lwkexplorer" {
         signs::files(c, r, rgb(GOLD, 1.0));
+    } else if id == "lwkget" {
+        signs::fetch(c, r, rgb(GOLD, 1.0));
     } else if id == "lwkvault" {
         signs::key(c, r, rgb(GOLD, 1.0));
     } else if id == "lwkphone" {

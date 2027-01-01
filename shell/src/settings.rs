@@ -800,6 +800,14 @@ fn windows() -> i32 {
     1
 }
 
+/// The links in what you copied. Anything else stays where it is.
+fn copied_links() -> String {
+    let out = Command::new("wl-paste").args(["-n", "-t", "text"]).stderr(std::process::Stdio::null()).output();
+    let text = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    let is = |w: &&str| ["http://", "https://", "ftp://", "magnet:?"].iter().any(|s| w.to_lowercase().starts_with(s));
+    text.split_whitespace().filter(is).take(200).collect::<Vec<_>>().join(" ")
+}
+
 /// The phone. What only the desktop knows goes to the desktop, its screen does not need it.
 fn phone(s: &Settings, what: &[&str]) -> i32 {
     let list = || std::fs::read_to_string(crate::phone::list()).unwrap_or_else(|_| "[]".into());
@@ -1000,6 +1008,18 @@ pub fn command(args: &[String]) -> i32 {
         }
         ["store", ref what @ ..] => {
             return i32::from(!apps::run(Command::new("lwkstore").arg(what.join(" "))));
+        }
+        // What to download. Without a word it is what you copied.
+        ["get", ref what @ ..] => {
+            let audio = what.last() == Some(&"audio");
+            let links = what.iter().filter(|w| **w != "audio").copied().collect::<Vec<_>>().join(" ");
+            let links = if what.is_empty() { copied_links() } else { links };
+            return match links.as_str() {
+                l if audio && !l.is_empty() => {
+                    i32::from(!Command::new("lwkget").args(["get", "--audio"]).args(l.split(' ')).status().is_ok_and(|s| s.success()))
+                }
+                l => i32::from(!apps::run(Command::new("lwkget").args(l.split(' ').filter(|w| !w.is_empty())))),
+            };
         }
         ["settings", ref what @ ..] => {
             return i32::from(!apps::run(Command::new("lwksettings").arg(what.join(" "))));

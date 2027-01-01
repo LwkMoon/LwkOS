@@ -101,6 +101,14 @@ test('a book is something on this pc first', () => {
     'find a book called the reason we give', 'find my book somewhere on my pc, the title is the reason we give']) assert.deepEqual(want(t).words, ['reason', 'give'], t);
 });
 
+test('downloads what you give him', () => {
+  const words = (t) => want(t, NOW)?.words;
+  assert.deepEqual(words('Download https://youtu.be/AbC?x=1 please'), ['get', 'https://youtu.be/AbC?x=1']);
+  assert.deepEqual(words('save https://youtu.be/AbC as mp3.'), ['get', 'https://youtu.be/AbC', 'audio']);
+  for (const t of ['download this', 'download this video', 'save this link', 'download what i copied', 'open lwkget', 'open the downloader']) assert.deepEqual(words(t), ['get'], t);
+  for (const t of ['save that', 'get it', 'what is https://a.de', 'download discord']) assert.notEqual(words(t)?.[0], 'get', t);
+});
+
 test('the phone, the way people say it', () => {
   const words = (t) => want(t, NOW)?.words?.join(' ');
   for (const t of ['ring my phone', 'find my phone', 'where is my phone?', 'Make my phone ring.']) assert.equal(words(t), 'phone ring', t);

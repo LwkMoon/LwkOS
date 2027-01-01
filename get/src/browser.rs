@@ -79,7 +79,7 @@ pub fn decide(yes: bool) -> Result<Value, String> {
     }
     let mut bytes = [0u8; 24];
     std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut bytes)).map_err(|e| e.to_string())?;
-    let key: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let key: String = bytes.iter().flat_map(|b| [b >> 4, b & 15]).filter_map(|n| char::from_digit(n.into(), 16)).collect();
     knock.key = Some(key.clone());
     let friend = Friend { name: knock.name.clone(), id: key[..8].into(), key };
     book(|b| b.friends.push(friend));

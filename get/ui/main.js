@@ -18,7 +18,7 @@ const SIGNS = {
 const sign = (name) => { const s = el('span', { innerHTML: `<svg viewBox="0 0 24 24">${SIGNS[name] ?? SIGNS.other}</svg>` }); return s.firstChild; };
 
 let rules = null, browsers = [], friends = [], all = { jobs: [] }, looks = 0, picked = null;
-const past = [];
+const past = Array(95).fill(0);
 
 function say(text) {
   $('word').textContent = text;
@@ -156,7 +156,7 @@ function row(j) {
   r.job = j;
   if (r.name.textContent !== j.name) { r.name.textContent = j.name; r.name.title = j.url; }
   r.word.textContent = state(j);
-  if (r.map) [...r.map.children].forEach((f, i) => { const n = Number(j.fields[i] ?? 0); f.style.background = n ? `color-mix(in srgb, #e9a23d ${20 + n * 9}%, #241f18)` : ''; });
+  if (r.map) [...r.map.children].forEach((f, i) => { const n = Number(j.fields[i] ?? 0); f.style.background = n ? `color-mix(in srgb, #e9a23d ${19 + n * 9}%, #241f18)` : ''; });
   if (r.bar) { r.bar.classList.toggle('open', j.state === 'runs' && !j.size); r.bar.firstChild.style.width = j.size ? `${Math.min(100, (j.got / j.size) * 100)}%` : ''; }
   return r.e;
 }

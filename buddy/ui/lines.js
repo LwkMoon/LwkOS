@@ -96,6 +96,8 @@ export const LINES = {
   deskRecord: ['drag over the part, or pick everything. say cheese.'],
   phoneRings: ['ringing it. follow the sound.', 'making it loud. check the sofa.'],
   phoneScreen: ['getting your phone on the screen.', 'one sec, opening your phone here.'],
+  getsIt: ['on it. lwkget has the link.', 'lwkget is getting it.'],
+  getsCopied: ['let me see what you copied. it\'s in lwkget.'],
   phonePaste: ['sent what you copied to your phone.'],
   phoneLink: ['here. it shows you how, step by step.'],
   deskColor: ['click the color you want.'],

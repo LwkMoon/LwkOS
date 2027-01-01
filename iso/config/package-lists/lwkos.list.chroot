@@ -25,6 +25,7 @@ lwkmonitor
 lwkstore
 lwksettings
 lwkvault
+lwkget
 lwkexplorer
 lwkask
 kwin-wayland

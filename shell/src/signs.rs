@@ -108,6 +108,18 @@ pub fn downloads(c: &mut Canvas, r: Rect, ink: Color) {
     c.line(&[at(-9.5, 3.0), at(-9.5, 9.0), at(9.5, 9.0), at(9.5, 3.0)], 2.2 * u, ink);
 }
 
+/// Many lines that become one, for LwkGet.
+pub fn fetch(c: &mut Canvas, r: Rect, ink: Color) {
+    let u = r.w / 40.0;
+    let at = |dx: f32, dy: f32| (r.cx() + dx * u, r.cy() + dy * u);
+    for side in [-1.0, 1.0] {
+        c.line(&[at(8.5 * side, -10.0), at(8.5 * side, -6.5), at(0.0, -0.5)], 2.0 * u, ink);
+    }
+    c.line(&[at(0.0, -10.5), at(0.0, 5.0)], 2.2 * u, ink);
+    c.line(&[at(-4.6, 0.9), at(0.0, 5.5), at(4.6, 0.9)], 2.2 * u, ink);
+    c.line(&[at(-9.0, 10.0), at(9.0, 10.0)], 2.2 * u, ink);
+}
+
 /// What LwkExplorer looks like: a fast folder.
 pub fn files(c: &mut Canvas, r: Rect, ink: Color) {
     let u = r.w / 40.0;
