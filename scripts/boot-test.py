@@ -491,6 +491,17 @@ def store():
     click(x(70), y(181))
     time.sleep(8)
     shot("13-updates")
+    # The front page, and one of our own apps from there.
+    click(x(70), y(109))
+    time.sleep(5)
+    image = shot("13-front")
+    check(gold(image, (x(700), y(40), x(1000), y(240))) > 300, "the front page has its eclipse")
+    click(x(584), y(500))
+    check(until_true(lambda: "lwkmonitor" in there(), 12), f"what came with LwkOS opens from there: {list(there())}")
+    time.sleep(1)
+    shot("13-own")
+    inside("pkill -x lwkmonitor || true")
+    time.sleep(1)
     # One that comes straight from its maker, as a package for the whole PC.
     click(x(110), y(60))
     qmp("send-key", keys=[{"type": "qcode", "data": k} for k in ("ctrl", "a")])
@@ -691,6 +702,19 @@ def looks():
     inside(as_user("lwk settings look"))
     time.sleep(2)
     shot("11-settings")
+    # A click on a circle is enough, and the page itself changes with it.
+    windows = {w["app"]: w for w in json.loads(inside(as_user("lwk windows")) or "[]")}
+    at = windows.get("lwksettings") or {"x": 0, "y": 0}
+    print(f"      {at}")
+    picked = lambda: inside("grep -o '\"accent\": *\"[^\"]*\"' /home/lwk/.config/lwkos/settings.json")
+    click(at["x"] + 664, at["y"] + 97)
+    check(until_true(lambda: picked().endswith('""'), 5), f"the gold circle brings gold: {picked()}")
+    time.sleep(3)
+    image = shot("11-gold")
+    check(gold(image, whole) > 600, f"on the page too: {gold(image, whole)}")
+    click(at["x"] + 908, at["y"] + 97)
+    check(until_true(lambda: "6fa8ff" in picked(), 5), f"and the blue one blue: {picked()}")
+    time.sleep(3)
     vault()
     drive()
     # Nothing is open now, so the switcher has nothing to show. Then there are two.
@@ -1393,11 +1417,11 @@ def monitor():
     # The tiles stand next to each other below the title.
     for i, name in enumerate(("memory", "disk", "internet")):
         before = shot("3-before")
-        click(x(300 + i * 230), y(80))
+        click(x(300 + i * 230), y(137))
         time.sleep(2.5)
         # The name of the big graph, above it at the left.
-        check(differs(before, shot(f"3-{name}"), (x(20), y(130), x(160), y(160))) > 60, f"the big graph shows the {name}")
-    click(x(70), y(80))
+        check(differs(before, shot(f"3-{name}"), (x(20), y(184), x(160), y(214))) > 60, f"the big graph shows the {name}")
+    click(x(70), y(137))
     # Typing searches, the arrow picks, Delete ends.
     write("4711")
     time.sleep(1.5)
@@ -1424,17 +1448,17 @@ def monitor():
     ended_at = shot("7-ended")
     check(ended, "it ends what was picked")
     # What starts by itself.
-    LIST = (x(20), y(310), x(900), y(560))
+    LIST = (x(20), y(366), x(900), y(610))
     # Escape lets go of the row, then empties the search.
     keys("esc")
     keys("esc")
-    click(x(262), y(280))
+    click(x(262), y(333))
     time.sleep(2)
     starts = shot("8-starts")
     check(differs(ended_at, starts, LIST) > 800, "what starts by itself has its page")
-    care(lambda: click(x(335), y(280)))
+    care(lambda: click(x(335), y(333)))
     check(differs(starts, Image.open(f"{out}/8-history.jpg"), LIST) > 800 and gold(Image.open(f"{out}/8-history.jpg"), LIST) > 300, "the history has one too")
-    click(x(262), y(280))
+    click(x(262), y(333))
     inside(as_user("mkdir -p /home/lwk/.config/autostart") + "; " + as_user("cp /usr/share/applications/foot.desktop /home/lwk/.config/autostart/"))
     inside("pkill -x foot")
     print("      " + inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwkmonitor --start") + " 2>&1").replace("\n", "\n      "))
