@@ -15,5 +15,7 @@ ln -sf ../usr/lib/os-release /etc/os-release
 echo 'LwkOS \n \l' > /etc/issue
 echo LwkOS > /etc/issue.net
 echo lwkos > /etc/hostname
+# The dark look for other apps.
+glib-compile-schemas /usr/share/glib-2.0/schemas
 systemctl enable greetd.service keyd.service lwk-keys.socket nftables.service
 systemctl set-default graphical.target

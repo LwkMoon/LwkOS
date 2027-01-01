@@ -69,6 +69,23 @@ pub fn folder(c: &mut Canvas, x: f32, y: f32, u: f32, ink: Color) {
     c.line(&[at(-9.0, 7.0), at(-9.0, -7.0), at(-2.5, -7.0), at(0.0, -4.0), at(9.0, -4.0), at(9.0, 7.0), at(-9.0, 7.0)], 1.8 * u, ink);
 }
 
+/// The folder with what you have downloaded.
+pub fn downloads(c: &mut Canvas, r: Rect, ink: Color) {
+    let u = r.w / 40.0;
+    let at = |dx: f32, dy: f32| (r.cx() + dx * u, r.cy() + dy * u);
+    c.line(&[at(0.0, -10.0), at(0.0, 3.5)], 2.2 * u, ink);
+    c.line(&[at(-5.0, -1.5), at(0.0, 3.5), at(5.0, -1.5)], 2.2 * u, ink);
+    c.line(&[at(-9.5, 3.0), at(-9.5, 9.0), at(9.5, 9.0), at(9.5, 3.0)], 2.2 * u, ink);
+}
+
+/// What LwkExplorer looks like: a fast folder.
+pub fn files(c: &mut Canvas, r: Rect, ink: Color) {
+    let u = r.w / 40.0;
+    let at = |dx: f32, dy: f32| (r.cx() + dx * u, r.cy() + dy * u);
+    c.line(&[at(-11.0, 9.0), at(-11.0, -9.0), at(-3.5, -9.0), at(-0.8, -5.8), at(11.0, -5.8), at(11.0, 9.0), at(-11.0, 9.0)], 2.2 * u, ink);
+    c.line(&[at(1.6, -3.0), at(-2.6, 2.2), at(2.6, 1.4), at(-1.6, 6.6)], 2.0 * u, ink);
+}
+
 /// What LwkSettings looks like.
 pub fn sliders(c: &mut Canvas, r: Rect, ink: Color) {
     let u = r.w / 40.0;

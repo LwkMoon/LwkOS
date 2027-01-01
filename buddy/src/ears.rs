@@ -154,6 +154,8 @@ fn record() -> Option<Vec<u8>> {
 #[derive(Default)]
 struct Patience {
     awake: bool,
+    /// How often nothing at all came.
+    mute: u32,
     floor: f32,
     spoke: bool,
     quiet: u32,
@@ -165,8 +167,12 @@ impl Patience {
     fn voice(&mut self, sound: &[u8]) -> bool {
         let now = volume(sound);
         // Many microphones send nothing while they switch on, which says nothing about the room.
-        if self.heard == 0 && (now == 0.0 || !std::mem::replace(&mut self.awake, true)) {
-            return false;
+        // One that goes on like that keeps quiet until somebody speaks.
+        if self.heard == 0 {
+            self.mute = if now == 0.0 { self.mute + 1 } else { 0 };
+            if self.mute < 10 && (now == 0.0 || !std::mem::replace(&mut self.awake, true)) {
+                return false;
+            }
         }
         // The room's own noise: falls at once, rises slowly.
         self.floor = if self.heard == 0 || now < self.floor { now } else { self.floor + (now - self.floor) * 0.02 };
@@ -548,6 +554,8 @@ mod tests {
         };
         assert_eq!(play(&[(50, 10), (4000, 20), (50, 30)]), Some(43));
         assert_eq!(play(&[(50, 100)]), Some(61));
+        // A microphone that sends nothing while nobody speaks. The first word counts.
+        assert_eq!(play(&[(0, 12), (4000, 20), (0, 30)]), Some(45));
         // A pause for breath is not the end.
         assert_eq!(play(&[(50, 5), (4000, 10), (50, 9), (4000, 10), (50, 5)]), None);
     }

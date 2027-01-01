@@ -239,6 +239,8 @@ pub fn icon_on_tile(c: &mut Canvas, font: &Type, shelf: &Shelf, id: &str, name: 
         c.bars(r);
     } else if id == "lwksettings" {
         signs::sliders(c, r, rgb(GOLD, 1.0));
+    } else if id == "lwkexplorer" {
+        signs::files(c, r, rgb(GOLD, 1.0));
     } else if id == "lwkstore" {
         signs::bag(c, r, rgb(GOLD, 1.0));
     } else if let Some(icon) = shelf.icons.get(id) {

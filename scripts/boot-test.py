@@ -13,7 +13,7 @@ from PIL import Image, ImageChops
 iso, mode, out = sys.argv[1:4]
 os.makedirs(out, exist_ok=True)
 # These boot without the start menu and can be asked from inside.
-INNER = mode in ("direct", "screens", "buddy", "monitor", "store")
+INNER = mode in ("direct", "screens", "buddy", "monitor", "store", "files")
 out = os.path.abspath(out)
 WIDTH, HEIGHT = 1366, 768
 qmp_path = f"/tmp/lwk-{mode}.sock"
@@ -155,6 +155,11 @@ def write(words):
     names = {" ": "spc", "'": "apostrophe", ".": "dot"}
     for letter in words:
         keys(names.get(letter, letter))
+
+def chord(*names):
+    """Several keys at once."""
+    qmp("send-key", keys=[{"type": "qcode", "data": n} for n in names])
+    time.sleep(1.2)
 
 def gold(image, box):
     return sum(1 for r, g, b in image.crop(box).getdata() if r > 190 and 110 < g < 225 and b < 160 and r - b > 70)
@@ -413,6 +418,119 @@ def store():
     shot("18-opera-open")
     print("      " + inside("ps -eo rss,pcpu,args --sort=-rss | head -6 | cut -c1-150").replace("\n", "\n      "))
     check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
+
+def files():
+    """LwkExplorer: folders, copying, the trash, a quick look, and the apps that open things."""
+    def there():
+        try:
+            return {w["app"]: w for w in json.loads(inside(as_user("lwk windows")))}
+        except ValueError:
+            return {}
+    in_work = lambda: sorted(inside("ls -A /home/lwk/Work").split("\n"))
+    for name in ("day", "music", "battery", "buddy"):
+        inside(as_user(f"lwk off {name}"))
+    with open(f"{share}/work.sh", "w") as f:
+        f.write("""mkdir -p ~/Work/Photos ~/Documents ~/Pictures ~/Downloads ~/Desktop ~/Music ~/Videos
+cd ~/Work
+printf 'Dear moon,\\nthis is a letter.\\n' > letter.txt
+cp /usr/share/backgrounds/lwkos/lwkmoon.jpg moon.jpg
+printf '#!/bin/sh\\ntouch ~/it-ran\\n' > program.sh
+printf 'x' > 'اردو فائل.txt'
+printf 'x' > '文件.txt'
+""")
+    inside(as_user("sh /run/share/work.sh"))
+    inside(as_user("lwkexplorer") + " > /run/files.log 2>&1 &")
+    check(until_true(lambda: "lwkexplorer" in there(), 15), f"LwkExplorer opens: {list(there())}")
+    time.sleep(3)
+    shot("1-start")
+    print("      " + inside("ps -o rss,pcpu,comm -C lwkexplorer; cat /run/files.log").replace("\n", "\n      "))
+    inside(as_user("xdg-open /home/lwk/Work"))
+    check(until_true(lambda: "Work" in there().get("lwkexplorer", {}).get("title", ""), 10), f"a folder opens in it: {there().get('lwkexplorer')}")
+    time.sleep(1.5)
+    shot("2-work")
+    write("letter")
+    time.sleep(1.2)
+    chord("meta_l", "c")
+    chord("meta_l", "v")
+    check(until_true(lambda: len(in_work()) == 7, 6), f"Command, C and V copy a file: {in_work()}")
+    shot("3-copied")
+    before = in_work()
+    write("letter")
+    time.sleep(1.2)
+    keys("spc")
+    time.sleep(1.5)
+    shot("4-quick-look")
+    keys("down")
+    time.sleep(1.5)
+    shot("4-next")
+    keys("esc")
+    time.sleep(0.5)
+    write("moon")
+    time.sleep(1.2)
+    keys("spc")
+    time.sleep(2)
+    shot("5-picture")
+    keys("spc")
+    chord("meta_l", "i")
+    shot("6-properties")
+    keys("esc")
+    chord("meta_l", "backspace")
+    check(until_true(lambda: "moon.jpg" not in in_work(), 6), "Command and Backspace delete")
+    trash = "ls -A /home/lwk/.local/share/Trash/files /home/lwk/.local/share/Trash/info"
+    check("moon.jpg" in inside(trash), f"into the trash: {inside(trash)}".replace("\n", " "))
+    inside(as_user("lwkexplorer /home/lwk/.local/share/Trash/files"))
+    time.sleep(2)
+    write("moon")
+    time.sleep(1.2)
+    shot("7-trash")
+    chord("ctrl", "shift", "p")
+    write("put back")
+    time.sleep(1)
+    shot("7-palette")
+    keys("ret")
+    check(until_true(lambda: in_work() == before, 6), f"and back again: {in_work()}")
+    inside(as_user("lwkexplorer /home/lwk/Work"))
+    time.sleep(2)
+    chord("ctrl", "shift", "n")
+    time.sleep(1)
+    write("taxes")
+    keys("ret")
+    check(until_true(lambda: "taxes" in in_work(), 6), f"a new folder gets its name: {in_work()}")
+    write("program")
+    time.sleep(1.2)
+    keys("ret")
+    time.sleep(1.5)
+    shot("8-program")
+    check(inside("ls /home/lwk/it-ran 2> /dev/null") == "", "a program does not run without being allowed to")
+    keys("esc")
+    for name, app in (("letter", "mousepad"), ("moon", "ristretto")):
+        inside(as_user("lwkexplorer /home/lwk/Work"))
+        time.sleep(1.5)
+        write(name)
+        time.sleep(1.2)
+        keys("ret")
+        check(until_true(lambda: any(app in w.lower() for w in there()), 15), f"{name} opens in {app}: {list(there())}")
+        time.sleep(2)
+        shot(f"9-{app}")
+        inside(f"pkill {app}")
+        time.sleep(1)
+    with open(f"{share}/pack.sh", "w") as f:
+        f.write("""cd ~/Work && bsdtar -a -cf packed.zip letter.txt && xdg-mime query default inode/directory
+for f in letter.txt moon.jpg packed.zip; do xdg-mime query filetype $f; done
+""")
+    print("      " + inside(as_user("sh /run/share/pack.sh")).replace("\n", " "))
+    # A stick, plugged in while it runs.
+    with open(f"{share}/stick.sh", "w") as f:
+        f.write("""dd if=/dev/zero of=/tmp/stick.img bs=1M count=40 2> /dev/null
+/usr/sbin/mkfs.vfat -n MOONSTICK /tmp/stick.img > /dev/null
+udisksctl loop-setup -f /tmp/stick.img --no-user-interaction
+""")
+    print("      " + inside(as_user("sh /run/share/stick.sh") + " 2>&1").replace("\n", " "))
+    inside(as_user("lwkexplorer /home/lwk"))
+    time.sleep(3)
+    shot("10-stick")
+    print("      " + inside("ps -o rss,pcpu,comm -C lwkexplorer; cat /run/files.log /home/lwk/.local/state/lwkexplorer/log.txt | tail -20").replace("\n", "\n      "))
+    check(inside("coredumpctl list --no-pager 2> /dev/null | grep -ci lwk || true") in ("0", ""), "nothing crashed")
 
 def monitor():
     """LwkMonitor: opens, shows the truth, and ends what it is told to end."""
@@ -692,6 +810,9 @@ timeout 2 pw-record --target pretend --rate 16000 --channels 1 --format s16 /tmp
 wait
 ''')
         speak = lambda name: inside(as_user(f"sh /run/share/speak.sh {name}") + " 2>&1; od -An -v -t d2 -j 44 /tmp/said.wav | awk '{ for (i = 1; i <= NF; i++) { v = $i < 0 ? -$i : $i; if (v > m) m = v } } END { print \"loudest \" m }'", 60).replace("\n", " ")
+        # The shell knows him again. He was started by hand before.
+        inside(as_user("lwk on buddy"))
+        time.sleep(3)
         seconds = lambda: inside(as_user("lwk list") + " | grep -c 'seconds *on'") == "1"
         inside(as_user("lwkbuddy wake"))
         time.sleep(3)
@@ -762,6 +883,8 @@ elif up and mode == "monitor":
     monitor()
 elif up and mode == "store":
     store()
+elif up and mode == "files":
+    files()
 elif up:
     if mode == "direct":
         moving = []
@@ -911,9 +1034,6 @@ elif up:
 
         # Keys like on a Mac. The Windows key is Command.
         keys("esc")
-        def chord(*names):
-            qmp("send-key", keys=[{"type": "qcode", "data": n} for n in names])
-            time.sleep(1.2)
         def write(text):
             named = {" ": "spc", "/": "slash", "-": "minus", ".": "dot", "\n": "ret"}
             for letter in text:
@@ -952,7 +1072,7 @@ elif up:
         there = shot("41-terminal")
         chord("meta_l", "m")
         check(differs(there, shot("42-minimised"), (300, 200, 1060, 560)) > 15000 and windows() == "1", "Command and M put the window away")
-        click(find_moon(shot("00-dock"))[0] + 52, 730)
+        click(find_moon(shot("00-dock"))[0] + 104, 730)
         time.sleep(1)
         there = shot("42-window")
         chord("ctrl", "meta_l", "f")
@@ -964,7 +1084,7 @@ elif up:
         chord("meta_l", "h")
         shot("42-hidden")
         check(windows() == "1", "Command and H only hide the app")
-        click(find_moon(shot("00-dock"))[0] + 52, 730)
+        click(find_moon(shot("00-dock"))[0] + 104, 730)
         time.sleep(1)
         chord("meta_l", "q")
         check(until_true(lambda: windows() == "0"), "Command and Q quit it")
@@ -1163,7 +1283,7 @@ elif up:
             click(x + 22, y)
             time.sleep(1.5)
             check(find_buttons(shot("49-minimised"), "XIA") != spot and windows() != before, "the second one only puts the window away")
-            click(find_moon(shot("00-dock"))[0] + 52, 730)
+            click(find_moon(shot("00-dock"))[0] + 104, 730)
             time.sleep(1.5)
         spot = find_buttons(shot("49-again"), "XIA")
         if spot:

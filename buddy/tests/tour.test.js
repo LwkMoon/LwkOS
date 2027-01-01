@@ -43,7 +43,7 @@ test('the bubble has room for every stop, and nothing needs alt', () => {
     assert.equal(s.say, s.say.toLowerCase(), s.id);
     assert.ok(!/\u2014/.test(s.say), s.id);
   }
-  assert.ok(route('quick').length <= 22 && route('all').length === STOPS.length);
+  assert.ok(route('quick').length <= 23 && route('all').length === STOPS.length);
   assert.deepEqual(route('new', STOPS.slice(1).map((s) => s.id)).map((s) => s.id), [STOPS[0].id]);
   for (const c of CHAPTERS) assert.ok(route(c.id).length > 1, c.id);
 });

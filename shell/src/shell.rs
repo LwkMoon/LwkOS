@@ -1724,7 +1724,7 @@ impl Shell {
                 }
                 Item::Downloads => {
                     c.tile(r);
-                    signs::folder(&mut c, r.cx(), r.cy() - 1.0, side / 40.0, rgb(GOLD, 1.0));
+                    signs::downloads(&mut c, r, rgb(GOLD, 1.0));
                     if under {
                         label = Some(("Downloads".to_string(), r));
                     }
@@ -2214,7 +2214,14 @@ impl Dispatch<OrgKdePlasmaWindow, ()> for Shell {
         let about = &mut shell.windows[at].about;
         match event {
             Event::TitleChanged { title } => about.title = title,
-            Event::AppIdChanged { app_id } => about.app = app_id,
+            Event::AppIdChanged { app_id } => {
+                about.app = app_id;
+                // Nobody knows it: it may have been installed a moment ago.
+                let app = about.app.clone();
+                if shell.shelf_at.elapsed() > Duration::from_secs(3) && !shell.shelf.apps.iter().any(|a| a.owns(&app)) {
+                    shell.look_for_apps();
+                }
+            }
             Event::StateChanged { flags } => about.flags = flags,
             Event::Geometry { x, y, width, height } => about.at = (x, y, width as i32, height as i32),
             Event::VirtualDesktopEntered { id } => about.desks.push(id),

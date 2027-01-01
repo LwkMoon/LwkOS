@@ -24,6 +24,7 @@ lwkbuddy
 lwkmonitor
 lwkstore
 lwksettings
+lwkexplorer
 kwin-wayland
 # Night light and recording the screen are in here.
 kwin-common
@@ -76,6 +77,17 @@ systemd-zram-generator
 
 # Nobody from outside gets in
 nftables
+
+# What opens a text, a picture, a PDF, and music or a film. All of them light,
+# and with the window frame of LwkOS instead of one of their own.
+mousepad
+ristretto
+atril
+mpv
+# Sticks with files from Windows and from a Mac
+exfatprogs
+ntfs-3g
+dosfstools
 
 # Something to look at through the glass
 foot

@@ -270,7 +270,7 @@ impl Default for Settings {
             quiet: false,
             auto_hide: true,
             wallpaper: String::new(),
-            pinned: ["foot", "lwkmonitor", "lwkstore", "lwksettings"].map(String::from).into(),
+            pinned: ["lwkexplorer", "foot", "lwkmonitor", "lwkstore", "lwksettings"].map(String::from).into(),
         }
     }
 }

@@ -89,6 +89,10 @@ impl Shell {
     pub(super) fn ask_buddy(&mut self, word: &'static str) {
         if self.buddy.child.is_some() {
             tell(word);
+        } else if self.settings.buddy {
+            // Perhaps he outlived the last shell. Then he hears it as well.
+            self.buddy.falls = 0;
+            self.wake_buddy(word);
         } else {
             self.call_buddy();
         }
