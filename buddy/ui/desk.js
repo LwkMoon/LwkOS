@@ -69,7 +69,8 @@ export function deskWant(t) {
   if (/^(?:turn on |set )?(?:the )?night ?(?:light|mode|shift) (?:in the evening|at night|every evening|automatic(?:ally)?)$/.test(t)) return act('nightEvening', 'night', 'evening');
   if ((m = t.match(/^(?:turn|switch) (on|off) (?:the |my )?(.+)$/) ?? t.match(/^(enable|disable) (?:the |my )?(.+)$/)) || (m = t.match(/^(?:turn|switch) (?:the |my )?(.+) (on|off)$/))) {
     const [state, name] = /^(?:on|off|enable|disable)$/.test(m[1]) ? [m[1], m[2]] : [m[2], m[1]];
-    const id = SWITCH.get(name), on = state === 'on' || state === 'enable';
+    // His ears lose the last letter now and then: "turn on second".
+    const id = SWITCH.get(name) ?? SWITCH.get(`${name}s`), on = state === 'on' || state === 'enable';
     return id ? { ...act(on ? 'switchOn' : 'switchOff', on ? 'on' : 'off', id), name } : null;
   }
   if (/^(?:open |show )?(?:the )?(?:lwk|app) ?store$/.test(t)) return act('done', 'store', '');

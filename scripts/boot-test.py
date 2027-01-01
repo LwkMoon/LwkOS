@@ -668,7 +668,8 @@ def looks():
     game = "env WAYLAND_DISPLAY=wayland-0 foot --fullscreen -a testgame sh -c 'while :; do date +%N; sleep 0.04; done'"
     inside(as_user(game) + " > /dev/null 2>&1 &")
     time.sleep(5)
-    without = gold(shot("3-game-off"), TOP)
+    bare = shot("3-game-off")
+    without, bright = gold(bare, TOP), sum(1 for p in bare.crop(TOP).convert("L").getdata() if p > 150)
     inside(as_user("lwk on fps"))
     time.sleep(5)
     before, since = counted(), time.time()
@@ -678,8 +679,11 @@ def looks():
     for style in ("line", "number", "all"):
         inside(as_user(f"lwk fps {style}"))
         time.sleep(3)
-        with_it = gold(shot(f"3-game-{style}"), TOP)
-        check(with_it > without + 20, f"the notch shows it over the game, {style}: {without} to {with_it}")
+        # The number is cream, and only the line is gold.
+        picture = shot(f"3-game-{style}")
+        seen = sum(1 for p in picture.crop(TOP).convert("L").getdata() if p > 150)
+        print(f"      {style}: {gold(picture, TOP)} gold, {seen} bright, before {without} and {bright}")
+        check(seen > bright + 20 and (style == "number" or gold(picture, TOP) > without + 20), f"the notch shows it over the game, {style}")
     inside(as_user("lwk off fps"))
     time.sleep(3)
     check(abs(gold(shot("3-game-off-again"), TOP) - without) < 20, "and it goes away again")
@@ -701,7 +705,7 @@ time.sleep(12)
     time.sleep(1.5)
     shot("3-controller")
     check(came, "a controller is known by its name: " + inside(as_user("lwk controllers") + "; cat /tmp/pad.txt"))
-    check(inside(as_user("sh -c 'test -w /dev/input/js0 && echo yes'")) == "yes", "and games may use it")
+    check(inside(as_user("sh -c 'for j in /dev/input/js*; do grep -q Sony /sys/class/input/${j##*/}/device/name && test -w $j && echo yes; done'")) == "yes", "and games may use it")
     time.sleep(12)
 
     # A video of your own.
@@ -1917,7 +1921,8 @@ socketserver.ThreadingTCPServer(("127.0.0.1", 2525), One).serve_forever()
 def find_gold(image):
     """The middle of the one gold button on a page of his menu."""
     px = image.load()
-    like = lambda x, y: all(abs(a - b) < 9 for a, b in zip(px[x, y], (233, 162, 61)))
+    # It is a little brighter while the mouse is on it.
+    like = lambda x, y: any(all(abs(a - b) < 9 for a, b in zip(px[x, y], ink)) for ink in ((233, 162, 61), (252, 175, 67)))
     for y in range(40, HEIGHT - 60):
         run = 0
         for x in range(WIDTH):
@@ -2204,12 +2209,12 @@ def voice():
     quick = inside(as_user("lwkbuddy hears /run/share/wake.wav") + " 2>&1", 60)
     print("      " + quick.replace("\n", "\n      "))
     fast = re.search(r"quick again: Some\(\"(.*)\"\) in (\d+) ms", quick)
-    check(bool(fast) and "seconds" in fast[1].lower() and int(fast[2]) < 700, "his quick ears understand it in a blink")
+    check(bool(fast) and "second" in fast[1].lower() and int(fast[2]) < 700, "his quick ears understand it in a blink")
 
     # Urdu, in the letters people text with. English still is English.
     inside(as_user("lwkbuddy urdu"))
     check(until_true(lambda: size("ears/urdu.tzf") not in ("", "0"), 90), "his Urdu ears arrive")
-    for name, good in (("urdu", r"kam kar"), ("wake", r"seconds")):
+    for name, good in (("urdu", r"kam kar"), ("wake", r"second")):
         said = re.search(r'quick again: Some\("(.*)"\) in (\d+) ms', inside(as_user(f"lwkbuddy hears /run/share/{name}.wav") + " 2>&1", 60))
         print(f"      {name}: {said and said[0]}")
         check(bool(said) and said[1].isascii() and bool(re.search(good, said[1].lower())), f"he understands {name} while both are on")

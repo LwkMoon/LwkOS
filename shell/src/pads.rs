@@ -62,6 +62,10 @@ fn one(block: &str) -> Option<Pad> {
     if ["Motion Sensors", "Touchpad", "IMU", "Mouse", "Keyboard", "Consumer Control"].iter().any(|part| told.ends_with(part)) {
         return None;
     }
+    // The keyboard program of LwkOS has a pointer that looks like a stick.
+    if told.starts_with("keyd ") {
+        return None;
+    }
     let id = |key: &str| line("I: ").and_then(|l| l.split_whitespace().find_map(|w| w.strip_prefix(key))).unwrap_or("").to_lowercase();
     Some(Pad { place: place.into(), name: known(&id("Vendor="), &id("Product=")).map_or_else(|| tidy(told), Into::into) })
 }
@@ -116,6 +120,10 @@ H: Handlers=event7 js2
 I: Bus=0011 Vendor=0002 Product=0008 Version=0000
 N: Name="AlpsPS/2 ALPS GlidePoint"
 H: Handlers=mouse1 event8
+
+I: Bus=0003 Vendor=0fac Product=1ade Version=0000
+N: Name="keyd virtual pointer"
+H: Handlers=mouse2 event9 js3
 "#;
 
     #[test]

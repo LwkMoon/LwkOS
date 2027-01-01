@@ -1882,7 +1882,12 @@ mod tests {
         assert_eq!(n.scroll, 1);
         assert!(!n.press(&Press::File(0)) && n.press(&Press::Unshelve(10)) && n.scroll == 0);
         assert!(n.press(&Press::UnshelveAll) && n.files.is_empty());
-        assert!(!Tab::Files.exists(true, false, true) && Tab::Files.exists(false, true, false) && Tab::Home.exists(false, false, false));
+        assert!(
+            !Tab::Files.exists(true, false, true, true)
+                && Tab::Files.exists(false, true, false, false)
+                && Tab::Home.exists(false, false, false, false)
+        );
+        assert!(Tab::Phone.exists(false, false, false, true) && !Tab::Phone.exists(true, true, true, false));
     }
 
     #[test]

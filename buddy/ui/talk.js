@@ -219,7 +219,8 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
       invoke('take_focus', { on: false });
     },
 
-    toggle() { return talk.open ? talk.end() : talk.start(); },
+    // Another window may have taken the keyboard. Then you want it back, and not that he leaves.
+    toggle() { return talk.open && focused ? talk.end() : talk.start(); },
 
     /** Something you said out loud. Shows what he heard for a moment, then answers it. */
     async heard(text) {

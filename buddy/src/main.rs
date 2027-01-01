@@ -39,7 +39,7 @@ use std::cell::RefCell;
 use std::io::{Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -385,17 +385,15 @@ fn call(id: u64, name: &str, args: &Value) {
         }
         "take_focus" => {
             let on = args["on"].as_bool().unwrap_or(false);
+            let round = ROUND.fetch_add(1, Ordering::Relaxed) + 1;
             thread::spawn(move || {
                 // The window you were in gets the keyboard back afterwards.
                 if on {
                     reach::remember();
                 }
-                glib::idle_add_once(move || {
-                    with(|b| b.window.set_keyboard_mode(if on { KeyboardMode::Exclusive } else { KeyboardMode::None }));
-                    answer(id, &Ok(Value::Null));
-                });
+                glib::idle_add_once(move || keyboard(on, round, move || answer(id, &Ok(Value::Null))));
                 if !on {
-                    reach::give_back();
+                    reach::give_back(|| ROUND.load(Ordering::Relaxed) == round);
                 }
             });
         }
@@ -559,6 +557,35 @@ thread_local! {
     static EDGE: RefCell<Option<gtk::Window>> = const { RefCell::new(None) };
 }
 
+/// Counts who wanted the keyboard last. An older wish must not undo a newer one.
+static ROUND: AtomicU64 = AtomicU64::new(0);
+/// He has asked the desktop for the keyboard. That does not mean he still has it.
+static ASKED: AtomicBool = AtomicBool::new(false);
+
+/// Takes the keyboard, or lets it go.
+fn keyboard(on: bool, round: u64, done: impl FnOnce() + 'static) {
+    let mode = |m| with(|b| b.window.set_keyboard_mode(m));
+    if !on {
+        ASKED.store(false, Ordering::Relaxed);
+        mode(KeyboardMode::None);
+        return done();
+    }
+    // A window that opened meanwhile has taken it, and asking for the same thing twice
+    // changes nothing. So he lets go first.
+    let lost = ASKED.swap(true, Ordering::Relaxed) && !with(|b| b.window.is_active()).unwrap_or(false);
+    if !lost {
+        mode(KeyboardMode::Exclusive);
+        return done();
+    }
+    mode(KeyboardMode::None);
+    glib::timeout_add_local_once(Duration::from_millis(80), move || {
+        if ROUND.load(Ordering::Relaxed) == round {
+            with(|b| b.window.set_keyboard_mode(KeyboardMode::Exclusive));
+        }
+        done();
+    });
+}
+
 /// Something wants to be done on the thread that owns the windows.
 pub fn edge_later(on: bool) {
     glib::idle_add_once(move || edge(on));
@@ -573,6 +600,7 @@ fn edge(on: bool) {
         }
         return;
     }
+    ASKED.store(false, Ordering::Relaxed);
     with(|b| b.window.set_keyboard_mode(KeyboardMode::None));
     if EDGE.with(|e| e.borrow().is_some()) {
         return;

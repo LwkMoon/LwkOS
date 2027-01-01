@@ -104,7 +104,7 @@ impl Shell {
         match (deed, here) {
             (Deed::Link(id), _) => self.phone.say(Wanted::Link(id)),
             (Deed::Unlink(id), _) => self.phone.say(Wanted::Unlink(id)),
-            (Deed::Setup, _) => spawn(Command::new("lwksettings").arg("phone")),
+            (Deed::Setup, _) => drop(spawn(Command::new("lwksettings").arg("phone"))),
             (Deed::Screen, _) => self.show_phone(),
             (_, None) => self.pop(Pop::Phone("Your phone is not here right now".into())),
             (Deed::Ring, Some(id)) => {

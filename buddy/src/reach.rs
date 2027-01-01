@@ -576,10 +576,15 @@ pub fn remember() {
 }
 
 /// The desktop does not do this by itself. If you clicked on something else meanwhile, that counts.
-pub fn give_back() {
-    let Some(was) = hold(&BEFORE).take() else { return };
+/// `still`: nobody has asked for the keyboard since.
+pub fn give_back(still: impl Fn() -> bool) {
+    let Some(was) = hold(&BEFORE).clone() else { return };
     thread::sleep(Duration::from_millis(150));
     let all = windows();
+    if !still() {
+        return;
+    }
+    *hold(&BEFORE) = None;
     if !all.iter().any(|w| w["front"] == true) && all.iter().any(|w| w["id"] == was["id"] && w["hidden"] != true) {
         pc::said("lwk", &["front", was["id"].as_str().unwrap_or("")]);
     }
