@@ -48,7 +48,7 @@ function once(name) {
 // ---- Rows --------------------------------------------------------------------
 
 const line = (row, control, tall = false) => el('div', { cls: tall ? 'line tall' : 'line' },
-  el('div', {}, el('b', {}, label(row)), row.more && !['walls', 'about', 'news', 'older', 'hours', 'warmth', 'zone', 'layouts', 'projects', 'touchpad', 'mouse'].includes(row.kind) ? el('p', {}, row.more) : ''), control ?? '');
+  el('div', {}, el('b', {}, label(row)), row.more && !['walls', 'about', 'news', 'older', 'backup', 'copies', 'hours', 'warmth', 'zone', 'layouts', 'projects', 'touchpad', 'mouse'].includes(row.kind) ? el('p', {}, row.more) : ''), control ?? '');
 const toggle = (name, on, change) => el('button', { cls: 'toggle', role: 'switch', 'aria-checked': String(!!on), 'aria-label': name, 'data-key': name, onclick: () => change(!on) });
 const choose = (name, options, now, change) => el('div', { cls: 'pickone', role: 'radiogroup', 'aria-label': name },
   options.map(([value, word]) => el('button', { role: 'radio', 'aria-checked': String(value === now), 'data-key': `${name} ${value}`, onclick: () => value !== now && change(value) }, word)));
@@ -171,6 +171,28 @@ const ROWS = {
         }) }, 'Go back'),
         el('button', { cls: 'act', 'data-key': `forget ${id}`, onclick: () => ask('Delete this copy?', `You cannot go back to ${day(id)} after that. The system of now stays as it is.`, 'Delete', () => learn('updates', 'update', { what: `forget:${id}` })) }, 'Delete'))));
   },
+  backup: () => {
+    const it = once('backups');
+    if (!it) return line({ label: 'Looking' });
+    const does = (what, id = '') => learn('backups', 'backup', { what, id });
+    if (it.doing) return el('div', { cls: 'line tall' }, el('div', {}, el('b', {}, it.doing), el('p', {}, 'You can go on with what you do. Please leave the disk plugged in.')), el('progress', { max: 100, value: it.part ?? null, 'aria-label': it.doing }));
+    const disks = it.disks.map((d) => line({ label: d.name, more: d.id === it.picked ? 'The copies go here.' : `${room(d.size)}. What is on it stays.` },
+      d.id === it.picked ? '' : el('button', { cls: 'act', 'data-key': `use ${d.id}`, onclick: () => (it.picked ? ask(`Use ${d.name} from now on?`, 'The copies on the other disk stay there, and new ones go here.', 'Use it', () => does('use', d.id)) : does('use', d.id)) }, 'Use this one')));
+    if (!it.picked) return disks.length ? disks : line({ label: 'Plug in a disk', more: 'Any stick or disk with enough room. What is on it stays.' });
+    return [
+      line({ label: it.last ? `Last copy ${ago(it.last, Date.now() / 1000)}` : 'No copy yet', more: it.problem || (it.here ? 'Only what changed is written, so most copies are quick.' : 'The disk is not plugged in.') },
+        it.here ? el('button', { cls: 'act', 'data-key': 'copy now', onclick: () => does('now') }, 'Copy now') : ''),
+      ...disks,
+      line({ label: 'By itself, once a day', more: 'When the disk is plugged in. After a week without one it reminds you.' }, toggle('By itself, once a day', it.daily, (on) => does(on ? 'daily' : 'never'))),
+    ];
+  },
+  copies: () => {
+    const it = once('backups');
+    if (!it) return line({ label: 'Looking' });
+    const last = it.times.at(-1);
+    return line({ label: 'Look into the copies', more: last ? `${it.times.length === 1 ? 'One copy' : `${it.times.length} copies`}, the newest of ${day(last.slice(0, 16).replace('T', '_').replace(':', '-'))}. Each is a folder. Copy out what you need.` : 'There are none yet.' },
+      last && it.here && !it.doing ? el('button', { cls: 'act', 'data-key': 'open copies', onclick: () => learn('backups', 'backup', { what: 'open', id: '' }) }, 'Open') : '');
+  },
   reset: (row) => line(row, el('button', { cls: 'act', 'data-key': 'reset', onclick: () => ask('Start over?', 'The look, all switches, the apps in the dock and the wallpaper go back to how they were on the first day. The pictures you added stay in their folder.', 'Start over', () => lwk('reset')) }, 'Start over')),
 };
 
@@ -178,9 +200,10 @@ const again = () => el('button', { cls: 'act', 'data-key': 'restart', onclick: (
 
 // While something is installed, the page follows it.
 setInterval(async () => {
-  if (place !== 'updates' || search.value || !known.updates || !$('ask').hidden) return;
-  const now = await invoke('updates').catch(() => null);
-  if (now && JSON.stringify(now) !== JSON.stringify(known.updates)) { known.updates = now; draw(); }
+  const name = ['updates', 'backups'].find((n) => n === place);
+  if (!name || search.value || !known[name] || !$('ask').hidden) return;
+  const now = await invoke(name).catch(() => null);
+  if (now && JSON.stringify(now) !== JSON.stringify(known[name])) { known[name] = now; draw(); }
 }, 1200);
 
 async function add(file) {
@@ -230,7 +253,7 @@ function go(id) {
   place = id;
   search.value = '';
   // Things that can be plugged in and out are asked for again.
-  for (const name of ['pads', 'about', 'updates']) delete known[name];
+  for (const name of ['pads', 'about', 'updates', 'backups']) delete known[name];
   draw();
   page.scrollTop = 0;
 }

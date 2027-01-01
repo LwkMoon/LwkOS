@@ -30,6 +30,6 @@ mkdir -p /usr/share/lwkos/boot
 ls -l /usr/share/lwkos/boot /usr/share/grub/themes/lwk
 update-initramfs -u -k all
 systemctl enable lwk-update.timer lwk-started.service
-systemctl --global enable lwk-news.path
+systemctl --global enable lwk-news.path lwk-backup.timer
 systemctl enable greetd.service keyd.service lwk-keys.socket nftables.service
 systemctl set-default graphical.target

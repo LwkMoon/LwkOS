@@ -117,6 +117,14 @@ export const PLACES = [
       { kind: 'fact', label: 'LwkOS itself', more: 'These updates come from Debian. New versions of LwkOS are not offered here yet.' },
     ]],
   ] },
+  { id: 'backups', name: 'Backups', icon: 'M4 6h16v5H4zM4 13h16v5H4zM7 8.5h.01M7 15.5h.01', about: 'A second copy of your files, on a disk you can unplug.', groups: [
+    ['', [own('backup', 'Copies of your files', 'backup time machine save external drive usb')]],
+    ['Getting something back', [own('copies', 'Look into the copies', 'restore older version deleted file')]],
+    ['', [
+      { kind: 'fact', label: 'What is copied', more: 'Everything in your home folder, also settings. Not the trash, and not apps from LwkStore, which can be fetched again.' },
+      { kind: 'fact', label: 'Not locked', more: 'Whoever has the disk can read the copies, so keep it somewhere safe.' },
+    ]],
+  ] },
   { id: 'about', name: 'About', icon: 'M12 4a8 8 0 100 16 8 8 0 000-16zM12 11v5M12 8h.01', about: '', groups: [
     ['', [own('about', 'About this PC', 'version processor memory disk graphics kernel')]],
     ['', [

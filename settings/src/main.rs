@@ -4,6 +4,7 @@
 
 mod fresh;
 mod pc;
+mod save;
 
 #[path = "../../monitor/src/frame.rs"]
 mod frame;
@@ -66,6 +67,8 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
         "about" => Ok(pc::about()),
         "updates" => Ok(fresh::state()),
         "update" => fresh::start(text("what")).map(|()| fresh::state()),
+        "backups" => Ok(save::state()),
+        "backup" => save::act(text("what"), text("id")).map(|()| save::state()),
         "restart" => run(Command::new("systemctl").args(["--no-ask-password", "reboot"])).map(|_| json!(true)),
         _ => Err("no such thing".into()),
     }

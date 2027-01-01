@@ -767,6 +767,33 @@ def password_window():
     time.sleep(1)
     shot("ask-3-gone")
 
+def backups():
+    """Files go to a stick, and an older version comes back."""
+    tool = lambda what, wait=90: inside(as_user(f"/usr/libexec/lwk-backup {what}") + " 2>&1; echo code $?", wait)
+    inside("truncate -s 600M /tmp/stick.img; mkfs.exfat -L Safe /tmp/stick.img; losetup -fP /tmp/stick.img; sleep 2")
+    dev = inside("losetup -j /tmp/stick.img | cut -d: -f1")
+    uuid = inside(f"blkid -o value -s UUID {dev}")
+    inside(f"mkdir -p /media/lwk/Safe; mount -o uid=1000,gid=1000 {dev} /media/lwk/Safe; echo mine > /media/lwk/Safe/other.txt")
+    inside(as_user("sh -c 'mkdir -p ~/Documents; echo first > ~/Documents/story.txt; echo x > ~/Documents/gone.txt'"))
+    print("      " + tool(f"use {uuid}"))
+    first = tool("now")
+    check("code 0" in first, f"files are copied to a stick: {first}")
+    inside(as_user("sh -c 'echo second > ~/Documents/story.txt; rm ~/Documents/gone.txt'"))
+    time.sleep(61)
+    again = tool("now")
+    check("code 0" in again, f"and a second time: {again}")
+    opened = tool("open")
+    found = inside(as_user("sh -c 'cd /run/user/1000/lwk-backup/copies && ls && cat */home/lwk/Documents/story.txt && ls */home/lwk/Documents'"))
+    print("      " + found.replace("\n", " | ")[:300])
+    check("first" in found and "second" in found and "gone.txt" in found, f"both versions are there, and the deleted file: {opened}")
+    check(inside("cat /media/lwk/Safe/other.txt") == "mine", "what was on the stick is still there")
+    inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwksettings backups") + " > /dev/null 2>&1 &")
+    time.sleep(7)
+    shot("backups")
+    print("      " + tool("close"))
+    lost = inside(f"umount /media/lwk/Safe; losetup -d {dev}; sleep 1") + tool("now")
+    check("not plugged in" in lost, f"without the stick it says so: {lost}")
+
 def monitor():
     """LwkMonitor: opens, shows the truth, and ends what it is told to end."""
     def there():
@@ -1116,6 +1143,7 @@ elif up and mode == "screens":
 elif up and mode == "monitor":
     settings()
     password_window()
+    backups()
     monitor()
 elif up and mode == "store":
     store()
