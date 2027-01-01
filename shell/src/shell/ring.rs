@@ -75,9 +75,9 @@ impl Shell {
             let to = self.news.clone();
             if sent.is_ok() {
                 thread::spawn(move || {
-                    let all = files::receive(&mut ours).unwrap_or_else(|e| {
+                    let (all, _) = files::receive(&mut ours).unwrap_or_else(|e| {
                         eprintln!("cannot see what is dragged: {e}");
-                        Vec::new()
+                        Default::default()
                     });
                     to.send(News::Ring(all))
                 });

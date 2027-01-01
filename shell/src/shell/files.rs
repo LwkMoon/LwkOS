@@ -180,10 +180,15 @@ impl DataDeviceHandler for Shell {
             drop(theirs);
             if sent.is_ok() {
                 self.shelve(true, move || {
-                    files::receive(&mut ours).unwrap_or_else(|e| {
+                    let (all, links) = files::receive(&mut ours).unwrap_or_else(|e| {
                         eprintln!("cannot take what was dropped: {e}");
-                        Vec::new()
-                    })
+                        Default::default()
+                    });
+                    // A link out of a page: LwkGet opens with it.
+                    if let (true, Some(link)) = (all.is_empty(), links.first()) {
+                        spawn(Command::new("lwkget").arg(link));
+                    }
+                    all
                 });
             }
         }

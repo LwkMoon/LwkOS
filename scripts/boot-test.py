@@ -350,7 +350,7 @@ def settings():
     check(until_true(lambda: "lwksettings" in there(), 15), f"LwkSettings opens: {list(there())}")
     time.sleep(3)
     inside(as_user("sh -c 'cd ~ && mkdir -p Videos Downloads .local/share/Trash/files .local/share/Trash/info && fallocate -l 150M Videos/trip.mp4 && fallocate -l 20M Downloads/Setup.exe && touch -d 2026-01-01 Downloads/Setup.exe && fallocate -l 9M .local/share/Trash/files/old.bin'"))
-    for page in ("look", "bar", "notch", "keys", "screen", "power", "private", "space", "about"):
+    for page in ("look", "bar", "notch", "keys", "screen", "power", "private", "space", "about", "tools", "licenses"):
         inside(as_user(f"lwk settings {page}"))
         time.sleep(4 if page == "space" else 1.2)
         shot(f"set-{page}")
