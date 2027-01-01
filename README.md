@@ -33,6 +33,8 @@ LwkOS is built on Debian 13. The kernel, the drivers and the packages come from 
 - **Windows**: halves and quarters at the edges, picture in picture, and Stage Manager, which keeps one app in the middle
 - **From the screen**: screenshots, recordings with sound, the text in any picture without the internet, and colors
 - **On the desktop**: a clock with the weather, a calendar, the music and the battery
+- **Battery care**: charging stops at 60, 80 or 90 percent where the laptop allows it, and you see what the last sleep cost
+- **History**: the battery and the internet of the last day, week or month in LwkMonitor. It never leaves this PC, and a switch turns it off
 - **Lwk, the buddy**: he walks on your dock and your windows, shows you around, opens apps, finds files, flips every switch, tells you what your day looks like, finds out why the PC is slow, runs your own shortcuts, translates, types what you say, reminds you, and quizzes you. To talk he needs a brain: Gemini with a free key, or your own Claude Code. You can also just talk: words you pick yourself wake him, and your voice is understood on the PC, without the internet. He can use your apps for you: open, press, type, scroll, with either brain. That is off until you allow it. Then he asks before he starts, and again before anything is sent, paid or deleted. The screen glows while he does it, grabbing the mouse stops him, and passwords are always yours to type
 - **Your look**: one color for everything, out of seven or any you like, icons as their makers drew them or all in the theme, and whole looks to keep and switch between
 - **A wallpaper that lives**: twinkling stars, drifting gold dust, or a video of yours. It stands still on battery and behind a large window

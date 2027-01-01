@@ -201,6 +201,7 @@ pub fn run(drive: bool) -> Fallible<()> {
             thread::sleep(Duration::from_secs(4));
         }
     });
+    thread::spawn(crate::diary::keep);
     let to = news.clone();
     thread::spawn(move || {
         if let Err(e) = listen(&to) {

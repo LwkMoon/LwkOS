@@ -6,6 +6,7 @@ mod allow;
 mod drive;
 mod fresh;
 mod pc;
+mod power;
 mod save;
 mod space;
 
@@ -92,6 +93,8 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
         "about" => Ok(pc::about()),
         "updates" => Ok(fresh::state()),
         "update" => fresh::start(text("what")).map(|()| fresh::state()),
+        "power" => Ok(power::state()),
+        "charge" => fresh::start(&format!("charge:{}", args["to"])).map(|()| power::state()),
         "backups" => Ok(save::state()),
         "backup" => save::act(text("what"), text("id")).map(|()| save::state()),
         "drive" => Ok(drive::state()),

@@ -1239,6 +1239,48 @@ def printers():
     inside(as_user("lp -d Moon_Printer /usr/share/cups/data/default-testpage.pdf") + " 2>&1")
     check(until_true(lambda: inside("ls /tmp/paper") != "", 40), f"and it prints: {inside('ls -l /tmp/paper; tail -3 /tmp/printer.log')[:200]}")
 
+def care(open_history):
+    """The limit of the battery, the sleep that is written down, and the history. This PC has no battery, so one of files stands in."""
+    bat = "/tmp/supply/BAT0"
+    put = lambda name, text: inside(f"printf '%s\\n' '{text}' > {bat}/{name}")
+    inside(f"mkdir -p {bat}")
+    for name, text in {"type": "Battery", "status": "Discharging", "capacity": "81", "energy_now": "40500", "energy_full": "50000", "charge_control_start_threshold": "95",
+                       "charge_control_end_threshold": "100", "charge_types": "Fast [Standard] Custom"}.items():
+        put(name, text)
+    print("      " + inside("mount --bind /tmp/supply /sys/class/power_supply 2>&1; ls /sys/class/power_supply"))
+    seated = lambda words: inside(as_user(f"systemd-run --user --wait --pipe -q {words}") + " 2>&1", 30)
+    print("      " + seated("systemctl --no-ask-password start lwk-update@charge:80.service"))
+    said = inside(f"cat {bat}/charge_control_start_threshold {bat}/charge_control_end_threshold {bat}/charge_types /var/lib/lwk-update/charge").split()
+    check(said == ["75", "80", "Custom", "80"], f"charging stops at 80 percent: {said}")
+    put("charge_control_end_threshold", "100")
+    inside("systemctl start lwk-charge.service")
+    check(inside(f"cat {bat}/charge_control_end_threshold") == "80", "and again after a start")
+    seated("systemctl --no-ask-password start lwk-update@charge:55.service")
+    check(inside(f"cat {bat}/charge_control_end_threshold") == "80", "nobody can ask for anything else")
+    # A sleep of eight hours, in a moment.
+    hook = "/usr/lib/systemd/system-sleep/lwk-sleep"
+    inside(f"{hook} pre suspend; sed -i \"s/^[0-9]*/$(($(date +%s) - 28800))/\" /run/lwk-sleep")
+    put("energy_now", "38900")
+    inside(f"{hook} post suspend")
+    said = inside("cat /var/lib/lwk-sleep/log").split()
+    check(len(said) == 5 and said[2:] == ["810", "778", "0"] and int(said[1]) - int(said[0]) >= 28800, f"the sleep is written down: {said}")
+    own = "/home/lwk/.local/state/lwkos/history"
+    said = inside(f"tail -1 {own}").split()
+    check(len(said) == 6 and int(said[2]) > 0, f"the history is written: {said}")
+    # Three days of somebody, so there is something to look at.
+    inside("awk -v now=$(date +%s) 'BEGIN { b = 90; for (t = now - 259200; t < now - 300; t += 300) { h = int(t / 3600) % 24; if (h < 7) continue; c = h > 17 && h < 20; b += c ? 3 : -0.7; if (b > 100) b = 100; if (b < 9) b = 9; d += (h * 7919 % 13) * 900000; u += 400000; printf \"%d a %d %d %d %d\\n\", t, d, u, b, c } }' > /tmp/h; cat " + f"{own} >> /tmp/h; cat /tmp/h > {own}")
+    open_history()
+    time.sleep(3)
+    shot("8-history")
+    inside(as_user("systemd-run --user --quiet lwksettings power"))
+    time.sleep(5)
+    shot("8-battery")
+    inside("pkill -x lwksettings")
+    seated("systemctl --no-ask-password start lwk-update@charge:100.service")
+    check(inside(f"cat {bat}/charge_types") == "Standard", "full again, as it was before")
+    inside("umount /sys/class/power_supply")
+    time.sleep(1)
+
 def monitor():
     """LwkMonitor: opens, shows the truth, and ends what it is told to end."""
     def there():
@@ -1303,6 +1345,8 @@ def monitor():
     click(x(262), y(222 + 24))
     time.sleep(2)
     shot("8-starts")
+    care(lambda: click(x(335), y(222 + 24)))
+    click(x(262), y(222 + 24))
     inside(as_user("mkdir -p /home/lwk/.config/autostart") + "; " + as_user("cp /usr/share/applications/foot.desktop /home/lwk/.config/autostart/"))
     inside("pkill -x foot")
     print("      " + inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwkmonitor --start") + " 2>&1").replace("\n", "\n      "))

@@ -1,0 +1,10 @@
+[Unit]
+Description=How full the battery gets
+ConditionPathExists=/var/lib/lwk-update/charge
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/lwk-charge apply
+
+[Install]
+WantedBy=multi-user.target

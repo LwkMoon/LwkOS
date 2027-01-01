@@ -70,7 +70,8 @@ fn signal(table: &str, card: &str) -> Option<u32> {
     Some((link / 70.0 * 100.0).clamp(0.0, 100.0) as u32)
 }
 
-fn battery(dir: &Path) -> Option<(u8, bool)> {
+/// Percent, and whether it is on the cable.
+pub fn battery(dir: &Path) -> Option<(u8, bool)> {
     let own = folders(dir).into_iter().find(|d| {
         // A mouse has a battery too, and says so.
         word(d.join("type")).as_deref() == Some("Battery") && word(d.join("scope")).as_deref() != Some("Device")

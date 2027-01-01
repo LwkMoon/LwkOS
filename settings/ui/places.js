@@ -81,6 +81,7 @@ export const PLACES = [
   ] },
   { id: 'power', name: 'Battery and lock', icon: 'M4 8h13v8H4zM20 11v2M8 11v2', about: '', groups: [
     ['Power', [one('power', 'Mode', [['quiet', 'Quiet'], ['normal', 'Normal'], ['fast', 'Fast']], 'Quiet makes the battery last. Fast is for games and big jobs.')]],
+    ['Battery', [own('charge', 'Charge up to', 'battery health care limit stop charging last longer'), own('slept', 'The last sleep', 'sleep standby battery used'), on('history', 'The last month in LwkMonitor, under History. It stays on this PC. Switched off, it is deleted.')]],
     ['When you are away', [
       one('rest', 'Screen goes dark after', [['2', '2'], ['5', '5'], ['10', '10'], ['20', '20'], ['30', '30 min'], ['0', 'Never']], 'Never during a video. After twice that long it sleeps, but only on battery.'),
       on('lock', 'Asks for it when you come back.'),

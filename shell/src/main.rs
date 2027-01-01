@@ -7,6 +7,7 @@ mod alive;
 mod aloud;
 mod apps;
 mod clips;
+mod diary;
 mod emoji;
 mod files;
 mod film;

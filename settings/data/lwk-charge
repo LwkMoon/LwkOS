@@ -1,0 +1,51 @@
+#!/bin/sh
+# How full the battery gets. One that is always full and warm gets old sooner. Runs as root.
+#
+#   set <60|80|90|100>  from now on, and after every start
+#   apply               the same again, as some PCs forget it when they start or sleep
+set -u
+export LC_ALL=C.UTF-8 PATH=/usr/sbin:/usr/bin:/sbin:/bin
+kept=/var/lib/lwk-update/charge
+before=/var/lib/lwk-update/charge-before
+
+put() { { printf '%s' "$1" > "$2"; } 2> /dev/null; }
+number() { cat "$1" 2> /dev/null || echo 0; }
+
+set_to() {
+    good=1
+    for b in /sys/class/power_supply/*; do
+        end=$b/charge_control_end_threshold start=$b/charge_control_start_threshold
+        [ -e "$end" ] && [ "$(cat "$b/scope" 2> /dev/null)" != Device ] || continue
+        # A Dell follows the numbers only in the mode that is called Custom.
+        mode=
+        for m in "$b/charge_types" "$b/charge_type"; do grep -q Custom "$m" 2> /dev/null && mode=$m && break; done
+        if [ -n "$mode" ]; then
+            now=$(sed -n 's/.*\[\(.*\)\].*/\1/p' "$mode")
+            if [ "$1" = 100 ]; then
+                # As it was before anybody touched it.
+                old=$(cat "$before" 2> /dev/null) || old=Standard
+                [ "$now" != Custom ] || put "${old:-Standard}" "$mode" || put Standard "$mode"
+            else
+                [ -z "$now" ] || [ "$now" = Custom ] || echo "$now" > "$before"
+                put Custom "$mode"
+            fi
+        fi
+        # It starts again a little below. The one has to stay under the other at all times, so that one is told twice.
+        low=$(($1 - 5))
+        [ ! -e "$start" ] || put "$low" "$start"
+        put "$1" "$end"
+        [ ! -e "$start" ] || put "$low" "$start"
+        [ "$(number "$end")" = "$1" ] && good=0
+    done
+    return $good
+}
+
+case ${1:-}:${2:-} in
+    set:60 | set:80 | set:90 | set:100)
+        set_to "$2" || exit 1
+        mkdir -p "${kept%/*}"
+        echo "$2" > "$kept"
+        ;;
+    apply:) to=$(grep -xE '60|80|90' "$kept" 2> /dev/null) && set_to "$to"; exit 0 ;;
+    *) echo "lwk-charge: unknown: $*" >&2; exit 2 ;;
+esac

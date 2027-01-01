@@ -48,7 +48,7 @@ function once(name) {
 // ---- Rows --------------------------------------------------------------------
 
 const line = (row, control, tall = false) => el('div', { cls: tall ? 'line tall' : 'line' },
-  el('div', {}, el('b', {}, label(row)), row.more && !['walls', 'about', 'news', 'older', 'backup', 'copies', 'versions', 'printers', 'used', 'tidy', 'large', 'hours', 'warmth', 'zone', 'size', 'allowed', 'color', 'looks', 'layouts', 'projects', 'touchpad', 'mouse'].includes(row.kind) ? el('p', {}, row.more) : ''), control ?? '');
+  el('div', {}, el('b', {}, label(row)), row.more && !['walls', 'about', 'news', 'older', 'backup', 'copies', 'versions', 'printers', 'used', 'tidy', 'large', 'hours', 'warmth', 'zone', 'size', 'allowed', 'color', 'looks', 'layouts', 'projects', 'touchpad', 'mouse', 'charge', 'slept'].includes(row.kind) ? el('p', {}, row.more) : ''), control ?? '');
 const toggle = (name, on, change) => el('button', { cls: 'toggle', role: 'switch', 'aria-checked': String(!!on), 'aria-label': name, 'data-key': name, onclick: () => change(!on) });
 const choose = (name, options, now, change) => el('div', { cls: 'pickone', role: 'radiogroup', 'aria-label': name },
   options.map(([value, word]) => el('button', { role: 'radio', 'aria-checked': String(value === now), 'data-key': `${name} ${value}`, onclick: () => value !== now && change(value) }, word)));
@@ -271,6 +271,20 @@ const ROWS = {
       ]),
     ].filter(Boolean);
   },
+  charge: () => {
+    const it = once('power'), name = 'Charge up to';
+    if (!it) return line({ label: 'Looking' });
+    if (!it.battery) return [];
+    if (it.most === null) return line({ label: name, more: 'This PC decides that by itself. Some have it in their setup, which opens with F2 at the start.' });
+    return line({ label: name, more: 'A battery that is not always full stays good for longer. 80% is best when it is plugged in most of the day. Full is for a long day without a plug.' },
+      choose(name, [[60, '60%'], [80, '80%'], [90, '90%'], [100, 'Full']], it.most, (to) => learn('power', 'charge', { to })));
+  },
+  slept: () => {
+    const s = once('power')?.slept;
+    if (!s) return [];
+    const much = s.used !== null && s.used > 2 && s.used / (s.long / 3600) > 2;
+    return line({ label: 'The last sleep', more: `${long(s.long)}, until ${ago(s.to, Date.now() / 1000)}.${s.used === null ? '' : ` It took ${s.used}% of the battery.`}${much ? ' That is a lot. Something kept it awake, often a mouse or another thing on USB.' : ''}` });
+  },
   allowed: () => {
     const it = once('allowed');
     if (!it) return line({ label: 'Looking' });
@@ -371,7 +385,7 @@ function go(id) {
   place = id;
   search.value = '';
   // Things that can be plugged in and out are asked for again.
-  for (const name of ['pads', 'about', 'updates', 'backups', 'printers', 'space', 'allowed', 'drive']) delete known[name];
+  for (const name of ['pads', 'about', 'updates', 'backups', 'printers', 'space', 'allowed', 'drive', 'power']) delete known[name];
   draw();
   page.scrollTop = 0;
 }

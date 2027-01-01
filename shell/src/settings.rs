@@ -214,6 +214,8 @@ pub struct Settings {
     pub sounds: bool,
     pub downloads: bool,
     pub find_projects: bool,
+    /// The battery and the internet of the last month, for LwkMonitor.
+    pub history: bool,
     /// Every folder in one of these is a project.
     pub projects: Vec<String>,
     /// What a recording hears.
@@ -291,6 +293,7 @@ impl Default for Settings {
             sounds: true,
             downloads: true,
             find_projects: true,
+            history: true,
             projects: ["~/Projects", "~/Code", "~/Developer", "~/Documents/GitHub"].map(String::from).to_vec(),
             record_sound: true,
             record_mic: false,
@@ -325,7 +328,7 @@ pub const NOTCH_PAGE: usize = 3;
 pub const MORE_PAGE: usize = 4;
 
 /// Every switch: its name in the file, what the panel calls it, and its page.
-pub const SWITCHES: [(&str, &str, usize); 46] = [
+pub const SWITCHES: [(&str, &str, usize); 47] = [
     ("cursor_light", "Light under the cursor", 0),
     ("halo", "Gold halo", 0),
     ("stars", "Stars around the eclipse", 0),
@@ -368,6 +371,7 @@ pub const SWITCHES: [(&str, &str, usize); 46] = [
     ("cards_right", "All of them on the right", MORE_PAGE),
     ("sounds", "Sounds", MORE_PAGE),
     ("find_projects", "Projects in the launcher", MORE_PAGE),
+    ("history", "History of battery and internet", MORE_PAGE),
     ("snap", "Snap windows at the edges", MORE_PAGE),
     ("stage", "Stage Manager", MORE_PAGE),
     ("pip", "Small videos in the corner", MORE_PAGE),
@@ -439,6 +443,7 @@ impl Settings {
             "sounds" => &mut self.sounds,
             "downloads" => &mut self.downloads,
             "find_projects" => &mut self.find_projects,
+            "history" => &mut self.history,
             "record_sound" => &mut self.record_sound,
             "record_mic" => &mut self.record_mic,
             "stars" => &mut self.stars,

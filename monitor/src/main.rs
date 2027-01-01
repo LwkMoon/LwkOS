@@ -33,7 +33,8 @@ macro_rules! page {
     ($($name:literal),* $(,)?) => { [$(($name, include_bytes!(concat!("../ui/", $name)).as_slice())),*] };
 }
 
-static PAGE: [(&str, &[u8]); 8] = page!["detail.js", "graph.js", "host.js", "index.html", "main.js", "starts.js", "style.css", "sums.js"];
+static PAGE: [(&str, &[u8]); 10] =
+    page!["detail.js", "graph.js", "host.js", "index.html", "main.js", "starts.js", "history.js", "past.js", "style.css", "sums.js"];
 
 static LOOKS: Mutex<Option<(pulse::Pulse, tasks::Tasks)>> = Mutex::new(None);
 
@@ -97,6 +98,13 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
         "act" => tasks::act(args["what"].as_str().unwrap_or(""), &args["who"]),
         "starts" => Ok(start::list()),
         "start" => start::set(args["id"].as_str().unwrap_or(""), args["on"].as_bool().unwrap_or(false)).map(|()| Value::Null),
+        // What LwkShell wrote down, and what was written down when the PC slept.
+        "history" => {
+            let own = std::env::var_os("XDG_STATE_HOME").filter(|d| !d.is_empty()).map(PathBuf::from);
+            let state = own.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/state"))).unwrap_or_default();
+            let text = |p: PathBuf| fs::read_to_string(p).unwrap_or_default();
+            Ok(json!({ "looks": text(state.join("lwkos/history")), "sleeps": text("/var/lib/lwk-sleep/log".into()) }))
+        }
         "load" => {
             Ok(settings().and_then(|p| fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null))
         }
