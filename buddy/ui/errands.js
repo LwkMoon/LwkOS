@@ -170,7 +170,7 @@ export function createErrands({ buddy, speech, talk, settings, menu, save }) {
           el('div', { className: 'choice tall' }, el('b', { textContent: 'In these apps' })),
           group(...all.map((w) => row('', APPS[Object.keys(APPS).find((id) => APPS[id].says[0] === w)]?.name ?? w, act(`mine:${w}`, true), { side: mark(w) }))),
           more, note('Click one to change it: like the rest, always asks, never.'),
-          s.access === 'use' ? group(row('', 'Use the second desktop when I am busy', act('second', true), { on: settings.second !== false })) : null,
+          s.access === 'use' ? group(row('', 'Second desktop when I am busy', act('second', true), { on: settings.second !== false })) : null,
           s.access === 'use' ? note('If something is open in front of you, he sends messages from the other desktop and then brings you back. You see him switch for a few seconds, because keys only go to the desktop you are on.') : null,
           group(row('', 'Stop long jobs', act('capped', true), { on: settings.capped !== false })),
           note('He always looks for the shortest way, because every step uses up some of your plan. With this on he also stops after 30 steps in your apps, or 7 searches and pages on the web, and tells you what is left.'),

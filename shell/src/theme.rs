@@ -53,6 +53,13 @@ pub fn turned(hex: u32) -> [u8; 3] {
     parts(now)
 }
 
+/// The dark inside of the glass. With a color of your own it takes on a little of it.
+pub fn inside_glass(accent: [u8; 3], moon: bool) -> [u8; 3] {
+    let page = PAGE.to_be_bytes();
+    let some = if moon { 0.0 } else { 0.09 };
+    std::array::from_fn(|i| (f32::from(page[i + 1]) * (1.0 - some) + f32::from(accent[i]) * some).round() as u8)
+}
+
 pub fn rgb(hex: u32, a: f32) -> Color {
     let [r, g, b] = turned(hex).map(|v| v as f32 / 255.0);
     Color::from_rgba(r, g, b, a.clamp(0.0, 1.0)).unwrap_or(Color::BLACK)

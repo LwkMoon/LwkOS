@@ -688,7 +688,7 @@ def looks():
     image = shot("8-blue")
     check(gold(gold_one, AROUND) > 500 and gold(image, AROUND) < 50 and blue(image, AROUND) > 300,
           f"another color changes the wallpaper: {gold(gold_one, AROUND)} to {gold(image, AROUND)}, {blue(image, AROUND)}")
-    check(blue(image, DOCK) > 200, f"and the dock: {blue(image, DOCK)}")
+    check(blue(image, DOCK) > 200 and gold(image, DOCK) < 60, f"and the dock, with its edge: {blue(image, DOCK)} {gold(image, DOCK)}")
     inside(as_user("lwk icons theme"))
     time.sleep(2)
     shot("9-icons-theme")

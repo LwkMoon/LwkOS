@@ -563,6 +563,11 @@ impl Settings {
         self.apply_lock();
         set("Effect-lwkglass", "Level", &(self.glass as i32).to_string());
         set("Effect-lwkglass", "CursorLight", if self.cursor_light { "true" } else { "false" });
+        // The bright line around the dock and the panels.
+        let [r, g, b] = theme::turned(theme::AMBER);
+        set("Effect-lwkglass", "RimColor", &format!("{r},{g},{b}"));
+        let [r, g, b] = theme::inside_glass(theme::turned(theme::GOLD), self.accent.is_empty());
+        set("Effect-lwkglass", "TintColor", &format!("{r},{g},{b}"));
         set("Effect-lwkviews", "Corners", if self.corners { "true" } else { "false" });
         set("Effect-lwkviews", "Calm", if self.calm { "true" } else { "false" });
         for (name, color) in [("Gold", theme::GOLD), ("Amber", theme::AMBER), ("Cream", theme::CREAM)] {
@@ -970,6 +975,13 @@ mod tests {
         assert_eq!(s, Settings { glass: Glass::Frost, ..Settings::default() });
         let text = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<Settings>(&text).unwrap(), s);
+    }
+
+    #[test]
+    fn the_glass_takes_the_color() {
+        assert_eq!(theme::inside_glass([0xE9, 0xA2, 0x3D], true), [0x0B, 0x0A, 0x09]);
+        let [r, g, b] = theme::inside_glass([0x6F, 0xA8, 0xFF], false);
+        assert!(r < g && g < b && b < 40);
     }
 
     #[test]
