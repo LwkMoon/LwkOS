@@ -1,7 +1,8 @@
+import { studio } from '../ui/studio.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { INKS, PLACES, ago, day, find, hour, long, rainbow, room, rows, told, turnOf } from '../ui/places.js';
+import { INKS, PLACES, SETS, ago, day, find, hour, long, rainbow, room, rows, told, turnOf } from '../ui/places.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const rust = read('../../shell/src/settings.rs');
@@ -24,6 +25,15 @@ test('every row can be drawn, and every page opens something the program knows',
   for (const kind of new Set(rows().map((r) => r.kind))) assert.match(drawn, new RegExp(`\\n  ${kind}: `), kind);
   for (const r of rows().filter((r) => r.kind === 'open')) assert.ok(program.includes(`"${r.what}"`), r.what);
   assert.equal(new Set(PLACES.map((p) => p.id)).size, PLACES.length);
+});
+
+test('every page is in one group, and the small desktop is all of our own words', () => {
+  assert.deepEqual(SETS.flatMap((s) => s[2]).sort(), PLACES.map((p) => p.id).sort());
+  const look = { wall: null, glass: 'bend', icons: 'theme', left: true, halo: true, stars: true, notch: true, bar: true };
+  const seen = ['bend', 'frost', 'solid'].map((glass) => studio({ ...look, glass }));
+  assert.equal(new Set(seen).size, 3);
+  for (const s of [...seen, studio({ ...look, wall: 2, icons: 'original', left: false })]) assert.doesNotMatch(s, /undefined|null|NaN/);
+  assert.match(studio({ ...look, wall: 2 }), /icon\/2"/);
 });
 
 test('the search finds what people call it', () => {

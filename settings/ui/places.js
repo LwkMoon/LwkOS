@@ -5,23 +5,30 @@ const one = (key, label, options, more = '') => ({ kind: 'one', key, label, opti
 const act = (label, word, what, more = '') => ({ kind: 'open', label, word, what, more });
 const own = (kind, label, more = '') => ({ kind, label, more });
 
+/** The pages in four groups. Only the one you are in is open. */
+export const SETS = [
+  ['Look', 'Wallpaper, dock, notch', ['look', 'dock', 'bar', 'notch', 'desk', 'windows']],
+  ['This PC', 'Screen, sound, battery', ['screen', 'sound', 'power', 'keys', 'print']],
+  ['You', 'Lwk, launcher, privacy', ['buddy', 'find', 'time', 'private', 'drive']],
+  ['Safe and fresh', 'Updates, backups, disk', ['updates', 'backups', 'space', 'about']],
+];
+
 export const PLACES = [
-  { id: 'look', name: 'Look', icon: 'M12 3a9 9 0 109 9 7 7 0 01-9-9z', about: 'The picture behind everything, and the glass in front of it.', groups: [
-    ['Wallpaper', [
-      own('walls', 'Wallpaper', 'background picture photo video'),
-      on('live', 'The eclipse breathes, its stars twinkle, and now and then one falls. Over a picture gold dust drifts, and a video plays. It stands still on battery and behind a window that fills the screen.'),
-    ]],
+  { id: 'look', name: 'Wallpaper and color', icon: 'M12 3a9 9 0 109 9 7 7 0 01-9-9z', about: 'The picture behind everything, and the glass in front of it.', groups: [
+    // The small desktop on top of the page has these two beside it.
     ['Color', [
       own('color', 'Color', 'accent theme gold blue red pink purple silver maker'),
       one('icons', 'App icons', [['original', 'Original'], ['theme', 'In the theme']], 'As their makers drew them, or as lines and signs in the color you picked.'),
-    ]],
-    ['Your looks', [own('looks', 'Your looks', 'theme maker save preset color glass wallpaper')]],
-    ['Glass', [
+    ], 'above'],
+    ['Wallpaper', [own('walls', 'Wallpaper', 'background picture photo video')]],
+    ['', [
+      on('live', 'The eclipse breathes, its stars twinkle, and now and then one falls. Over a picture gold dust drifts, and a video plays. It stands still on battery and behind a window that fills the screen.'),
       one('glass', 'Glass', [['bend', 'Bends'], ['frost', 'Frosted'], ['solid', 'Solid']], 'Bending looks best. Solid costs the least battery.'),
       on('halo', 'A soft light around the dock, the notch and windows.'),
       on('cursor_light', 'It follows the cursor over the glass.'),
       on('stars', 'Only with the eclipse as the wallpaper.'),
     ]],
+    ['Your own', [own('shade', 'A color of your own', 'theme accent rainbow code'), own('looks', 'Your looks', 'theme maker save preset color glass wallpaper')]],
   ] },
   { id: 'dock', name: 'Dock', icon: 'M3 15h18v5H3zM7 17.5h.01M12 17.5h.01M17 17.5h.01', about: 'Right click an app in the dock to keep it there.', groups: [
     ['', [on('swell', 'They grow under the cursor.'), on('labels'), on('dots'), on('clock'), on('downloads', 'A folder at the end of the dock that opens over it.')]],

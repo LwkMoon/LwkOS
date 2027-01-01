@@ -1,6 +1,7 @@
 import { invoke } from './host.js';
 import { moon } from './moon.js';
-import { INKS, PLACES, ago, day, find, hour, long, rainbow, room, told, turnOf } from './places.js';
+import { INKS, PLACES, SETS, ago, day, find, hour, long, rainbow, room, told, turnOf } from './places.js';
+import { studio } from './studio.js';
 
 const $ = (id) => document.getElementById(id);
 const page = $('page'), search = $('find').querySelector('input');
@@ -36,7 +37,10 @@ const say = (e) => {
 
 /** Changes something, and draws the page again with what is true now. */
 async function lwk(...words) {
+  const was = desk.settings.accent;
   try { desk = await invoke('lwk', { words }); } catch (e) { say(e); }
+  // The page wears the new color at once.
+  if (desk.settings.accent !== was) for (const l of document.querySelectorAll('link[rel=stylesheet]')) l.href = `${l.href.split('?')[0]}?${(desk.settings.accent || 'moon').replace('#', '')}`;
   draw();
 }
 const learn = async (name, ask, args) => { try { known[name] = await invoke(ask, args); } catch (e) { say(e); } draw(); };
@@ -49,7 +53,7 @@ function once(name) {
 // ---- Rows --------------------------------------------------------------------
 
 const line = (row, control, tall = false) => el('div', { cls: tall ? 'line tall' : 'line' },
-  el('div', {}, el('b', {}, label(row)), row.more && !['walls', 'about', 'news', 'older', 'backup', 'copies', 'versions', 'printers', 'used', 'tidy', 'large', 'hours', 'warmth', 'zone', 'size', 'allowed', 'color', 'looks', 'layouts', 'projects', 'touchpad', 'mouse', 'charge', 'slept'].includes(row.kind) ? el('p', {}, row.more) : ''), control ?? '');
+  el('div', {}, el('b', {}, label(row)), row.more && !['walls', 'about', 'news', 'older', 'backup', 'copies', 'versions', 'printers', 'used', 'tidy', 'large', 'hours', 'warmth', 'zone', 'size', 'allowed', 'color', 'shade', 'looks', 'layouts', 'projects', 'touchpad', 'mouse', 'charge', 'slept'].includes(row.kind) ? el('p', {}, row.more) : ''), control ?? '');
 const toggle = (name, on, change) => el('button', { cls: 'toggle', role: 'switch', 'aria-checked': String(!!on), 'aria-label': name, 'data-key': name, onclick: () => change(!on) });
 const choose = (name, options, now, change) => el('div', { cls: 'pickone', role: 'radiogroup', 'aria-label': name },
   options.map(([value, word]) => el('button', { role: 'radio', 'aria-checked': String(value === now), 'data-key': `${name} ${value}`, onclick: () => value !== now && change(value) }, word)));
@@ -90,6 +94,27 @@ const pads = (kind, none) => (row) => {
   ].filter(Boolean);
 };
 
+/** The colors as circles, and the name of the one you have. */
+function inks() {
+  const now = desk.settings.accent, mine = INKS.find(([, c]) => c === now)?.[0] ?? now;
+  const name = el('span', {}, mine), tell = (text) => () => { name.textContent = text; };
+  return el('div', {}, el('h3', { title: 'It takes the place of gold everywhere. Some apps follow when they are opened again.' }, 'Color', name),
+    el('div', { cls: 'inks', role: 'radiogroup', 'aria-label': 'Color' }, INKS.map(([word, c]) => el('button', { role: 'radio', 'aria-checked': String(c === now), 'aria-label': word, title: word, 'data-key': `ink ${word}`, onmouseenter: tell(word), onmouseleave: tell(mine), onclick: () => lwk('color', c || 'moon') }, el('i', { style: `--ink: ${c || 'hsl(35 80% 58%)'}` })))));
+}
+
+/** The small desktop, and what changes it the most. The picture is only drawn again when it differs. */
+let small = null, shown = '';
+function above() {
+  const s = desk.settings, at = s.wallpaper === 'eclipse' ? -1 : s.wallpaper === '' ? 0 : desk.walls.findIndex((w) => w.path === s.wallpaper);
+  const look = { wall: at < 0 || !desk.walls.length ? null : at, glass: s.glass, icons: s.icons, left: s.buttons_left, halo: s.halo, stars: s.stars, notch: s.notch, bar: s.top_bar };
+  const key = JSON.stringify([look, desk.walls.map((w) => w.path)]);
+  if (key !== shown) { shown = key; small = el('div', { cls: 'small' }); small.innerHTML = studio(look); }
+  const side = el('div', { cls: 'beside' }, inks(),
+    el('div', {}, el('h3', {}, 'App icons'), choose('App icons', [['original', 'Original'], ['theme', 'In the theme']], s.icons, (v) => lwk('icons', v))),
+    el('div', {}, el('h3', {}, 'Window buttons'), choose('Window buttons', [[true, 'Left'], [false, 'Right']], s.buttons_left, (v) => lwk(v ? 'on' : 'off', 'buttons_left'))));
+  return el('div', { cls: 'studio' }, small, side);
+}
+
 const ROWS = {
   switch: (row) => line(row, toggle(label(row), desk.settings[row.name], (on) => lwk(on ? 'on' : 'off', row.name))),
   one: (row) => line(row, choose(row.label, row.options, String(desk.settings[row.key]), (v) => lwk(row.key, v))),
@@ -99,21 +124,21 @@ const ROWS = {
     const now = desk.settings.wallpaper;
     const first = desk.walls[0]?.path;
     const button = (text, on, words, look) => el('button', { role: 'radio', 'aria-checked': String(on), 'aria-label': text, 'data-key': `wall ${text}`, onclick: () => lwk('wallpaper', words), cls: look ? null : 'dark' }, look, el('span', {}, text));
-    const file = el('input', { type: 'file', accept: 'image/jpeg,image/png,video/mp4,video/webm,video/x-matroska', hidden: true, onchange: (e) => add(e.target.files[0]) });
-    return el('div', { cls: 'line tall' }, el('div', { cls: 'walls', role: 'radiogroup', 'aria-label': 'Wallpaper' },
-      desk.walls.map((w, i) => button(w.name, now === w.path || (now === '' && w.path === first), w.path, el('img', { src: `icon/${i}`, alt: '', loading: 'lazy' }))),
+    const more = (word, kinds, sign) => {
+      const file = el('input', { type: 'file', accept: kinds, hidden: true, onchange: (e) => add(e.target.files[0]) });
+      return el('button', { cls: 'add', 'data-key': `add ${word}`, onclick: (e) => e.target !== file && file.click() }, icon(sign), word, file);
+    };
+    return el('div', { cls: 'walls', role: 'radiogroup', 'aria-label': 'Wallpaper' },
       button('Eclipse', now === 'eclipse', 'eclipse', null),
-      el('button', { cls: 'add', 'data-key': 'add wall', onclick: () => file.click() }, icon('M12 5v14M5 12h14'), 'Your own picture or video')), file);
+      desk.walls.map((w, i) => button(w.name, now === w.path || (now === '' && w.path === first), w.path, el('img', { src: `icon/${i}`, alt: '', loading: 'lazy' }))),
+      more('Your own', 'image/jpeg,image/png', 'M12 5v14M5 12h14'), more('A video', 'video/mp4,video/webm,video/x-matroska', 'M4 6h11v12H4zM15 10l5-3v10l-5-3'));
   },
-  color: () => {
+  color: () => el('div', { cls: 'line tall' }, inks()),
+  shade: () => {
     const now = desk.settings.accent, own = now && !INKS.some(([, c]) => c === now);
     const typed = (v) => (/^#?[0-9a-f]{6}$/i.test(v) ? lwk('color', v.startsWith('#') ? v : `#${v}`) : (say('Write it like #6fa8ff.'), draw()));
-    return [
-      el('div', { cls: 'line tall' }, el('div', {}, el('b', {}, 'Color'), el('p', {}, 'It takes the place of gold everywhere: the dock, the notch, windows, the lock screen and all Lwk apps. Some follow when they are opened again.')),
-        el('div', { cls: 'inks', role: 'radiogroup', 'aria-label': 'Color' }, INKS.map(([name, c]) => el('button', { role: 'radio', 'aria-checked': String(c === now), 'data-key': `ink ${name}`, onclick: () => lwk('color', c || 'moon') }, el('i', { style: `--ink: ${c || 'hsl(35 80% 58%)'}` }), el('span', {}, name))))),
-      line({ label: 'Your own', more: own ? `This one is ${now}.` : 'Slide, or write the code of a color.' }, el('div', { cls: 'chips', style: 'align-items: center; flex-wrap: nowrap' },
-        slide('Your own color', 0, 359, 1, turnOf(now || '#eaa23e') ?? 0, (v) => lwk('color', rainbow(v)), 'rainbow'), write('Code of the color', now, '#6fa8ff', typed, 'when code'))),
-    ];
+    return line({ label: 'A color of your own', more: own ? `This one is ${now}.` : 'Slide, or write the code of a color.' }, el('div', { cls: 'chips', style: 'align-items: center; flex-wrap: nowrap' },
+      slide('Your own color', 0, 359, 1, turnOf(now || '#eaa23e') ?? 0, (v) => lwk('color', rainbow(v)), 'rainbow'), write('Code of the color', now, '#6fa8ff', typed, 'when code')));
   },
   looks: () => {
     const mine = desk.settings.looks ?? [];
@@ -360,21 +385,26 @@ function ask(title, text, word, yes) {
 
 // ---- Pages -------------------------------------------------------------------
 
-const box = (list) => el('div', { cls: 'box' }, list.flatMap((row) => ROWS[row.kind](row)));
+const box = (list) => el('div', { cls: list.length === 1 && list[0].kind === 'walls' ? 'bare' : 'box' }, list.flatMap((row) => ROWS[row.kind](row)));
 
 function draw() {
   if (!desk) return;
   const text = search.value.trim();
   // Where you were stays where it was.
   const down = page.scrollTop, here = document.activeElement?.dataset?.key, typed = document.activeElement?.type === 'text' ? document.activeElement.value : null;
-  $('places').replaceChildren(...PLACES.map((p) => el('button', { cls: !text && p.id === place ? 'on' : '', 'aria-current': !text && p.id === place ? 'page' : null, onclick: () => go(p.id) }, icon(p.icon), el('span', {}, p.name))));
+  const one = (p) => el('button', { cls: !text && p.id === place ? 'on' : '', 'aria-current': !text && p.id === place ? 'page' : null, onclick: () => go(p.id) }, icon(p.icon), el('span', {}, p.name));
+  $('places').replaceChildren(...SETS.map(([name, about, ids]) => {
+    const open = ids.includes(place);
+    return el('div', { cls: open ? 'set open' : 'set' }, el('button', { cls: 'head', 'aria-expanded': String(open), onclick: () => open || go(ids[0]) }, el('span', {}, name, open ? '' : el('small', {}, about)), icon(open ? 'M6 9l6 6 6-6' : 'M9 6l6 6-6 6')),
+      open ? ids.map((id) => one(PLACES.find((p) => p.id === id))) : '');
+  }));
   if (text) {
     const found = Map.groupBy ? Map.groupBy(find(text, label), (r) => r.place) : find(text, label).reduce((m, r) => m.set(r.place, [...(m.get(r.place) ?? []), r]), new Map());
     page.replaceChildren(el('header', {}, el('h1', {}, found.size ? 'Found' : 'Nothing found')), ...[...found].flatMap(([p, list]) => [el('h2', {}, p.name), box(list)]));
   } else {
     const p = PLACES.find((x) => x.id === place);
-    const top = p.id === 'about' ? el('div', { cls: 'moon' }, el('i', {}, moon()), el('div', {}, el('h1', {}, known.about?.system ?? 'LwkOS'), el('p', {}, 'Made by LwkMoon. Free and open source.'))) : el('header', {}, el('h1', {}, p.name), p.about ? el('p', {}, p.about) : '');
-    page.replaceChildren(top, ...p.groups.flatMap(([name, list]) => [name ? el('h2', {}, name) : '', box(list)]).filter(Boolean));
+    const top = p.id === 'about' ? el('div', { cls: 'moon' }, el('i', {}, moon()), el('div', {}, el('h1', {}, known.about?.system ?? 'LwkOS'), el('p', {}, 'Made by LwkMoon. Free and open source.'))) : p.id === 'look' ? above() : el('header', {}, el('h1', {}, p.name), p.about ? el('p', {}, p.about) : '');
+    page.replaceChildren(top, ...p.groups.filter((g) => g[2] !== 'above').flatMap(([name, list]) => [name ? el('h2', {}, name) : '', box(list)]).filter(Boolean));
   }
   page.scrollTop = down;
   if (!here) return;
