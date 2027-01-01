@@ -5,6 +5,7 @@
 
 mod android;
 mod card;
+mod links;
 mod open;
 mod window;
 

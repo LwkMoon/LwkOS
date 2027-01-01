@@ -632,7 +632,7 @@ def tried(there):
         shot(f"23-{name}-installed")
         inside("pkill -f 'wineserver|explorer.exe' || true")
         time.sleep(3)
-        print("      " + inside(f"tail -n 5 /run/share/wine.log | cut -c1-200; ls '/home/lwk/.var/app/org.winehq.Wine/data/applications/wine/Programs' 2>&1; pgrep -a explorer").replace("\n", "\n      "))
+        print("      " + inside(f"tail -n 5 /run/share/wine.log | cut -c1-200; pgrep -a explorer").replace("\n", "\n      "))
         inside(as_user(f"systemd-run --user --quiet -E WINEDEBUG=-all {wine} '{program}'"))
         check(until_true(lambda: set(there()) - before, 60), f"{name} opens: {list(there())}")
         time.sleep(6)
@@ -645,9 +645,16 @@ def tried(there):
     inside("pkill -f uninstaller || true")
     until_true(lambda: inside("pgrep -fc 'lwkask remove' || true") in ("0", ""), 20)
     entries = inside("ls /home/lwk/.local/share/applications")
-    print("      " + entries.replace("\n", " "))
+    print("      " + entries.replace("\n", " ") + "\n      " + inside("cat /home/lwk/.local/share/applications/windows-7*; ls -la /home/lwk/.var/app/org.winehq.Wine/data/pictures 2>&1").replace("\n", "\n      "))
     for name in ("notepadpp", "7zip", "putty"):
         check(afar(name)[2] in entries, f"{name} is in the launcher")
+    # And from there they open, as the launcher does it.
+    before = set(there())
+    inside(as_user(f"systemd-run --user --quiet gio launch /home/lwk/.local/share/applications/{afar('7zip')[2]}"))
+    check(until_true(lambda: set(there()) - before, 60), f"7-Zip opens from the launcher: {list(there())}")
+    time.sleep(5)
+    shot("24-from-the-launcher")
+    inside("pkill -f 'Program Files' || true")
 
 def sleep(times=20):
     """Falls asleep and wakes up, again and again. The way in from outside does not survive that, so it reports over the serial line."""
