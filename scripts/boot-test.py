@@ -783,6 +783,8 @@ def password_window():
     """An app wants to be root, and LwkAsk asks."""
     want = lambda: inside("rm -f /run/share/asked; " + as_user("systemd-run --user --quiet sh -c 'pkexec id -u > /run/share/asked 2>&1; echo over >> /run/share/asked'"))
     check(inside("pgrep -c -x lwkask") == "1", "somebody waits for questions")
+    # On a stick everything is allowed without one. An installed system has no such rule.
+    inside("for f in $(grep -rl 'Result.YES' /etc/polkit-1/rules.d /usr/share/polkit-1/rules.d); do dpkg -S $f > /dev/null 2>&1 || rm $f; done; sleep 2")
     want()
     there = until_true(lambda: inside("pgrep -c -f 'lwkask window'") not in ("0", ""), 15)
     time.sleep(3)
