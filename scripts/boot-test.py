@@ -209,7 +209,7 @@ def keys(*names):
         time.sleep(0.15)
 
 def write(words):
-    names = {" ": "spc", "'": "apostrophe", ".": "dot"}
+    names = {" ": "spc", "'": "apostrophe", ".": "dot", "-": "minus"}
     for letter in words:
         keys(names.get(letter, letter))
 
