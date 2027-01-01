@@ -1012,7 +1012,7 @@ mod tests {
         assert_eq!(called("Wake up, Jarvis", "wake up jarvis").as_deref(), Some(""));
         // Worth a second listen, or not.
         assert!(maybe("Hey man, turn on second.", "hey buddy") && maybe("He buddy turn on", "hey buddy"));
-        assert!(!maybe("Okay man, turn it on", "hey buddy") && !maybe("Jarring", "jarvis now"));
+        assert!(!maybe("Okay man, turn it on", "hey buddy") && !maybe("They are here", "hey buddy"));
         for not in ["I told him, hey buddy", "Okay.", "", "Hey man, how are you?", "Play the next song"] {
             assert_eq!(called(not, "hey buddy"), None, "{not}");
         }
