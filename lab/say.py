@@ -1,8 +1,7 @@
 import json, os, re, struct, subprocess, time, unicodedata
 import numpy as np
 BASE = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/"
-VOICES = ["en_US/amy/medium", "en_US/lessac/medium", "en_US/hfc_female/medium", "en_US/kristin/medium", "en_US/ljspeech/medium", "en_GB/alba/medium", "en_GB/cori/medium",
-          "en_GB/jenny_dioco/medium", "en_GB/southern_english_female/low", "en_US/joe/medium", "en_US/ryan/medium", "en_US/hfc_male/medium", "en_GB/alan/medium"]
+VOICES = ["en_US/kristin/medium", "en_US/ljspeech/medium", "en_GB/alba/medium", "en_GB/cori/medium", "en_GB/jenny_dioco/medium", "en_US/joe/medium"]
 WORDS = ["Hey Moon, it's me, Lwk!", "I have read your screen, and I have opinions.", "Shall I send it? Say yes, or say no."]
 os.makedirs("voices", exist_ok=True)
 def sounds(text, voice):
@@ -37,15 +36,14 @@ for v in VOICES:
     how = json.load(open("v.json")); rate = how["audio"]["sample_rate"]; s = how["inference"]
     print("==", file, rate, os.path.getsize("v.onnx"), subprocess.run(["sha256sum", "v.onnx", "v.json"], stdout=-1, text=True).stdout.split()[::2], how["espeak"], s, "speakers", how["num_speakers"])
     print("   ", " / ".join(l.strip() for l in open("card") if re.search("icen|URL|ataset|inetun", l)))
-    for kind, by in (("plain", 1.0), ("cute", 1.2), ("tiny", 1.38)):
-        p = subprocess.Popen(["./lwk-voice", "say", "v.onnx", str(s["noise_scale"]), str(s["length_scale"] * by), str(s["noise_w"])], stdin=-1, stdout=-1)
+    for kind, by in (("normal", 1.0), ("higher", 1.08), ("cute", 1.17)):
+        p = subprocess.Popen(["./lwk-voice", "say", "v.onnx", str(s["noise_scale"]), str(s["length_scale"] * by), str(s["noise_w"]), str(by)], stdin=-1, stdout=-1)
         all, t = [], time.time()
         for w in WORDS:
             line = ids(sounds(w, how["espeak"]["voice"]), how["phoneme_id_map"]); p.stdin.write((" ".join(map(str, line)) + "\n").encode()); p.stdin.flush()
             n = struct.unpack("<I", p.stdout.read(4))[0]; x = np.frombuffer(p.stdout.read(n * 2), "<i2").astype(float)
             if not all: first = time.time() - t
-            if by != 1: x = deeper(x, by)
             all += [x, np.zeros(int(rate * 0.25))]
         p.stdin.close(); p.wait(); x = np.concatenate(all)
-        print(f"    {kind}: first words after {first:.2f} s, {len(x) / rate:.1f} s of sound in {time.time() - t:.2f} s")
-        subprocess.run(["lame", "--quiet", "-r", "-s", str(rate / 1000), "-m", "m", "--bitwidth", "16", "-b", "64", "-", f"voices/{name}-{kind}.mp3"], input=np.clip(x, -32767, 32767).astype("<i2").tobytes(), check=True)
+        print(f"    {kind}: loudest {np.abs(x).max():.0f}, first words after {first:.2f} s, {len(x) / rate:.1f} s of sound in {time.time() - t:.2f} s")
+        subprocess.run(["lame", "--quiet", "-r", "-s", str(rate / 1000), "-m", "m", "--bitwidth", "16", "-b", "80", "-", f"voices/{name}-{kind}.mp3"], input=np.clip(x, -32767, 32767).astype("<i2").tobytes(), check=True)

@@ -2,8 +2,8 @@
 // Everything stays on this PC. The sound comes in through a pipe and is not kept.
 //
 //   lwk-voice who MODEL                       16 kHz, 16 bit, one channel in. One line of numbers out.
-//   lwk-voice say MODEL NOISE LENGTH WIDTH    Each line in: the numbers of the sounds of a sentence.
-//                                             Out: how many samples, and then the samples, 16 bit.
+//   lwk-voice say MODEL NOISE LENGTH WIDTH PITCH    Each line in: the numbers of the sounds of a sentence.
+//                                                   Out: how many samples, and then the samples, 16 bit, 22050 Hz.
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -150,7 +150,108 @@ int who(const char *model)
     return 0;
 }
 
-int say(const char *model, float noise, float length, float width)
+// ---- A sound that is nice to the ear ------------------------------------------
+
+constexpr double Out = 22050;
+
+// The usual filter of two steps, the one everybody takes from the audio cookbook.
+struct Filter {
+    double b0, b1, b2, a1, a2, x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+
+    static Filter low(double hertz, double q = 0.7071)
+    {
+        const double w = 2 * Pi * hertz / Out, a = std::sin(w) / (2 * q), c = std::cos(w), n = 1 + a;
+        return {(1 - c) / 2 / n, (1 - c) / n, (1 - c) / 2 / n, -2 * c / n, (1 - a) / n};
+    }
+
+    static Filter high(double hertz, double q = 0.7071)
+    {
+        const double w = 2 * Pi * hertz / Out, a = std::sin(w) / (2 * q), c = std::cos(w), n = 1 + a;
+        return {(1 + c) / 2 / n, -(1 + c) / n, (1 + c) / 2 / n, -2 * c / n, (1 - a) / n};
+    }
+
+    // Everything above this gets quieter by so many decibels.
+    static Filter calm(double hertz, double decibels)
+    {
+        const double g = std::pow(10, -decibels / 40), w = 2 * Pi * hertz / Out, c = std::cos(w), s = std::sin(w) * std::sqrt(2 * g);
+        const double n = (g + 1) - (g - 1) * c + s;
+        return {g * ((g + 1) + (g - 1) * c + s) / n, -2 * g * ((g - 1) + (g + 1) * c) / n, g * ((g + 1) + (g - 1) * c - s) / n,
+                2 * ((g - 1) - (g + 1) * c) / n, ((g + 1) - (g - 1) * c - s) / n};
+    }
+
+    double operator()(double x)
+    {
+        const double y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+        x2 = x1, x1 = x, y2 = y1, y1 = y;
+        return y;
+    }
+};
+
+// How loud it is while somebody speaks. The silence in between does not count.
+double loudness(const std::vector<double> &v)
+{
+    const size_t piece = size_t(Out / 50);
+    std::vector<double> parts;
+    for (size_t i = 0; i + piece <= v.size(); i += piece) {
+        parts.push_back(std::inner_product(v.begin() + i, v.begin() + i + piece, v.begin() + i, 0.0) / double(piece));
+    }
+    const double most = parts.empty() ? 0 : *std::max_element(parts.begin(), parts.end());
+    double sum = 0, n = 0;
+    for (const double p : parts) {
+        if (p > most * 0.01) {
+            sum += p, n++;
+        }
+    }
+    return n > 0 ? std::sqrt(sum / n) : 0;
+}
+
+// Higher or lower, and then soft: no rumble, no hiss, no sharp s, never sudden and never loud.
+std::vector<int16_t> soften(const float *v, size_t many, double pitch)
+{
+    // What is too high for the ear's comfort goes first, or it would come back as a whistle.
+    Filter hiss = Filter::low(7000 / pitch), quieter = Filter::low(7000 / pitch);
+    std::vector<double> raw(v, v + many);
+    for (double &s : raw) {
+        s = quieter(hiss(s));
+    }
+    std::vector<double> x(size_t(double(many) / pitch));
+    for (size_t i = 0; i < x.size(); i++) {
+        const double at = double(i) * pitch;
+        const size_t k = size_t(at);
+        const double f = at - double(k);
+        const auto p = [&](int64_t j) { return raw[size_t(std::clamp<int64_t>(int64_t(k) + j, 0, int64_t(many) - 1))]; };
+        const double a = p(-1), b = p(0), c = p(1), d = p(2);
+        x[i] = b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)));
+    }
+    Filter rumble = Filter::high(85), shelf = Filter::calm(3200, 6);
+    for (double &s : x) {
+        s = shelf(rumble(s));
+    }
+    const double level = loudness(x);
+    if (level < 1e-6) {
+        return std::vector<int16_t>(x.size());
+    }
+    // Every voice comes out equally loud, and well below everything else on the PC.
+    const double gain = 0.07 / level;
+    // Split in two that add up to the whole again, so that only the sharp part is held back.
+    Filter sharp = Filter::high(4200), sharper = sharp, round = Filter::low(4200), rounder = round;
+    const double fast = std::exp(-1 / (Out * 0.001)), slow = std::exp(-1 / (Out * 0.06));
+    double hissing = 0;
+    std::vector<int16_t> out(x.size());
+    const size_t edge = std::min(x.size() / 2, size_t(Out * 0.012));
+    for (size_t i = 0; i < x.size(); i++) {
+        const double in = x[i] * gain, high = sharper(sharp(in)), now = std::abs(high);
+        hissing = now > hissing ? now + (hissing - now) * fast : now + (hissing - now) * slow;
+        double s = rounder(round(in)) + high * std::min(1.0, 0.022 / std::max(hissing, 1e-9));
+        // Peaks are bent, not cut.
+        s = 0.3 * std::tanh(s / 0.3);
+        const size_t rim = std::min(i, x.size() - 1 - i);
+        out[i] = int16_t(std::lround(s * (rim < edge ? double(rim) / double(edge) : 1.0) * 32767));
+    }
+    return out;
+}
+
+int say(const char *model, float noise, float length, float width, double pitch)
 {
     Ort::Env env(ORT_LOGGING_LEVEL_ERROR);
     Ort::Session net = open(env, model);
@@ -179,16 +280,8 @@ int say(const char *model, float noise, float length, float width)
         }
         const char *ins[] = {"input", "input_lengths", "scales", "sid"}, *outs[] = {"output"};
         auto answer = net.Run(Ort::RunOptions{}, ins, in.data(), in.size(), outs, 1);
-        n = uint32_t(answer[0].GetTensorTypeAndShapeInfo().GetElementCount());
-        const float *v = answer[0].GetTensorData<float>();
-        float top = 0.01f;
-        for (uint32_t i = 0; i < n; i++) {
-            top = std::max(top, std::abs(v[i]));
-        }
-        std::vector<int16_t> sound(n);
-        for (uint32_t i = 0; i < n; i++) {
-            sound[i] = int16_t(std::clamp(v[i] / top * 29000.0f, -32767.0f, 32767.0f));
-        }
+        const std::vector<int16_t> sound = soften(answer[0].GetTensorData<float>(), answer[0].GetTensorTypeAndShapeInfo().GetElementCount(), pitch);
+        n = uint32_t(sound.size());
         fwrite(&n, 4, 1, stdout);
         fwrite(sound.data(), 2, n, stdout);
         fflush(stdout);
@@ -204,13 +297,13 @@ int main(int argc, char **argv)
         if (what == "who") {
             return who(argv[2]);
         }
-        if (what == "say" && argc == 6) {
-            return say(argv[2], strtof(argv[3], nullptr), strtof(argv[4], nullptr), strtof(argv[5], nullptr));
+        if (what == "say" && argc == 7) {
+            return say(argv[2], strtof(argv[3], nullptr), strtof(argv[4], nullptr), strtof(argv[5], nullptr), std::clamp(strtod(argv[6], nullptr), 0.5, 2.0));
         }
     } catch (const std::exception &e) {
         fprintf(stderr, "%s\n", e.what());
         return 1;
     }
-    fputs("lwk-voice who MODEL, or lwk-voice say MODEL NOISE LENGTH WIDTH\n", stderr);
+    fputs("lwk-voice who MODEL, or lwk-voice say MODEL NOISE LENGTH WIDTH PITCH\n", stderr);
     return 2;
 }
