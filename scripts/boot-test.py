@@ -2152,6 +2152,8 @@ elif up:
         told = [l.split("test drive:")[1].strip() for l in log.splitlines() if "test drive:" in l]
         check(bool(told), f"test drive: {told[-1] if told else 'no result'}")
         check("glass from the window manager: yes" in log, "KWin offers LwkGlass")
+        used = inside("awk '/MemTotal/{t=$2} /MemAvailable/{a=$2} END{print int((t-a)/1024)}' /proc/meminfo")
+        check(used.isdigit() and int(used) < 900, f"memory with the desktop, the buddy and nothing open: {used} MB")
     time.sleep(2)
     move(683, 300)
     time.sleep(1)
