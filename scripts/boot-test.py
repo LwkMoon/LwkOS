@@ -13,7 +13,7 @@ from PIL import Image, ImageChops
 iso, mode, out = sys.argv[1:4]
 os.makedirs(out, exist_ok=True)
 # These boot without the start menu and can be asked from inside.
-INNER = mode in ("direct", "screens", "buddy", "hands", "monitor", "store", "files", "android", "install", "install-bios")
+INNER = mode in ("direct", "screens", "buddy", "hands", "monitor", "store", "files", "android", "repair", "install", "install-bios")
 out = os.path.abspath(out)
 WIDTH, HEIGHT = 1366, 768
 qmp_path = f"/tmp/lwk-{mode}.sock"
@@ -36,7 +36,9 @@ if INNER:
                            "-extract", pick("/live/initrd"), "/tmp/initrd"], stderr=subprocess.DEVNULL)
     cmd += ["-kernel", "/tmp/vmlinuz", "-initrd", "/tmp/initrd", "-append",
             # The way into the running system, so tests need nothing in the ISO.
-            "systemd.wants=lwktest.service boot=live components username=lwk user-fullname=Moon hostname=lwkos psi=1 console=ttyS0 systemd.journald.forward_to_console=1"
+            "systemd.wants=lwktest.service boot=live components username=lwk user-fullname=Moon hostname=lwkos psi=1"
+            # An installed system starts like this when its repair entry is picked.
+            + (" quiet splash systemd.unit=lwk-repair.target" if mode == "repair" else " console=ttyS0 systemd.journald.forward_to_console=1")
             # Measures how smooth it is, and moves the dock around for that.
             + (" lwk.drive" if mode == "direct" else "")]
 if mode.startswith("install"):
@@ -237,7 +239,7 @@ qmp("qmp_capabilities")
 begun = time.time()
 limit = 150 if kvm else 700
 up = None
-while time.time() - begun < limit and vm.poll() is None:
+while mode != "repair" and time.time() - begun < limit and vm.poll() is None:
     time.sleep(3)
     image = shot("boot")
     if image.size == (WIDTH, HEIGHT) and gold(image, BAR) > 150:
@@ -246,7 +248,22 @@ while time.time() - begun < limit and vm.poll() is None:
     # The start menu waits for a key.
     if not INNER and 6 < time.time() - begun < 20:
         qmp("send-key", keys=[{"type": "qcode", "data": "ret"}])
-check(up is not None, f"the bar shows up ({up:.0f} s)" if up else "the bar shows up")
+if mode == "repair":
+    # No desktop here, only a menu in plain text, and it has to hear the keys.
+    menu = lambda: inside("pgrep -af whiptail", 3)
+    up = 0 if until_true(lambda: "--menu" in menu(), limit) else None
+    time.sleep(4)
+    shot("1-menu")
+    keys("down", "ret")
+    heard = until_true(lambda: "--msgbox" in menu(), 6)
+    shot("2-picked")
+    if not heard:
+        print("      " + inside("ps -eo pid,tty,stat,args | grep -iE 'plym|tty1|keyd|whipt|repair' | cut -c1-150; systemctl list-jobs --no-pager | head -5; cat /sys/class/tty/tty0/active").replace("\n", "\n      "))
+    check(heard, "the repair menu hears the keys")
+    keys("ret")
+    check(until_true(lambda: "--menu" in menu(), 6), "and comes back")
+    print("      " + inside("systemctl --failed --no-legend; cat /var/log/lwk-repair.log").replace("\n", "\n      "))
+check(up is not None, f"the bar shows up ({up:.0f} s)" if up else "it starts")
 
 def screens():
     """A TV: side by side, the same picture, and alone."""
