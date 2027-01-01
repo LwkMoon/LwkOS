@@ -229,7 +229,8 @@ pub fn take_paste_press() -> bool {
 
 fn device(path: &Path) -> Option<u64> {
     // For something that is not there yet, the folder it will be in counts.
-    path.ancestors().find_map(|p| std::fs::symlink_metadata(p).ok()).map(|m| m.dev())
+    // The folder counts: when LwkOS runs from a stick, files name another drive than the folder they are in.
+    path.ancestors().find_map(|p| std::fs::symlink_metadata(p).ok().filter(|m| m.is_dir())).map(|m| m.dev())
 }
 
 fn user() -> u32 {
@@ -308,9 +309,9 @@ fn recycle_one(path: &Path, own: &Path) -> Result<(), String> {
         return Err("is in the trash already. Delete permanently removes it for good.".into());
     }
     let _ = std::fs::create_dir_all(own);
-    let here = std::fs::symlink_metadata(path).map_err(|e| e.to_string())?.dev();
+    std::fs::symlink_metadata(path).map_err(|e| e.to_string())?;
     // Nothing is copied for deleting, so every drive has a trash of its own.
-    let (trash, written) = if device(own) == Some(here) {
+    let (trash, written) = if device(own) == device(path) {
         (own.to_path_buf(), path.to_path_buf())
     } else {
         let top = top_of(path);

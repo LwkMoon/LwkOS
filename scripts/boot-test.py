@@ -516,9 +516,12 @@ printf 'x' > '文件.txt'
     before = in_work()
     write("letter")
     time.sleep(1.2)
+    still = shot("4-before")
     keys("spc")
     time.sleep(1.5)
-    shot("4-quick-look")
+    look = shot("4-quick-look")
+    wide, high = still.size
+    check(differs(still, look, (0, high // 20, wide, high)) > wide * high // 10, "Space looks into a file")
     keys("down")
     time.sleep(1.5)
     shot("4-next")

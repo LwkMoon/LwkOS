@@ -1644,7 +1644,11 @@ impl App {
     fn linux_key(&mut self, key: Key, m: egui::Modifiers) -> bool {
         let here = self.t().cursor.and_then(|c| self.t().path_of(c)).or(self.current_dir());
         match key {
-            Key::Space if !m.any() && self.typeahead_at.elapsed() > Duration::from_millis(900) => self.toggle_look(),
+            Key::Space if !m.any() && self.typeahead_at.elapsed() > Duration::from_millis(900) => {
+                self.toggle_look();
+                // The same press would close it again.
+                self.ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Space));
+            }
             Key::Y if m.command => self.toggle_look(),
             Key::OpenBracket if m.command => self.go_back(),
             Key::CloseBracket if m.command => self.go_forward(),
