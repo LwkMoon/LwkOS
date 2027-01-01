@@ -15,7 +15,7 @@ LwkOS is built on Debian 13. The kernel, the drivers and the packages come from 
 | `views/` | **LwkViews**, an effect for KWin: all windows and desktops at a glance |
 | `switcher/` | **LwkSwitcher**: the open apps in a row while you hold the keys |
 | `monitor/` | **LwkMonitor**, the task manager: live graphs, every app with its parts, end, force, pause |
-| `store/` | **LwkStore**, the app store: everything on Flathub, searched on the PC, one click to get, open, update and remove |
+| `store/` | **LwkStore**, the app store: everything on Flathub, searched on the PC, one click to get, open, update and remove. Opera GX, Claude, VS Code and the developer tools come straight from their makers or from Debian |
 | `files/` | **LwkExplorer**, the file explorer: tabs, two panes, search, a quick look with Space, archives, sticks, the trash |
 | `settings/` | **LwkSettings**, everything that can be changed in one window, with a search. Updates, backups and printers are in here as well |
 | `ask/` | **LwkAsk**, the window that asks for the password, and before a downloaded program is opened |
