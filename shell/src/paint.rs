@@ -114,6 +114,23 @@ impl Canvas {
         self.outline(r.grow(-0.5), radius, 1.0, rgb(AMBER, 0.38));
     }
 
+    /// The sign of a terminal.
+    pub fn prompt(&mut self, r: Rect) {
+        let u = r.w / 42.0;
+        let (x, y) = (r.cx(), r.cy());
+        self.line(&[(x - 9.0 * u, y - 7.0 * u), (x - 2.0 * u, y), (x - 9.0 * u, y + 7.0 * u)], 2.4 * u, rgb(CREAM, 1.0));
+        self.line(&[(x + u, y + 7.0 * u), (x + 10.0 * u, y + 7.0 * u)], 2.4 * u, rgb(GOLD, 1.0));
+    }
+
+    /// The sign of LwkMonitor.
+    pub fn bars(&mut self, r: Rect) {
+        let u = r.w / 42.0;
+        for (i, (h, ink)) in [(7.0, CREAM), (13.0, AMBER), (19.0, GOLD), (10.0, CREAM)].into_iter().enumerate() {
+            let x = r.cx() + (i as f32 * 6.4 - 11.6) * u;
+            self.fill(Rect::new(x, r.cy() + (9.5 - h) * u, 4.0 * u, h * u), 1.6 * u, rgb(ink, 1.0));
+        }
+    }
+
     /// A picture, stretched to fill `r`.
     pub fn picture(&mut self, picture: &Pixmap, r: Rect) {
         let at = Transform::from_row(r.w / picture.width() as f32, 0.0, 0.0, r.h / picture.height() as f32, r.x, r.y);

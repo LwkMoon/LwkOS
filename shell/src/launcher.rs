@@ -5,7 +5,7 @@ use crate::find::{Act, Hit, Used, favourites, search};
 use crate::icons::Shelf;
 use crate::paint::{Canvas, Rect, Type};
 use crate::theme::*;
-use crate::{icons, projects, signs};
+use crate::{projects, signs};
 
 pub const WIDTH: f32 = 600.0;
 pub const HEIGHT: f32 = 500.0;
@@ -233,8 +233,18 @@ pub fn app_icon(c: &mut Canvas, font: &Type, shelf: &Shelf, app: usize, r: Rect)
 }
 
 pub fn icon_on_tile(c: &mut Canvas, font: &Type, shelf: &Shelf, id: &str, name: &str, r: Rect) {
-    if let Some(icon) = icons::own(id) {
-        c.picture(&icon, r.grow(-r.w * 0.09));
+    if id == "foot" {
+        c.prompt(r);
+    } else if id == "lwkmonitor" {
+        c.bars(r);
+    } else if id == "lwksettings" {
+        signs::sliders(c, r, rgb(GOLD, 1.0));
+    } else if id == "lwkexplorer" {
+        signs::files(c, r, rgb(GOLD, 1.0));
+    } else if id == "lwkvault" {
+        signs::key(c, r, rgb(GOLD, 1.0));
+    } else if id == "lwkstore" {
+        signs::bag(c, r, rgb(GOLD, 1.0));
     } else if let Some(icon) = shelf.icons.get(id) {
         c.picture(icon, r.grow(-r.w * 0.12));
     } else {

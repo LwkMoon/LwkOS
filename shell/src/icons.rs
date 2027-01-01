@@ -5,11 +5,10 @@ use crate::oneink;
 use crate::projects;
 use crate::reel;
 use crate::settings::{Icons, Settings};
-use crate::theme::{self, CREAM, GOLD};
+use crate::theme::{self, AMBER, CREAM, GOLD};
 use image::{DynamicImage, ImageReader, imageops::FilterType};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
 use std::{env, fs};
 use tiny_skia::{FilterQuality, IntSize, Pixmap, PixmapPaint, Transform};
 
@@ -43,58 +42,34 @@ impl Shelf {
     }
 }
 
-/// The icons of LwkOS's own apps, and of the downloads in the dock.
-const OWN: [(&str, &str); 7] = [
-    ("lwkexplorer", include_str!("../data/signs/lwkexplorer.svg")),
-    ("foot", include_str!("../data/signs/foot.svg")),
-    ("lwkmonitor", include_str!("../data/signs/lwkmonitor.svg")),
-    ("lwkstore", include_str!("../data/signs/lwkstore.svg")),
-    ("lwksettings", include_str!("../data/signs/lwksettings.svg")),
-    ("lwkvault", include_str!("../data/signs/lwkvault.svg")),
-    ("downloads", include_str!("../data/signs/downloads.svg")),
-];
-/// Drawn once for each color.
-static DRAWN: Mutex<Vec<(&str, [u8; 3], Arc<Pixmap>)>> = Mutex::new(Vec::new());
-
-pub fn own(id: &str) -> Option<Arc<Pixmap>> {
-    let (id, text) = OWN.iter().find(|o| o.0 == id)?;
-    let gold = theme::turned(GOLD);
-    let mut drawn = DRAWN.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(d) = drawn.iter().find(|d| d.0 == *id && d.1 == gold) {
-        return Some(d.2.clone());
-    }
-    let map = Arc::new(shape(dressed(text).as_bytes(), SIDE)?);
-    drawn.retain(|d| d.1 == gold);
-    drawn.push((id, gold, map.clone()));
-    Some(map)
-}
-
-/// A drawing in the color that was picked.
-fn dressed(svg: &str) -> String {
-    [CREAM, GOLD, 0xD08B2F, 0x8F5A1A].iter().fold(svg.to_string(), |text, shade| {
-        let [r, g, b] = theme::turned(*shade);
-        text.replace(&format!("#{shade:06x}"), &format!("#{r:02x}{g:02x}{b:02x}"))
-    })
-}
-
-/// A well known logo in one color, if one of these names is known.
+/// A well known logo drawn like LwkOS's own icons, if one of these names is known.
 fn brand(names: &[&str]) -> Option<Pixmap> {
     const LOGOS: &str = include_str!("../data/brands.txt");
     let names = names.iter().map(|n| n.to_lowercase()).collect::<Vec<_>>();
     let known = |ids: &str| ids.split(' ').any(|i| names.iter().any(|n| n == i));
-    let (_, path) = LOGOS.lines().filter_map(|l| l.split_once('\t')).find(|(ids, _)| known(ids))?;
+    let (_, shapes) = LOGOS.lines().filter_map(|l| l.split_once('\t')).find(|(ids, _)| known(ids))?;
+    let [line, gold, amber, cream] = shapes.split('\t').collect::<Vec<_>>().try_into().ok()?;
+    let ink = |shade| {
+        let [r, g, b] = theme::turned(shade);
+        format!("#{r:02x}{g:02x}{b:02x}")
+    };
+    let fill = |path, shade| format!("<path fill=\"{}\" fill-rule=\"evenodd\" d=\"{path}\"/>", ink(shade));
     // With as much room around as the other ones have.
     let svg = format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-2 -2 28 28\"><defs><linearGradient id=\"g\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">\
-         <stop stop-color=\"#ffe3b0\"/><stop offset=\"1\" stop-color=\"#e9a23d\"/></linearGradient></defs><path fill=\"url(#g)\" d=\"{path}\"/></svg>"
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-2 -2 28 28\">{}{}{}\
+         <path fill=\"none\" stroke=\"{}\" stroke-width=\"1.9\" stroke-linejoin=\"round\" d=\"{line}\"/></svg>",
+        fill(gold, GOLD),
+        fill(amber, AMBER),
+        fill(cream, CREAM),
+        ink(GOLD)
     );
-    shape(dressed(&svg).as_bytes(), SIDE)
+    shape(svg.as_bytes(), SIDE)
 }
 
-/// The icon of an app in gold and black, as large as the others.
+/// The icon of an app in gold and cream, as large as the others.
 fn in_theme(map: &Pixmap) -> Option<Pixmap> {
     let mut own = map.clone();
-    let (l, t, r, b) = oneink::paint(own.data_mut(), map.width() as usize, [0x14110D, 0xB87422, GOLD, CREAM].map(theme::turned))?;
+    let (l, t, r, b) = oneink::paint(own.data_mut(), map.width() as usize, [GOLD, CREAM].map(theme::turned))?;
     let (w, h) = ((r - l) as f32, (b - t) as f32);
     let mut out = Pixmap::new(SIDE, SIDE)?;
     let scale = 0.86 * SIDE as f32 / w.max(h);
@@ -265,7 +240,7 @@ mod tests {
     }
 
     #[test]
-    fn icons_in_gold_and_black() {
+    fn icons_in_gold_and_cream() {
         let mut map = Pixmap::new(64, 64).unwrap();
         map.fill(tiny_skia::Color::from_rgba8(88, 101, 242, 255));
         let white = tiny_skia::Rect::from_xywh(24.0, 24.0, 16.0, 16.0).unwrap();
@@ -273,19 +248,13 @@ mod tests {
         ink.set_color_rgba8(255, 255, 255, 255);
         map.fill_rect(white, &ink, Transform::identity(), None);
         let out = in_theme(&map).unwrap();
-        let (mid, side) = (out.pixel(64, 64).unwrap(), out.pixel(20, 64).unwrap());
-        assert!(mid.alpha() == 255 && mid.red() < 40 && side.red() > 200 && side.alpha() == 255);
+        let (mid, line, between) = (out.pixel(64, 64).unwrap(), out.pixel(12, 64).unwrap(), out.pixel(30, 64).unwrap());
+        assert!(mid.alpha() == 255 && mid.blue() > 150 && line.alpha() == 255 && line.blue() < 90 && between.alpha() == 0);
         assert!(out.pixel(4, 64).unwrap().alpha() == 0 && in_theme(&Pixmap::new(8, 8).unwrap()).is_none());
     }
 
     #[test]
-    fn drawn_ones_are_all_there() {
-        for (id, text) in OWN {
-            let map = own(id).unwrap();
-            assert!(map.pixels().iter().filter(|p| p.alpha() > 200 && p.red() > 150).count() > 1000, "{id}");
-            assert!(text.contains("#ffe3b0") && text.contains("#e9a23d"));
-        }
-        assert!(own("nothing").is_none());
+    fn well_known_logos_are_all_there() {
         for id in ["com.discordapp.Discord", "com.valvesoftware.Steam", "com.spotify.Client", "opera-gx"] {
             assert!(brand(&["x", id]).is_some_and(|m| m.pixel(1, 1).unwrap().alpha() == 0), "{id}");
         }

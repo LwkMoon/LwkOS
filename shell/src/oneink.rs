@@ -1,9 +1,9 @@
-//! Turns the icon of any app into one of LwkOS: its shape in gold with light
-//! from above, and what is drawn on it in black. All of it stays, so nothing
-//! looks cut off. The icons of the apps themselves stay as they are.
+//! Turns the icon of any app into one like those of LwkOS: a gold line around
+//! it and its sign in cream. All of it stays, so nothing looks cut off. The
+//! icons of the apps themselves stay as they are.
 
 type Ink = [u8; 3];
-/// Left, top, right and bottom of what is left, the last two outside of it.
+/// Left, top, right and bottom of what is there, the last two outside of it.
 pub type Spot = (usize, usize, usize, usize);
 
 fn smooth(x: f32, from: f32, to: f32) -> f32 {
@@ -25,8 +25,8 @@ fn plate(edge: &[(f32, [f32; 3])]) -> impl Fn(f32) -> [f32; 3] + use<> {
     move |y| [0, 1, 2].map(|k| mid[k] + lean[k] * (y - y0))
 }
 
-/// `shades`: what is drawn on it, the darkest parts, the lower and the upper end. `data` is premultiplied.
-pub fn paint(data: &mut [u8], width: usize, shades: [Ink; 4]) -> Option<Spot> {
+/// `data` is premultiplied.
+pub fn paint(data: &mut [u8], width: usize, [gold, cream]: [Ink; 2]) -> Option<Spot> {
     let height = data.len() / 4 / width.max(1);
     let cover: Vec<f32> = data.chunks_exact(4).map(|p| p[3] as f32 / 255.0).collect();
     let bare: Vec<[f32; 3]> =
@@ -47,14 +47,19 @@ pub fn paint(data: &mut [u8], width: usize, shades: [Ink; 4]) -> Option<Spot> {
 
     let light = |i: usize| (0.299 * bare[i][0] + 0.587 * bare[i][1] + 0.114 * bare[i][2]) / 255.0;
     let (dark, bright) = (part(solid.iter().map(|i| light(*i)).collect(), 0.03), part(solid.iter().map(|i| light(*i)).collect(), 0.97));
-    // How much is there, how light it is, and how much of it is black.
-    let drawn: Vec<(f32, f32, f32)> = if filled > 0.74 && far > 60.0 && even * 10 > edge.len() * 7 {
-        (0..cover.len()).map(|i| (cover[i], 1.0, smooth(away(i) / far, 0.28, 0.62))).collect()
+    // How much is there, and how much of that is cream.
+    let drawn: Vec<(f32, f32)> = if filled > 0.74 && far > 60.0 && even * 10 > edge.len() * 7 {
+        let (deep, line) = (depth(&cover, width), (right - left).min(low - top) as f32 * 0.079);
+        (0..cover.len())
+            .map(|i| {
+                let (around, sign) = ((line - deep[i] + 0.5).clamp(0.0, 1.0), smooth(away(i) / far, 0.28, 0.62));
+                (cover[i] * around.max(sign), sign * (1.0 - around))
+            })
+            .collect()
     } else {
         (0..cover.len())
             .map(|i| {
-                let tone =
-                    if bright - dark > 0.1 { 0.35 + 0.65 * ((light(i) - dark) / (bright - dark).max(0.3)).clamp(0.0, 1.0) } else { 1.0 };
+                let tone = if bright - dark > 0.1 { ((light(i) - dark) / (bright - dark).max(0.3)).clamp(0.0, 1.0) } else { 0.0 };
                 // A thin gap where one color meets another, so the parts can be told apart.
                 let (x, y) = (i % width, i / width);
                 let mut step: f32 = 0.0;
@@ -65,23 +70,37 @@ pub fn paint(data: &mut [u8], width: usize, shades: [Ink; 4]) -> Option<Spot> {
                         }
                     }
                 }
-                (cover[i], tone, 0.9 * smooth(step, 60.0, 120.0))
+                (cover[i] * (1.0 - 0.9 * smooth(step, 60.0, 120.0)), tone)
             })
             .collect()
     };
-    let here = bounds(&drawn.iter().map(|d| d.0).collect::<Vec<_>>(), width, 0.5)?;
-    let [black, deep, lower, upper] = shades.map(|s| s.map(f32::from));
-    for (i, p) in data.chunks_exact_mut(4).enumerate() {
-        let down = (((i / width) as f32 - here.1 as f32) / (here.3 - here.1) as f32).clamp(0.0, 1.0);
-        let (much, tone, dark) = drawn[i];
+    for (p, (much, light)) in data.chunks_exact_mut(4).zip(&drawn) {
         for k in 0..3 {
-            let full = upper[k] + (lower[k] - upper[k]) * down;
-            let gold = deep[k] + (full - deep[k]) * tone;
-            p[k] = ((gold + (black[k] - gold) * dark) * much) as u8;
+            p[k] = ((gold[k] as f32 + (cream[k] as f32 - gold[k] as f32) * light) * much) as u8;
         }
         p[3] = (much * 255.0).round() as u8;
     }
-    Some(here)
+    Some((left, top, right, low))
+}
+
+/// How far each place is from where nothing is, the edge of the picture being nothing too.
+fn depth(cover: &[f32], width: usize) -> Vec<f32> {
+    const SLANT: f32 = std::f32::consts::SQRT_2;
+    let height = cover.len() / width;
+    let mut d: Vec<f32> = cover.iter().map(|c| if *c < 0.5 { 0.0 } else { f32::MAX }).collect();
+    let mut pass = |order: &mut dyn Iterator<Item = usize>, way: isize| {
+        for i in order {
+            let (x, y) = ((i % width) as isize, (i / width) as isize);
+            for (dx, dy, far) in [(-way, 0, 1.0), (0, -way, 1.0), (-way, -way, SLANT), (way, -way, SLANT)] {
+                let (x, y) = (x + dx, y + dy);
+                let there = (0..width as isize).contains(&x) && (0..height as isize).contains(&y);
+                d[i] = d[i].min(far + if there { d[y as usize * width + x as usize] } else { 0.0 });
+            }
+        }
+    };
+    pass(&mut (0..cover.len()), 1);
+    pass(&mut (0..cover.len()).rev(), -1);
+    d
 }
 
 fn bounds(cover: &[f32], width: usize, over: f32) -> Option<Spot> {
@@ -106,7 +125,7 @@ fn part(mut all: Vec<f32>, share: f32) -> f32 {
 mod tests {
     use super::*;
 
-    const SHADES: [Ink; 4] = [[20, 17, 13], [184, 116, 34], [233, 162, 61], [255, 227, 176]];
+    const SHADES: [Ink; 2] = [[233, 162, 61], [255, 227, 176]];
 
     type Plate = fn(usize) -> [u8; 4];
 
@@ -125,7 +144,7 @@ mod tests {
     }
 
     #[test]
-    fn a_plate_is_gold_and_its_sign_black() {
+    fn a_plate_becomes_a_line_and_its_sign_cream() {
         // White on blue, black on white, red on a blue that is as light, and a plate that goes from dark to light.
         let all: [(Plate, [u8; 4]); 4] = [
             (|_| [88, 101, 242, 255], [255; 4]),
@@ -136,9 +155,8 @@ mod tests {
         for (plate, sign) in all {
             let mut data = icon(plate, sign);
             assert_eq!(paint(&mut data, 40, SHADES), Some((4, 4, 36, 36)));
-            assert_eq!(at(&data, 20, 20), [20, 17, 13, 255]);
-            let (up, down) = (at(&data, 8, 6), at(&data, 8, 34));
-            assert!(up[3] == 255 && down[3] == 255 && up[2] > down[2] && down[0] >= 232, "{up:?} {down:?}");
+            assert_eq!(at(&data, 20, 20), [255, 227, 176, 255]);
+            assert!(at(&data, 4, 20) == [233, 162, 61, 255] && at(&data, 20, 35)[3] == 255 && at(&data, 10, 20)[3] == 0);
             assert_eq!(at(&data, 1, 1), [0; 4]);
         }
     }
@@ -150,9 +168,9 @@ mod tests {
         data[(8 * 40 + 20) * 4..][..4].copy_from_slice(&[125, 15, 39, 128]);
         assert_eq!(paint(&mut data, 40, SHADES), Some((4, 4, 36, 36)));
         let [r, g, b, a] = at(&data, 8, 8);
-        assert!(r > 240 && g > 200 && b > 140 && a == 255);
+        assert_eq!([r, g, b, a], [233, 162, 61, 255]);
         let [r, .., a] = at(&data, 20, 8);
-        assert!(a == 128 && r <= 128 && r > 110);
+        assert!(a == 128 && (115..=118).contains(&r));
         assert!(paint(&mut [], 0, SHADES).is_none() && paint(&mut [0; 16], 2, SHADES).is_none());
     }
 
@@ -168,6 +186,7 @@ mod tests {
             })
             .collect();
         paint(&mut data, 40, SHADES);
-        assert!(at(&data, 10, 10)[0] > 150 && at(&data, 20, 10)[0] < 60 && at(&data, 10, 20)[0] < 60);
+        assert!(at(&data, 10, 10)[3] == 255 && at(&data, 20, 10)[3] < 60 && at(&data, 10, 20)[3] < 60);
+        assert!(at(&data, 30, 10)[2] > at(&data, 10, 10)[2], "the light ones are cream");
     }
 }

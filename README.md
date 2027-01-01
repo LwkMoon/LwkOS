@@ -130,6 +130,6 @@ The dock, notch and buddy exist for Windows already: [LwkDock](https://github.co
 
 MIT, except `glass/`. LwkGlass is made from the blur effect of KWin by Fredrik Höglund, Philipp Knechtges, Alex Nemeth and Vlad Zahorodnii, and is under the GPL, version 2 or later (`glass/COPYING`).
 
-The logos of other apps in the theme come from [Simple Icons](https://simpleicons.org) (CC0). They belong to their owners.
+The logos of other apps in the theme are made from [Simple Icons](https://simpleicons.org) (CC0). They belong to their owners.
 
 LwkOS is based on Debian and is not part of the Debian or KDE projects.
