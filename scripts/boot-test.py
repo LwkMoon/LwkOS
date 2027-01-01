@@ -874,7 +874,7 @@ def backups():
     again = tool("now")
     check("code 0" in again, f"and a second time: {again}")
     opened = tool("open")
-    found = inside(as_user("sh -c 'cd /run/user/1000/lwk-backup/copies && ls && cat */home/lwk/Documents/story.txt && ls */home/lwk/Documents'"))
+    found = inside(as_user("sh -c 'cd /run/user/1000/lwk-backup/copies/days && ls && cat */home/lwk/Documents/story.txt && ls */home/lwk/Documents'"))
     print("      " + found.replace("\n", " | ")[:300])
     check("first" in found and "second" in found and "gone.txt" in found, f"both versions are there, and the deleted file: {opened}")
     check(inside("cat /media/lwk/Safe/other.txt") == "mine", "what was on the stick is still there")

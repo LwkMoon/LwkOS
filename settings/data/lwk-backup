@@ -127,8 +127,8 @@ case ${1:-} in
         at=$(place) || stop "The disk for the copies is not plugged in."
         mkdir -p "$shown"
         close
-        # Newest first, and a folder for each time. Nothing in there can be changed.
-        (restic --insecure-no-password --no-cache -q -r "$at/$name" mount --snapshot-template "2006-01-02 15.04" --path-template "%T" "$shown" > "$mine/backup-log" 2>&1 &)
+        # A folder for each time. Directly at the top restic does not show them. Nothing in there can be changed.
+        (restic --insecure-no-password --no-cache -q -r "$at/$name" mount --time-template "2006-01-02 15.04" --path-template "days/%T" "$shown" > "$mine/backup-log" 2>&1 &)
         for _ in $(seq 50); do
             mountpoint -q "$shown" && rm -f "$mine/backup-problem" && exit 0
             sleep 0.2

@@ -906,9 +906,9 @@ fn door() -> PathBuf {
 
 /// Makes a new word, and tells how a program gets to use his hands with it.
 pub fn server(level: Access) -> Result<Value, String> {
-    let mut bytes = [0u8; 24];
+    let mut bytes = [0u8; 32];
     std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut bytes)).map_err(|e| e.to_string())?;
-    let key: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let key: String = bytes.iter().map(|b| char::from(b'a' + b % 16)).collect();
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
     let how = json!({ "mcpServers": { "pc": { "command": me, "args": ["mcp"], "env": { "LWK_KEY": key } } } });
     *hold(&KEY) = Some((key, level));
