@@ -115,7 +115,7 @@ export function createAloud({ buddy, speech, talk, settings, menu, save }) {
         voice()?.there ? group(row('talk', 'Say something', () => try_()), row('pause', 'Stop', () => invoke('voice_stop'))) : null,
         choice('How high', 'pitch', String(settings.pitch), KINDS),
         choice('How loud', 'loud', String(settings.loud), LOUD),
-        group(row('', 'Extra soft', act('soft', true), { on: !!settings.soft }), row('', 'Everything he says, not only answers', act('speakall', true), { on: settings.speakAll === true })),
+        group(row('', 'Extra soft', act('soft', true), { on: !!settings.soft }), row('', 'His small remarks too', act('speakall', true), { on: settings.speakAll === true })),
         note('Extra soft takes the sharp sounds out. In quiet mode he never talks out loud.'),
         group(...voices.map((v) => row('', v.name, act(`voiceof:${v.id}`, true), { side: v.id === (voice()?.id) ? (coming ? `${coming}%` : v.there ? 'in use' : 'picked') : v.there ? 'use it' : '63 MB' }))),
         voices.some((v) => v.there && v.id !== voice()?.id) ? group(...voices.filter((v) => v.there && v.id !== voice()?.id).map((v) => row('bye', `Delete ${v.name}`, () => invoke('voice_forget', { which: v.id }).then(look)))) : null,
