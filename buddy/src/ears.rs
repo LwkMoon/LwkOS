@@ -217,10 +217,11 @@ fn louder(sound: &[u8]) -> Vec<u8> {
     samples(sound).flat_map(|s| ((f32::from(s) * gain) as i16).to_le_bytes()).collect()
 }
 
-/// It always looks at 30 seconds unless told otherwise. A short sentence needs far less.
+/// It always looks at 30 seconds unless told otherwise. A short sentence needs less, but
+/// with too little to look at it says the same thing over and over.
 fn window(sound: &[u8]) -> usize {
     let seconds = sound.len() as f32 / 32_000.0;
-    if seconds > 26.0 { 0 } else { (((seconds * 50.0) as usize + 130).div_ceil(64) * 64).clamp(256, 1500) }
+    if seconds > 26.0 { 0 } else { (((seconds * 50.0) as usize + 130).div_ceil(64) * 64).clamp(768, 1500) }
 }
 
 fn wav(sound: &[u8]) -> Vec<u8> {
@@ -269,7 +270,7 @@ fn understand(sound: &[u8], hint: &str) -> Option<String> {
         .arg(model())
         .arg("-f")
         .arg(&sheet.0)
-        .args(["-nt", "-np", "-sns", "-nf", "-bs", "1", "-bo", "1"])
+        .args(["-nt", "-np", "-sns", "-bs", "1", "-bo", "1"])
         .args(["-t", &threads.to_string(), "-ac", &window(sound).to_string(), "--prompt", hint])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -319,11 +320,30 @@ fn tidy(text: &str) -> String {
         }
     }
     let out = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    let out = once(&out);
     let bare = plain(&out);
     if bare.is_empty() || bare == "you" { String::new() } else { out }
 }
 
 // ---- The words that wake him ---------------------------------------------------
+
+/// Nobody says the same sentence three times in a row. Then it was stuck, and once is enough.
+fn once(text: &str) -> String {
+    let all: Vec<&str> = text.split_inclusive(['.', '?', '!']).map(str::trim).collect();
+    let mut kept: Vec<&str> = Vec::new();
+    let mut i = 0;
+    while i < all.len() {
+        let what = plain(all[i]);
+        let same = all[i..].iter().take_while(|s| plain(s) == what).count();
+        kept.extend(&all[i..i + if same > 2 { 1 } else { same }]);
+        i += same;
+        // It may have been cut off in the middle of the last one.
+        if same > 2 && i + 1 == all.len() && what.starts_with(&plain(all[i])) {
+            break;
+        }
+    }
+    kept.join(" ")
+}
 
 /// Small letters, digits and single spaces.
 fn plain(text: &str) -> String {
@@ -564,11 +584,14 @@ mod tests {
             assert_eq!(tidy(s), "", "{s}");
         }
         assert_eq!(tidy(" What is [noise] eating\n my disk? "), "What is eating my disk?");
+        assert_eq!(tidy("Open Terminal. Open terminal. Open Terminal. O"), "Open Terminal.");
+        assert_eq!(tidy("Hey. Go, go, go! No. No. Stop it."), "Hey. Go, go, go! No. No. Stop it.");
+        assert_eq!(tidy("Skip this. Louder. Louder. Louder. Louder. Thanks."), "Skip this. Louder. Thanks.");
     }
 
     #[test]
     fn looks_only_as_far_as_you_talked() {
-        assert_eq!([1, 5, 25, 40].map(|s| window(&vec![0; 32_000 * s])), [256, 384, 1408, 0]);
+        assert_eq!([1, 5, 25, 40].map(|s| window(&vec![0; 32_000 * s])), [768, 768, 1408, 0]);
     }
 
     fn hiss(loud: i32, tenths: usize) -> Vec<u8> {

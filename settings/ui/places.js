@@ -60,8 +60,10 @@ export const PLACES = [
   { id: 'screen', name: 'Screen and night light', icon: 'M3 4h18v12H3zM9 20h6', about: '', groups: [
     ['Screens', [act('A second screen or a TV', 'Choose', 'screens', 'Beside this one, the same picture, or only one of them.')]],
     ['Easier to see', [
+      own('size', 'Size of everything', 'scale larger text bigger font zoom resolution small'),
       on('calm', 'Nothing glides or hops. What opens is there at once.'),
       { kind: 'fact', label: 'Magnifier', more: 'Control, Windows and plus makes everything larger around the cursor. Minus and zero go back.' },
+      { kind: 'fact', label: 'Read aloud', more: 'Mark some text, then press Windows, Shift and 0. The same keys stop it. The voice sounds like a robot, and nothing leaves this PC.' },
     ]],
     ['Night light', [
       one('night', 'Warmer colors', [['off', 'Off'], ['evening', 'In the evening'], ['always', 'Always']], 'Less blue light, easier on the eyes.'),

@@ -3,7 +3,7 @@
 use crate::apps;
 use crate::icons;
 use crate::motion::CALM;
-use crate::screens::Way;
+use crate::screens::{self, Way};
 use crate::today::{self, Place};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -337,7 +337,7 @@ pub const SWITCHES: [(&str, &str, usize); 45] = [
 ];
 
 /// What `lwk` can tell the running desktop.
-pub const WORDS: [&str; 28] = [
+pub const WORDS: [&str; 29] = [
     "launcher",
     "lock",
     "switches",
@@ -366,6 +366,7 @@ pub const WORDS: [&str; 28] = [
     "talk",
     "translate",
     "dictate",
+    "read",
 ];
 
 impl Settings {
@@ -725,11 +726,29 @@ pub fn command(args: &[String]) -> i32 {
         ["screens"] => return said("screens"),
         ["stage"] => return said("stage"),
         ["screens", way] if Way::parse(way).is_some() => return said(&format!("screens {way}")),
+        // How large everything is, in percent. KWin remembers it.
+        ["size", ref what @ ..] => {
+            let done = match *what {
+                [] => screens::size(),
+                [percent] => percent.trim_end_matches('%').parse::<u32>().map_err(std::io::Error::other).and_then(screens::enlarge),
+                _ => Err(std::io::Error::other("one number is enough, like 125")),
+            };
+            return match done {
+                Ok(percent) => {
+                    println!("{percent}");
+                    0
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    1
+                }
+            };
+        }
         [word] if WORDS.contains(&word) => return said(word),
         ["reset"] => s = Settings::default(),
         _ => {
             eprintln!(
-                "lwk list\nlwk json\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk power quiet|normal|fast\nlwk rest <minutes>|never\nlwk weather <city>|off\nlwk github <name>|off\nlwk projects <folder> ...\nlwk screens beside|same|other|own\nlwk store <what to look for>\nlwk settings <what to look for>\nlwk stage\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
+                "lwk list\nlwk json\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk power quiet|normal|fast\nlwk rest <minutes>|never\nlwk weather <city>|off\nlwk github <name>|off\nlwk projects <folder> ...\nlwk screens beside|same|other|own\nlwk size <100 to 200>\nlwk store <what to look for>\nlwk settings <what to look for>\nlwk stage\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk reset\nlwk {}",
                 WORDS.join("|")
             );
             return 2;

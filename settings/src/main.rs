@@ -62,6 +62,8 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
         "keys" => Ok(pc::keys()),
         "set_keys" => pc::set_keys(&words("list")).map(|()| pc::keys()),
         "layouts" => Ok(pc::layouts()),
+        "size" => Ok(json!(run(Command::new("lwk").arg("size"))?.parse::<u32>().unwrap_or(100))),
+        "set_size" => run(Command::new("lwk").args(["size", text("to")])).map(|now| json!(now.parse::<u32>().unwrap_or(100))),
         "zone" => Ok(json!(pc::zone())),
         "zones" => Ok(json!(run(Command::new("timedatectl").arg("list-timezones"))?.lines().collect::<Vec<_>>())),
         "set_zone" => pc::set_zone(text("name")).map(|()| json!(pc::zone())),

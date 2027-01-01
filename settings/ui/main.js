@@ -48,7 +48,7 @@ function once(name) {
 // ---- Rows --------------------------------------------------------------------
 
 const line = (row, control, tall = false) => el('div', { cls: tall ? 'line tall' : 'line' },
-  el('div', {}, el('b', {}, label(row)), row.more && !['walls', 'about', 'news', 'older', 'backup', 'copies', 'hourly', 'printers', 'used', 'tidy', 'large', 'hours', 'warmth', 'zone', 'layouts', 'projects', 'touchpad', 'mouse'].includes(row.kind) ? el('p', {}, row.more) : ''), control ?? '');
+  el('div', {}, el('b', {}, label(row)), row.more && !['walls', 'about', 'news', 'older', 'backup', 'copies', 'hourly', 'printers', 'used', 'tidy', 'large', 'hours', 'warmth', 'zone', 'size', 'layouts', 'projects', 'touchpad', 'mouse'].includes(row.kind) ? el('p', {}, row.more) : ''), control ?? '');
 const toggle = (name, on, change) => el('button', { cls: 'toggle', role: 'switch', 'aria-checked': String(!!on), 'aria-label': name, 'data-key': name, onclick: () => change(!on) });
 const choose = (name, options, now, change) => el('div', { cls: 'pickone', role: 'radiogroup', 'aria-label': name },
   options.map(([value, word]) => el('button', { role: 'radio', 'aria-checked': String(value === now), 'data-key': `${name} ${value}`, onclick: () => value !== now && change(value) }, word)));
@@ -113,6 +113,11 @@ const ROWS = {
   },
   // Candles are on the left, daylight on the right.
   warmth: () => line({ label: 'How warm' }, slide('How warm', 2000, 6000, 100, desk.settings.night_warmth, (v) => lwk('night', String(v)), 'warm')),
+  size: () => {
+    const now = once('size'), steps = [100, 125, 150, 175, 200];
+    const shown = now && !steps.includes(now) ? [...steps, now].sort((a, b) => a - b) : steps;
+    return line({ label: 'Size of everything', kind: '', more: 'Text, windows and the dock. An app that is open may need to be started again to look sharp.' }, choose('Size of everything', shown.map((n) => [n, `${n}%`]), now, (n) => learn('size', 'set_size', { to: String(n) })));
+  },
   touchpad: pads('touchpad', 'This PC has no trackpad'),
   mouse: pads('mouse', 'No mouse is plugged in'),
   layouts: () => {

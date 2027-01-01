@@ -69,6 +69,7 @@ The Windows key is Command, like on a Mac. Nothing needs Alt.
 | Windows + Shift + Space | Say something to him |
 | Windows + Shift + 8 | He translates the text you marked |
 | Windows + Shift + 9 | He types what you say |
+| Windows + Shift + 0 | Reads the marked text out loud, or stops |
 | Control + Shift + Escape | LwkMonitor |
 | Control + Windows + Q | Lock |
 | Control + Windows + K | The next language of the keyboard |

@@ -3,6 +3,7 @@
 //! `lwkshell` draws the desktop, `lwk` changes its settings.
 
 mod air;
+mod aloud;
 mod apps;
 mod clips;
 mod emoji;

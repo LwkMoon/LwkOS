@@ -13,6 +13,7 @@ mod stage;
 mod walls;
 
 use crate::air::{self, Air, Lock, Net, Radio};
+use crate::aloud;
 use crate::apps::run as spawn;
 use crate::clips::{Clip, keep as keep_clip};
 use crate::emoji::{self, Picker};
@@ -691,6 +692,7 @@ impl Shell {
                 "talk" => self.ask_buddy("listen"),
                 "translate" => self.ask_buddy("translate"),
                 "dictate" => self.ask_buddy("dictate"),
+                "read" => drop(thread::spawn(aloud::toggle)),
                 "screens" => self.arrange(None),
                 "stage" => {
                     self.settings.stage = !self.settings.stage;
