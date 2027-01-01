@@ -15,6 +15,8 @@ ln -sf ../usr/lib/os-release /etc/os-release
 echo 'LwkOS \n \l' > /etc/issue
 echo LwkOS > /etc/issue.net
 echo lwkos > /etc/hostname
+# The installer has an entry of ours, with our icon.
+rm -f /usr/share/applications/calamares.desktop
 # The dark look for other apps.
 glib-compile-schemas /usr/share/glib-2.0/schemas
 # The moon while it starts, and GRUB's own kind of fonts.
