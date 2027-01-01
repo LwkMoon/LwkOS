@@ -51,7 +51,7 @@ impl Notice {
 }
 
 pub enum Said {
-    New(Notice),
+    New(Box<Notice>),
     /// The app takes it back.
     Gone(u32),
 }
@@ -82,7 +82,7 @@ impl<F: Fn(Said) + Send + Sync + 'static> Server<F> {
         let id = if replaces_id > 0 { replaces_id } else { self.last.fetch_add(1, Ordering::Relaxed) + 1 };
         let mut notice = read(app_name, &summary, &body, &actions, &hints, expire_timeout);
         notice.id = id;
-        (self.tell)(Said::New(notice));
+        (self.tell)(Said::New(Box::new(notice)));
         id
     }
 

@@ -523,8 +523,8 @@ impl Shell {
         match said {
             Said::New(mut notice) => {
                 notice.time = settings::time(self.settings.twelve, false);
-                self.notch.keep(notice.clone());
-                self.pop(Pop::Notice(notice));
+                self.notch.keep((*notice).clone());
+                self.pop(Pop::Notice(*notice));
             }
             Said::Gone(id) => self.notch.drop(id),
         }

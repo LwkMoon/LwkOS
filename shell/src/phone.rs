@@ -118,7 +118,8 @@ fn one(conn: &Connection, id: String) -> Option<Phone> {
     let word = |k: &str| if let Some(Value::Str(s)) = about.get(k).map(|v| &**v) { s.to_string() } else { String::new() };
     let (linked, here) = (yes("isPaired"), yes("isReachable"));
     // Other PCs in the Wi-Fi are none, and a phone that went away without being linked is no news.
-    if !linked && !(here && ["phone", "smartphone", "tablet"].contains(&word("type").as_str())) {
+    let new = here && ["phone", "smartphone", "tablet"].contains(&word("type").as_str());
+    if !(linked || new) {
         return None;
     }
     let (asks, waits) = (yes("isPairRequestedByPeer"), yes("isPairRequested"));
