@@ -129,6 +129,8 @@ struct Hand {
     /// Its piece is the one that begins here.
     from: u64,
     at: u64,
+    /// Where it was asked to begin.
+    begin: u64,
     head: Head,
     /// A server of files, not of pages.
     ftp: bool,
@@ -147,14 +149,20 @@ impl Handler for Hand {
             return Ok(data.len());
         }
         if !work.settled {
-            settle(&mut work, &self.head, self.ftp);
-            self.at = work.parts.size().min(self.at);
-        } else if self.head.status == 200 && self.at > 0 && !self.ftp {
+            let kept = settle(&mut work, &self.head, self.ftp);
+            if !work.split {
+                // All of it comes, from the beginning.
+                (self.from, self.at, self.begin) = (0, 0, 0);
+            } else if !kept && self.begin > 0 {
+                work.other = true;
+                return Ok(0);
+            }
+        } else if self.head.status == 200 && self.begin > 0 && !self.ftp {
             // Somebody has put another file there, or this server forgot that it can do pieces.
             work.other = true;
             return Ok(0);
         }
-        if self.head.begins.is_some_and(|b| b > self.at) {
+        if self.head.begins.is_some_and(|b| b != self.begin) {
             work.trouble = Some("The server sends another piece than the one that was asked for.".into());
             return Ok(0);
         }
@@ -175,19 +183,21 @@ impl Handler for Hand {
     }
 }
 
-/// The first answer decides how the rest is done.
-fn settle(work: &mut Work, head: &Head, ftp: bool) {
+/// The first answer decides how the rest is done. Whether what is there already still counts.
+fn settle(work: &mut Work, head: &Head, ftp: bool) -> bool {
     work.settled = true;
     work.split = !ftp && head.status == 206 && head.whole.is_some();
     work.about = head.about.clone();
     let size = if work.split { head.whole } else { head.long };
     // Going on where it stopped only works with the same file.
-    if !work.split || (work.parts.size() != size.unwrap_or(0)) {
+    let kept = work.split && work.parts.size() == size.unwrap_or(0);
+    if !kept {
         work.parts = Parts::whole(size.unwrap_or(u64::MAX));
         work.parts.take(1);
     }
     work.tag.clone_from(&head.tag);
     work.about.size = size.unwrap_or(0);
+    kept
 }
 
 impl Head {
@@ -222,7 +232,7 @@ impl Head {
 
 fn hand(want: &Want, work: &Rc<RefCell<Work>>, from: u64, at: u64, to: Option<u64>) -> Result<Easy2<Hand>, curl::Error> {
     let ftp = want.url.to_lowercase().starts_with("ftp");
-    let mut easy = Easy2::new(Hand { work: work.clone(), from, at, head: Head::default(), ftp });
+    let mut easy = Easy2::new(Hand { work: work.clone(), from, at, begin: at, head: Head::default(), ftp });
     easy.url(&want.url)?;
     easy.useragent(want.headers.iter().find_map(|h| h.strip_prefix("User-Agent: ")).unwrap_or(AGENT))?;
     easy.follow_location(true)?;
@@ -618,7 +628,7 @@ mod tests {
                                 leave();
                                 return;
                             }
-                            std::thread::sleep(Duration::from_millis(if a == 0 { 12 } else { 2 }));
+                            std::thread::sleep(Duration::from_millis(if a == 0 { 12 } else { 6 }));
                         }
                         leave();
                         if path == "/endless" {
