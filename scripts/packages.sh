@@ -85,6 +85,7 @@ if [ -n "$shell" ]; then
     install -Dm755 shell/target/release/lwkshell out/pack/lwkshell/usr/bin/lwkshell
     ln -s lwkshell out/pack/lwkshell/usr/bin/lwk
     install -Dm644 shell/data/lwkshell.desktop out/pack/lwkshell/usr/share/applications/lwkshell.desktop
+    install -Dm644 shell/data/lwkphone.desktop out/pack/lwkshell/usr/share/applications/lwkphone.desktop
     for keys in launcher keys; do
         install -Dm644 shell/data/lwk-$keys.desktop out/pack/lwkshell/usr/share/kglobalaccel/lwk-$keys.desktop
     done

@@ -49,6 +49,7 @@ export const NAMES = {
   find_projects: ['projects in the launcher', 'projects'],
   snap: ['snapping', 'snap windows', 'window snapping'],
   stage: ['stage manager', 'stage'],
+  phone: ['phone', 'phone link', 'link to my phone'],
   pads: ['controllers', 'controller', 'gamepad', 'joystick'],
   fps: ['fps', 'fps counter', 'fps in games', 'frame counter', 'frames per second'],
   pip: ['small videos in the corner', 'automatic picture in picture', 'picture in picture'],
@@ -79,6 +80,12 @@ export function deskWant(t) {
   if (/^(?:turn off (?:the )?(?:battery saver|power saver|performance)(?: mode)?|normal power(?: mode)?)$/.test(t)) return act('powerNormal', 'power', 'normal');
   if (/^(?:do not|don't) disturb(?: me)?$/.test(t)) return { ...act('switchOn', 'on', 'quiet'), name: 'do not disturb' };
   if ((m = t.match(/^(?:make |set )?(?:the )?(?:screen |brightness )?(brighter|darker|dimmer)$/) ?? t.match(/^(?:turn )?(?:the )?brightness (up|down)$/))) return act('lit', /brighter|up/.test(m[1]) ? 'brighter' : 'darker');
+  // The phone. "Find my phone" is for when it lies under the sofa.
+  if (/^(?:ring|find|call|locate)(?: my| the)? phone$|^where(?:'s| is) my phone$|^make my phone ring$/.test(t)) return act('phoneRings', 'phone', 'ring');
+  if (/^(?:mirror|show|open|control|cast)(?: me)? (?:my|the) phone(?:'?s)?(?: screen)?(?: here| on (?:the|my|this) (?:desktop|pc|computer|laptop|screen))?$|^(?:phone|screen) mirroring$/.test(t)) return act('phoneScreen', 'phone', 'screen');
+  if (/^(?:send|paste|copy) (?:this|that|it|what i copied) to my phone$|^paste to (?:my )?phone$/.test(t)) return act('phonePaste', 'phone', 'paste');
+  if (/^(?:send|share)(?: a| some| my)? files?(?: to| with) my phone$/.test(t)) return act('done', 'phone', 'files');
+  if (/^(?:link|connect|pair)(?: to| with)? my phone$/.test(t)) return act('phoneLink', 'settings', 'phone');
   if (/^(?:record|film)(?: my| the)? screen$|^(?:start a |start )?(?:screen )?recording$/.test(t)) return act('deskRecord', 'record');
   if (/^stop (?:the )?recording$/.test(t)) return act('done', 'record');
   if (/^(?:pick|get|copy) (?:a|the|me a) colou?r(?: from (?:the|my) screen)?$|^colou?r picker$/.test(t)) return act('deskColor', 'color');

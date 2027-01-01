@@ -31,6 +31,7 @@ LwkOS is built on Debian 13. The kernel, the drivers and the packages come from 
 - **Notch**: music with covers, notifications, a calendar, a focus timer, what you copied, a shelf for files, the weather, your builds on GitHub, and pop-ups for sound, light and battery
 - **All windows at a glance**: three fingers up, or Control and the up arrow. Three fingers sideways change the desktop
 - **Controllers**: PlayStation, Xbox, Switch and most others work when you plug them in, and the notch says which one it is
+- **Your phone**: messages from an Android phone drop from the notch and are answered there. It rings when it is lost, takes files and what you copied, and its screen opens in a window where mouse and keyboard work, over a cable or Wi-Fi. KDE Connect and scrcpy do this, and nothing goes over the internet. Off until you switch it on
 - **FPS in games**: the notch shows how many pictures a second a game really shows, with a line that dips when it stutters. KWin counts them, so nothing is put into the game
 - **Windows**: halves and quarters at the edges, picture in picture, and Stage Manager, which keeps one app in the middle
 - **From the screen**: screenshots, recordings with sound, the text in any picture without the internet, and colors
@@ -100,6 +101,9 @@ lwk icons theme     # theme or original
 lwk look save Work  # keeps how it looks. Use or forget it the same way
 lwk on stage        # one app in the middle
 lwk controllers     # which ones are plugged in
+lwk phone screen    # the screen of your phone in a window
+lwk phone ring      # finds it under the sofa
+lwk phone send a.pdf
 lwk fps line        # how smooth a game runs: number, line or all
 lwk power quiet     # quiet, normal or fast
 lwk store discord   # looks for it in LwkStore

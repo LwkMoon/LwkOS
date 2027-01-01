@@ -8,7 +8,7 @@ const own = (kind, label, more = '') => ({ kind, label, more });
 /** The pages in four groups. Only the one you are in is open. */
 export const SETS = [
   ['Look', 'Wallpaper, dock, notch', ['look', 'dock', 'bar', 'notch', 'desk', 'windows']],
-  ['This PC', 'Screen, sound, battery', ['screen', 'sound', 'power', 'keys', 'print']],
+  ['This PC', 'Screen, sound, battery', ['screen', 'phone', 'sound', 'power', 'keys', 'print']],
   ['You', 'Lwk, launcher, privacy', ['buddy', 'find', 'time', 'private', 'drive']],
   ['Safe and fresh', 'Updates, backups, disk', ['updates', 'backups', 'space', 'about']],
 ];
@@ -89,6 +89,23 @@ export const PLACES = [
       one('night', 'Warmer colors', [['off', 'Off'], ['evening', 'In the evening'], ['always', 'Always']], 'Less blue light, easier on the eyes.'),
       own('hours', 'Evening', 'night light from until hours time'),
       own('warmth', 'How warm', 'night light temperature color'),
+    ]],
+  ] },
+  { id: 'phone', name: 'Phone', icon: 'M8 3h8a1 1 0 011 1v16a1 1 0 01-1 1H8a1 1 0 01-1-1V4a1 1 0 011-1zM11 18h2', about: 'An Android phone in the same Wi-Fi. Nothing goes over the internet.', groups: [
+    ['', [on('phone', 'Messages, files and its battery in the notch. Switched off, nothing looks for a phone.'), own('phones', 'Your phone', 'link pair android kde connect ring find lost unlink')]],
+    ['What they share', [
+      { ...on('phone_notes', 'They drop from the notch, and you can answer there. Which apps, you pick in KDE Connect on the phone.'), label: 'Notifications and calls' },
+      { ...on('phone_clip', 'What you copy here is on the phone at once. From the phone it takes one tap.'), label: 'Copy and paste' },
+      { ...on('phone_files', 'They land in Downloads.'), label: 'Files' },
+      { ...on('phone_pause', 'And go on afterwards.'), label: 'Pause the music when it rings' },
+      { ...on('phone_pad', 'In KDE Connect on the phone, under Remote input. Off, so that nobody does it by accident.'), label: 'Use the phone as touchpad and keyboard' },
+    ]],
+    ['Its screen in a window', [
+      own('mirror', 'Its screen', 'mirror mirroring cast scrcpy control mouse keyboard usb debugging developer wireless cable'),
+      { ...on('phone_sound', 'Android 11 and newer.'), label: 'Its sound comes along' },
+      { ...on('phone_dark', 'It saves battery, and nobody looks over your shoulder.'), label: 'The phone itself goes dark meanwhile' },
+      { kind: 'fact', label: 'In the window', more: 'Click, swipe and scroll with the mouse or trackpad, and type with the keyboard. The right button goes back, the middle one goes home. What you copy on one side is there on the other.' },
+      { kind: 'fact', label: 'What stays black', more: 'Banking apps and films hide themselves from every screen recording, so they are black here too.' },
     ]],
   ] },
   { id: 'power', name: 'Battery and lock', icon: 'M4 8h13v8H4zM20 11v2M8 11v2', about: '', groups: [

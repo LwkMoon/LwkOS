@@ -100,6 +100,17 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
         "backups" => Ok(save::state()),
         "backup" => save::act(text("what"), text("id")).map(|()| save::state()),
         "drive" => Ok(drive::state()),
+        "phone" => phone(&["state"]),
+        "use_phone" => {
+            let (what, id) = (text("what"), text("id"));
+            if !["ring", "screen", "link", "unlink", "pair", "free"].contains(&what) {
+                return Err("no such thing".into());
+            }
+            run(Command::new("lwk").args(["phone", what]).args(Some(id).filter(|i| !i.is_empty())))?;
+            // What the desktop was told is true a moment later.
+            std::thread::sleep(std::time::Duration::from_millis(600));
+            phone(&["state"])
+        }
         "use_drive" => drive::act(text("what"), text("id"), text("secret")).map(|()| drive::state()),
         "allowed" => Ok(allow::state()),
         "allow" => allow::set(text("id"), text("what"), args["on"] == true).map(|()| allow::state()),
@@ -115,6 +126,10 @@ fn run(command: &mut Command) -> Result<String, String> {
     let out = command.stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_string();
     if out.status.success() { Ok(text(&out.stdout)) } else { Err(text(&out.stderr)) }
+}
+
+fn phone(words: &[&str]) -> Result<Value, String> {
+    serde_json::from_str(&run(Command::new("lwk").arg("phone").args(words))?).map_err(|e| e.to_string())
 }
 
 /// Everything the desktop remembers.

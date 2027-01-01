@@ -53,7 +53,7 @@ function once(name) {
 // ---- Rows --------------------------------------------------------------------
 
 const line = (row, control, tall = false) => el('div', { cls: tall ? 'line tall' : 'line' },
-  el('div', {}, el('b', {}, label(row)), row.more && !['walls', 'about', 'news', 'older', 'backup', 'copies', 'versions', 'printers', 'used', 'tidy', 'large', 'hours', 'warmth', 'zone', 'size', 'allowed', 'color', 'shade', 'looks', 'layouts', 'projects', 'touchpad', 'mouse', 'charge', 'slept'].includes(row.kind) ? el('p', {}, row.more) : ''), control ?? '');
+  el('div', {}, el('b', {}, label(row)), row.more && !['walls', 'about', 'news', 'older', 'backup', 'copies', 'versions', 'printers', 'used', 'tidy', 'large', 'hours', 'warmth', 'zone', 'size', 'allowed', 'color', 'shade', 'looks', 'layouts', 'projects', 'touchpad', 'mouse', 'charge', 'slept', 'phones', 'mirror'].includes(row.kind) ? el('p', {}, row.more) : ''), control ?? '');
 const toggle = (name, on, change) => el('button', { cls: 'toggle', role: 'switch', 'aria-checked': String(!!on), 'aria-label': name, 'data-key': name, onclick: () => change(!on) });
 const choose = (name, options, now, change) => el('div', { cls: 'pickone', role: 'radiogroup', 'aria-label': name },
   options.map(([value, word]) => el('button', { role: 'radio', 'aria-checked': String(value === now), 'data-key': `${name} ${value}`, onclick: () => value !== now && change(value) }, word)));
@@ -262,6 +262,42 @@ const ROWS = {
       name === it.first ? '' : el('button', { cls: 'act', 'data-key': `first ${name}`, onclick: () => does('first', name) }, 'Pick first'),
       el('button', { cls: 'act', 'data-key': `test ${name}`, onclick: () => does('test', name) }, 'Test page'))));
   },
+  phones: () => {
+    if (!desk.settings.phone) return [];
+    const it = once('phone');
+    if (!it) return line({ label: 'Looking' });
+    const act = (word, what, id, name) => el('button', { cls: 'act', 'data-key': `${word} ${id}`, 'aria-label': name ? `${word}, ${name}` : null, onclick: () => learn('phone', 'use_phone', { what, id }) }, word);
+    if (!it.phones.length) return [
+      line({ label: '1. Get KDE Connect on the phone', more: 'It is free, in Google Play and in F-Droid. The phone and this PC have to be in the same Wi-Fi.' }),
+      line({ label: '2. Open it there', more: 'Then the phone shows up here, and you link the two with a click. The app needs your yes for notifications.' }),
+    ];
+    return it.phones.map((p) => {
+      if (p.asks || p.waits) return line({ label: p.name, more: `${p.asks ? 'It wants to be linked.' : 'Tap Accept on the phone.'} Both show ${p.key}.` },
+        el('div', { cls: 'chips' }, p.asks ? act('Yes', 'link', p.id, p.name) : '', act(p.asks ? 'No' : 'Stop', 'unlink', p.id, p.name)));
+      if (!p.linked) return line({ label: p.name, more: 'In your Wi-Fi.' }, act('Link', 'link', p.id, p.name));
+      const away = () => ask(`Unlink ${p.name}?`, 'The two forget each other. You can link them again at any time.', 'Unlink', () => learn('phone', 'use_phone', { what: 'unlink', id: p.id }));
+      return line({ label: p.name, more: p.here ? `Connected${p.battery === null ? '' : `, ${p.battery}%${p.charging ? ', charging' : ''}`}` : 'Not here right now. It has to be awake and in the same Wi-Fi.' },
+        el('div', { cls: 'chips' }, p.here ? act('Ring it', 'ring', '', p.name) : '', el('button', { cls: 'act', 'data-key': `Unlink ${p.id}`, 'aria-label': `Unlink ${p.name}`, onclick: away }, 'Unlink')));
+    });
+  },
+  mirror: () => {
+    const it = once('phone');
+    if (!it) return line({ label: 'Looking' });
+    const does = (what, id = '') => learn('phone', 'use_phone', { what, id });
+    const act = (word, go) => el('button', { cls: 'act', 'data-key': word, onclick: go }, word);
+    if (it.wire === 'asks') return line({ label: 'Look at your phone', more: 'It asks whether this PC may. Tick "Always allow", and tap Allow.' });
+    if (it.wire) return [
+      line({ label: it.wire_name, more: it.wire === 'cable' ? 'Ready, on the cable.' : 'Ready, over Wi-Fi. The cable is a little smoother.' }, act('Open its screen', () => does('screen'))),
+      it.wire === 'cable' ? line({ label: 'Without the cable too', more: 'Both in the same Wi-Fi. It works until the phone restarts. Android 11 and newer can do it for good, with six numbers: unplug it, and see here.' }, act('Switch over', () => does('free'))) : '',
+    ].filter(Boolean);
+    const code = el('input', { type: 'text', cls: 'word when', inputmode: 'numeric', maxlength: 7, placeholder: '123456', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'The six numbers', 'data-key': 'six numbers' });
+    return [
+      line({ label: '1. Once, on the phone', more: 'Settings, About phone: tap "Build number" seven times. Then open Developer options, mostly under System, and switch on "USB debugging". On a Xiaomi also "USB debugging (Security settings)", or it shows its screen but takes no clicks.' }),
+      line({ label: '2. With a cable', more: 'Plug it in and tap Allow on the phone. That is all.' }, act('Open its screen', () => does('screen'))),
+      line({ label: 'Or without one, from Android 11', more: 'In Developer options open "Wireless debugging", then "Pair device with pairing code", and type the six numbers here. Once is enough.' },
+        el('div', { cls: 'chips', style: 'flex-wrap: nowrap' }, code, act('Link', () => does('pair', code.value.replace(/\D/g, ''))))),
+    ];
+  },
   drive: () => {
     const it = once('drive');
     if (!it) return line({ label: 'Looking' });
@@ -359,7 +395,7 @@ const again = () => el('button', { cls: 'act', 'data-key': 'restart', onclick: (
 // While something is installed, the page follows it.
 setInterval(async () => {
   // Found through the search, it is asked for as well.
-  const name = ['updates', 'backups', 'drive'].find((n) => (search.value ? known[n]?.doing || known[n]?.signing || (n === 'drive' && known[n]) : n === place));
+  const name = ['updates', 'backups', 'drive', 'phone'].find((n) => (search.value ? known[n]?.doing || known[n]?.signing || (n === 'drive' && known[n]) : n === place));
   if (!name || !known[name] || !$('ask').hidden) return;
   const now = await invoke(name).catch(() => null);
   if (now && JSON.stringify(now) !== JSON.stringify(known[name])) { known[name] = now; draw(); }
@@ -417,7 +453,7 @@ function go(id) {
   place = id;
   search.value = '';
   // Things that can be plugged in and out are asked for again.
-  for (const name of ['pads', 'about', 'updates', 'backups', 'printers', 'space', 'allowed', 'drive', 'power']) delete known[name];
+  for (const name of ['pads', 'about', 'updates', 'backups', 'printers', 'space', 'allowed', 'drive', 'power', 'phone']) delete known[name];
   draw();
   page.scrollTop = 0;
 }

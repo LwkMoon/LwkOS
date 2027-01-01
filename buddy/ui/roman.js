@@ -12,6 +12,7 @@ const set = (words) => new Set(words.split(' ').map(sound));
 const SAYS = {
   open: set('kholo khol kholdo kholna kholiye kholein chalao chalu chala'), less: set('kam ghatao ghata dheemi dheema dheere ahista aahista halki halka neeche'), more: set('zyada ziada zyaada jyada barhao badhao badha barha tez unchi upar'),
   on: set('on chalu lagao laga chala chalao jala jalao'), off: set('off band bandh bujha bujhao hata hatao'), play: set('chalao chala lagao laga bajao baja sunao suna'), stop: set('roko rok ruko band bandh thehro'),
+  phone: set('phone fon mobile mobail'), find: set('dhundo dhoondo dhoondho dhundho dhund dhoond bajao baja ghanti'), show: set('dikhao dikha dikhado dikhana screen skreen iskreen mirror mirar'),
   sound: set('awaz awaaz aavaaz volume sound saund valyum'), song: set('gana gaana gaane ganay song song music miyuzik myusik'), screen: set('screen skreen iskreen brightness roshni light lait'), next: set('agla agli aglay skip iskip next badlo badal change chenj'), prev: set('pichla pichhla pichli pehla pehle wapas'),
 };
 // Words that only carry the others along.
@@ -30,7 +31,7 @@ export function english(text) {
   const number = all.find((w) => /^\d{1,3}$/.test(w));
   if (words.some(({ s }) => NO.has(s)) && !words.every(({ s }) => NO.has(s) || SMALL.has(s))) return null; // "don't open it"
   const last = rest.at(-1)?.w ?? '';
-  const wish = words.some(({ s }) => ['kar', 'karo', 'kardo', 'do', 'lo', 'de', 'dena', 'karna', 'kr', 'krdo'].map(sound).includes(s)) || ['open', 'play', 'less', 'more', 'stop', 'off', 'next'].some((k) => SAYS[k].has(sound(last)));
+  const wish = words.some(({ s }) => ['kar', 'karo', 'kardo', 'do', 'lo', 'de', 'dena', 'karna', 'kr', 'krdo'].map(sound).includes(s)) || ['open', 'play', 'less', 'more', 'stop', 'off', 'next', 'find', 'show'].some((k) => SAYS[k].has(sound(last)));
   if (!wish) return null;
 
   if (has('sound')) {
@@ -38,6 +39,10 @@ export function english(text) {
     if (has('less') && clear('sound', 'less')) return 'volume down';
     if (has('more') && clear('sound', 'more')) return 'volume up';
     if (has('off') && clear('sound', 'off')) return 'mute';
+  }
+  if (has('phone') && !has('off')) {
+    if (has('find') && clear('phone', 'find')) return 'ring my phone';
+    if (has('show') && clear('phone', 'show', 'open', 'on')) return 'show my phone';
   }
   if (has('screen')) {
     if (has('less') && clear('screen', 'less')) return 'darker';

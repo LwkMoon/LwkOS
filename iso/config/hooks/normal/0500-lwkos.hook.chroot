@@ -17,6 +17,17 @@ echo LwkOS > /etc/issue.net
 echo lwkos > /etc/hostname
 # The installer has an entry of ours, with our icon.
 rm -f /usr/share/applications/calamares.desktop
+# The phone lives in the notch. What KDE Connect and scrcpy bring along would only be a second way,
+# and it starts when the phone is switched on, not at each sign in.
+mkdir -p /usr/local/share/applications
+for app in /usr/share/applications/org.kde.kdeconnect*.desktop /usr/share/applications/*scrcpy*.desktop; do
+    case "$app" in *.handler.desktop|*.daemon.desktop) continue ;; esac
+    printf '[Desktop Entry]\nType=Application\nName=Hidden\nExec=true\nHidden=true\n' > "/usr/local/share/applications/${app##*/}"
+done
+ls /usr/local/share/applications /etc/xdg/autostart
+for start in /etc/xdg/autostart/*kdeconnect*.desktop; do
+    grep -q '^Hidden=' "$start" || sed -i '/^\[Desktop Entry\]/a Hidden=true' "$start"
+done
 # The dark look for other apps.
 glib-compile-schemas /usr/share/glib-2.0/schemas
 # The moon while it starts, and GRUB's own kind of fonts.
