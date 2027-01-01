@@ -871,7 +871,7 @@ def android():
     shot("android-5")
     check("org.fdroid.fdroid" in told, "an Android app is installed")
     there = lambda: inside(as_user("lwk windows")).lower()
-    check(until_true(lambda: "waydroid" in there() or "droid" in there(), 60), f"and has a window of its own: {there()[:300]}")
+    check(until_true(lambda: "org.fdroid" in there(), 60), f"and has a window of its own: {there()[:300]}")
     time.sleep(20)
     shot("android-6-open")
     print("      " + inside("ls /home/lwk/.local/share/applications; free -m; df -h /var/lib/waydroid; systemctl --no-pager status waydroid-container | tail -5; tail -40 /var/lib/waydroid/waydroid.log | cut -c1-200; dpkg -l | grep -E 'bpo13|waydroid' | cut -c1-100").replace("\n", "\n      "))

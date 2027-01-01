@@ -26,7 +26,8 @@ pub fn run() -> ! {
         app if app.is_empty() => format!("With the password of {user}"),
         app => format!("{app} asks, and it takes the password of {user}"),
     };
-    let card = Rc::new(card(&sentence(&word("message")), &who, "Not now", "Allow"));
+    let (what, more) = question(&word("message"));
+    let card = Rc::new(card(&what, &format!("{more}{who}"), "Not now", "Allow"));
     let field = gtk::Entry::new();
     field.set_visibility(false);
     field.set_input_purpose(gtk::InputPurpose::Password);
@@ -121,9 +122,32 @@ fn check(user: &str, cookie: &str, password: &str) -> Result<(), String> {
     if good { Ok(()) } else { Err(if why.is_empty() { "That was not it. Once more?".into() } else { why }) }
 }
 
+/// What it wants, and the command it would run. Only the system writes this, so a program cannot pretend.
+fn question(message: &str) -> (String, String) {
+    let Some(run) = message.strip_prefix("Authentication is needed to run `").and_then(|m| m.strip_suffix("' as the super user")) else {
+        return (sentence(message), String::new());
+    };
+    if run == "/usr/libexec/lwk-android" {
+        return ("Get what Android apps need?".into(), String::new());
+    }
+    if run.starts_with("/usr/bin/apt-get install ") {
+        return ("Install this for the whole PC?".into(), String::new());
+    }
+    ("Let this run with all rights?".into(), format!("{run}\n"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn says_what_would_run() {
+        let ask = |what: &str| question(&format!("Authentication is needed to run `{what}' as the super user"));
+        assert_eq!(ask("/usr/libexec/lwk-android").0, "Get what Android apps need?");
+        assert_eq!(ask("/usr/bin/apt-get install -y -- /home/a/x.deb").0, "Install this for the whole PC?");
+        assert_eq!(ask("/usr/bin/id -u"), ("Let this run with all rights?".into(), "/usr/bin/id -u\n".into()));
+        assert_eq!(question("Authentication is required to mount Windows").0, "Mount Windows?");
+    }
 
     #[test]
     fn short_questions() {

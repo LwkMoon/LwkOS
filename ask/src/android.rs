@@ -93,6 +93,7 @@ fn all(say: Say, file: &Path) -> Result<(), String> {
     say("Starting Android".into(), 0.95);
     awake()?;
     say("Installing".into(), 0.98);
+    let name = name(file);
     let before = apps();
     let started = Instant::now();
     if !waydroid(&["app", "install"]).arg(file).stdout(Stdio::null()).status().is_ok_and(|s| s.success()) {
@@ -100,11 +101,16 @@ fn all(say: Say, file: &Path) -> Result<(), String> {
     }
     // It says yes at once and does it afterwards.
     while started.elapsed() < Duration::from_secs(90) {
-        if let Some(new) = apps().difference(&before).next() {
+        let now = apps();
+        let new = match &name {
+            // A newer one of something that was there already needs a moment as well.
+            Some(name) => now.get(name).filter(|n| !before.contains(*n) || started.elapsed() > Duration::from_secs(12)),
+            None => now.difference(&before).next(),
+        };
+        if let Some(new) = new {
             let _ = waydroid(&["app", "launch", new]).stdout(Stdio::null()).spawn();
             return Ok(());
         }
-        // A newer one of something that was there already changes no list.
         if !before.is_empty() && started.elapsed() > Duration::from_secs(40) {
             break;
         }
@@ -200,6 +206,53 @@ fn apps() -> HashSet<String> {
     told(&["app", "list"]).lines().filter_map(|l| l.trim().strip_prefix("packageName:")).map(|n| n.trim().to_string()).collect()
 }
 
+/// What the app calls itself, like "org.fdroid.fdroid".
+fn name(file: &Path) -> Option<String> {
+    let out = Command::new("unzip").arg("-p").arg(file).arg("AndroidManifest.xml").stdin(Stdio::null()).output().ok()?;
+    package(&out.stdout)
+}
+
+/// It is written in a packed kind of XML: first a list of all words, then tags that point into it.
+fn package(xml: &[u8]) -> Option<String> {
+    let short = |at: usize| Some(u16::from_le_bytes(xml.get(at..at + 2)?.try_into().ok()?) as usize);
+    let long = |at: usize| Some(u32::from_le_bytes(xml.get(at..at + 4)?.try_into().ok()?) as usize);
+    let (mut at, mut list) = (short(2)?, None);
+    let word = |list: usize, i: usize| {
+        if i >= long(list + 8)? {
+            return None;
+        }
+        let from = list.checked_add(long(list + 20)?)?.checked_add(long(list + short(list + 2)? + i * 4)?)?;
+        if long(list + 16)? & 0x100 != 0 {
+            // Its length twice: in letters, and in bytes. Long ones take two bytes.
+            let from = from + if xml.get(from)? & 0x80 == 0 { 1 } else { 2 };
+            let n = *xml.get(from)? as usize;
+            let (from, n) = if n & 0x80 == 0 { (from + 1, n) } else { (from + 2, ((n & 0x7f) << 8) | *xml.get(from + 1)? as usize) };
+            Some(String::from_utf8_lossy(xml.get(from..from + n)?).into_owned())
+        } else {
+            let n = short(from)?;
+            let letters = xml.get(from + 2..from + 2 + n * 2)?.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]]));
+            Some(String::from_utf16_lossy(&letters.collect::<Vec<_>>()))
+        }
+    };
+    loop {
+        let (kind, size) = (short(at)?, long(at + 4)?);
+        match (kind, list) {
+            (1, None) => list = Some(at),
+            // The first tag is the one that has it.
+            (0x102, Some(list)) => {
+                let (first, each, count) = (at + 16 + short(at + 24)?, short(at + 26)?, short(at + 28)?);
+                let found =
+                    (0..count).map(|i| first + i * each).find(|a| long(a + 4).and_then(|n| word(list, n)).as_deref() == Some("package"))?;
+                let name = word(list, long(found + 8)?)?;
+                let fine = name.contains('.') && name.chars().all(|c| c.is_ascii_alphanumeric() || "._".contains(c));
+                return fine.then_some(name);
+            }
+            _ => {}
+        }
+        at = at.checked_add(size.max(8))?;
+    }
+}
+
 fn running() -> bool {
     told(&["status"]).lines().any(|l| l.starts_with("Session:") && l.contains("RUNNING"))
 }
@@ -250,6 +303,67 @@ mod tests {
         assert_eq!(fits("AndroidManifest.xml\nlib/arm64-v8a/liba.so\nlib/armeabi-v7a/liba.so"), Fit::Phones);
         assert_eq!(fits("manifest.json\ncom.game.apk\nconfig.arm64_v8a.apk"), Fit::Parts);
         assert_eq!(fits(""), Fit::Parts);
+    }
+
+    /// A small one, made like the tool from Android does it.
+    fn manifest(words: &[&str], utf8: bool) -> Vec<u8> {
+        let (mut places, mut text) = (Vec::new(), Vec::new());
+        for w in words {
+            places.extend((text.len() as u32).to_le_bytes());
+            if utf8 {
+                text.extend([w.len() as u8, w.len() as u8]);
+                text.extend(w.as_bytes());
+                text.push(0);
+            } else {
+                text.extend((w.len() as u16).to_le_bytes());
+                w.encode_utf16().for_each(|c| text.extend(c.to_le_bytes()));
+                text.extend([0, 0]);
+            }
+        }
+        while text.len() % 4 != 0 {
+            text.push(0);
+        }
+        let n = words.len() as u32;
+        let mut list = Vec::new();
+        list.extend([1, 0, 28, 0]);
+        for v in [28 + n * 4 + text.len() as u32, n, 0, if utf8 { 0x100 } else { 0 }, 28 + n * 4, 0] {
+            list.extend(v.to_le_bytes());
+        }
+        list.extend(places);
+        list.extend(text);
+        let mut tag = vec![2, 1, 16, 0];
+        for v in [36 + 40u32, 1, u32::MAX, u32::MAX, 0] {
+            tag.extend(v.to_le_bytes());
+        }
+        for v in [20u16, 20, 2, 0, 0, 0] {
+            tag.extend(v.to_le_bytes());
+        }
+        // versionName="1.0", package="org.fdroid.fdroid"
+        for (key, value) in [(1u32, 2u32), (3, 4)] {
+            for v in [u32::MAX, key, value, 0x0300_0008, value] {
+                tag.extend(v.to_le_bytes());
+            }
+        }
+        let mut all = vec![3, 0, 8, 0];
+        all.extend((8 + list.len() as u32 + tag.len() as u32).to_le_bytes());
+        all.extend(list);
+        all.extend(tag);
+        all
+    }
+
+    #[test]
+    fn knows_what_the_app_is_called() {
+        for utf8 in [true, false] {
+            let good = manifest(&["manifest", "versionName", "1.0", "package", "org.fdroid.fdroid"], utf8);
+            assert_eq!(package(&good).as_deref(), Some("org.fdroid.fdroid"));
+            let bad = manifest(&["manifest", "versionName", "1.0", "package", "--help; x.y"], utf8);
+            assert_eq!(package(&bad), None);
+            // Cut off anywhere, it must not fall over.
+            for n in 0..good.len() - 40 {
+                assert_eq!(package(&good[..n]), None);
+            }
+        }
+        assert_eq!(package(b""), None);
     }
 
     #[test]

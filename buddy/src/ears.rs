@@ -1,6 +1,6 @@
 //! His ears. You press the keys, or say the words that wake him, and whisper.cpp
-//! turns what you say into words on this PC. The sound is never written down
-//! and never leaves the computer.
+//! turns what you say into words on this PC. The sound only is in the memory for
+//! that moment. It is never on a disk and never leaves the computer.
 //!
 //! For the words that wake him he has to listen all the time. So that is off
 //! until you want it, can rest on battery, and the gold light in the menu bar
@@ -10,6 +10,7 @@ use crate::pc::{self, folder, said};
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
@@ -239,22 +240,43 @@ fn wav(sound: &[u8]) -> Vec<u8> {
     w
 }
 
+/// A file in the memory that is gone as soon as it was read.
+struct Sheet(PathBuf);
+
+impl Sheet {
+    fn new(data: &[u8]) -> Option<Self> {
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let name = format!("lwkbuddy-{}-{}.wav", std::process::id(), COUNT.fetch_add(1, Relaxed));
+        let sheet = Self(crate::senses::runtime().join(name));
+        let mut file = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&sheet.0).ok()?;
+        file.write_all(data).ok().map(|()| sheet)
+    }
+}
+
+impl Drop for Sheet {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
 /// None when it could not run at all. An empty answer means there were no words.
 fn understand(sound: &[u8], hint: &str) -> Option<String> {
+    // It gives no words for a sound that comes through a pipe. This folder is in the memory, and only ours.
+    let sheet = Sheet::new(&wav(sound))?;
     let threads = thread::available_parallelism().map_or(2, |n| n.get()).min(4);
     let mut child = Command::new(PROGRAM)
         .arg("-m")
         .arg(model())
-        .args(["-f", "-", "-nt", "-np", "-sns", "-nf", "-bs", "1", "-bo", "1"])
+        .arg("-f")
+        .arg(&sheet.0)
+        .args(["-nt", "-np", "-sns", "-nf", "-bs", "1", "-bo", "1"])
         .args(["-t", &threads.to_string(), "-ac", &window(sound).to_string(), "--prompt", hint])
-        .stdin(Stdio::piped())
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
-    let (mut mouth, mut out) = (child.stdin.take()?, child.stdout.take()?);
-    let data = wav(sound);
-    thread::spawn(move || drop(mouth.write_all(&data)));
+    let mut out = child.stdout.take()?;
     let said = thread::spawn(move || {
         let mut s = Vec::new();
         let _ = out.read_to_end(&mut s);
