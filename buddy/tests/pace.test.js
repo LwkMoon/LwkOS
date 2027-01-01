@@ -60,6 +60,24 @@ test('when nothing goes on he sits perfectly still, and only blinks', () => {
   assert.ok(!b.hushed);
 });
 
+test('a question he holds up does not keep him moving', () => {
+  for (const what of ['alert', 'asking', 'chatting', 'attentive', 'meeting']) {
+    const b = seated(), s = { cursor: { x: 20, y: 20 }, down: false, ride: null, hour: 12 };
+    for (let i = 0; i < 400; i++) b.step(0.05, s);
+    assert.ok(b.hushed);
+    b[what] = true;
+    b.feel({ lid: 0.02, mouth: 'wobble', tilt: -0.08 }, 1e6);
+    b.step(0.05, s);
+    if (what !== 'meeting') assert.ok(b.stirredAt === b.clock, `${what} wakes him`);
+    for (let i = 0; i < 400; i++) b.step(0.05, s);
+    assert.ok(b.hushed, what);
+    let was = picture(b.look(), b.k), n = 0;
+    for (let i = 0; i < 1200; i++) { b.step(0.05, s); const now = picture(b.look(), b.k); if (change(was, now)) n++; was = now; }
+    assert.equal(n, 0, `${what}: ${n} pictures in a minute`);
+    assert.deepEqual(rest(b, { still: 9000 }), { min: 100, max: 1000 });
+  }
+});
+
 test('how long he holds still', () => {
   const b = seated();
   assert.deepEqual(rest(b, { still: 1000 }), { min: 80, max: 200 });

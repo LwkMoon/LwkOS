@@ -36,7 +36,9 @@ export function rest(buddy, { near = false, busy = false, close = false, still =
   if (buddy.lively || buddy.state === 'hang' || buddy.sleuth || buddy.hungry || buddy.clock < buddy.fullAt || buddy.sky.umbrella || (buddy.timing && buddy.timing.left < 12) || (busy && !asleep)) return 24;
   const settled = still > 150 && buddy.t > 0.4 && buddy.clock - buddy.feltAt > 0.5;
   // Nothing has gone on for a while: he waits for your hand, or for the next blink.
-  if (buddy.hushed && settled && !near && !close && !buddy.emote && !buddy.blinking) return { min: 100, max: Math.min(1000, asleep ? 1000 : blinks(buddy)) };
+  // A face he makes is as still as any other, until it is over.
+  const face = buddy.emote ? Math.max(20, (buddy.emote.until - buddy.clock) * 1000) : 1000;
+  if (buddy.hushed && settled && !near && !close && !buddy.blinking) return { min: 100, max: Math.min(1000, face, asleep ? 1000 : blinks(buddy)) };
   // Asleep he only has to notice your hand.
   if (asleep) return near ? { min: 24, max: 120 } : buddy.world.idle_ms > 60_000 ? { min: 160, max: 240 } : { min: 90, max: 200 };
   // A blink is over quickly, so it has to be seen from the start.

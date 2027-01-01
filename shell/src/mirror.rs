@@ -218,9 +218,12 @@ fn show(words: &[String], log: &Path) -> Result<(), String> {
         .stderr(out)
         .spawn()
         .map_err(|_| "scrcpy is missing".to_string())?;
-    // Whatever goes wrong does so in the first seconds.
-    for _ in 0..25 {
+    // Until the first picture is there, or it gave up. A phone that films itself badly is tried several times by scrcpy.
+    for _ in 0..125 {
         sleep(Duration::from_millis(200));
+        if fs::read_to_string(log).is_ok_and(|l| l.contains("Texture: ")) {
+            break;
+        }
         match child.try_wait() {
             Ok(Some(end)) if !end.success() => return Err(why(&fs::read_to_string(log).unwrap_or_default())),
             Ok(Some(_)) => return Ok(()),

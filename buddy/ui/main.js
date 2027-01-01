@@ -462,7 +462,7 @@ async function watchDesktop() {
     tellNotch();
     aloud.tick();
     // While nothing is going on there is little to look out for.
-    await sleep(buddy.hushed && !speech.active && !talk.open ? 1000 : buddy.calm === 2 ? 800 : buddy.calm && !buddy.music && !buddy.emote && !speech.active && !talk.open && performance.now() - movedAt > 1000 ? 600 : 300);
+    await sleep(buddy.hushed && !speech.typing && !talk.open ? 1000 : buddy.calm === 2 ? 800 : buddy.calm && !buddy.music && !buddy.emote && !speech.active && !talk.open && performance.now() - movedAt > 1000 ? 600 : 300);
   }
 }
 

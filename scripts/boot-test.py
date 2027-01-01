@@ -2726,7 +2726,8 @@ def light():
         json.dump({"met": True, "stay": True, "tourAsked": "tourAsk", "brief": False}, f)
     inside("install -o lwk -g lwk -m600 /run/share/settings.json /home/lwk/.lwkbuddy/settings.json")
     inside(as_user("lwk on buddy"))
-    time.sleep(40)
+    # After 40 seconds he asks for a brain, and that question stays until somebody answers it.
+    time.sleep(75)
     said = inside("python3 /run/share/light.py rest 20", 60)
     print("      when he knows you:\n      " + said.replace("\n", "\n      "), flush=True)
     now = json.loads(said.split("\n")[-1])
