@@ -814,23 +814,59 @@ fn watch(round: u64, wake: &Wake) {
     }
 }
 
+/// People stop for a moment after his name. What came before the pause stays for a while, because on
+/// its own it may have been misheard.
+#[derive(Default)]
+struct Pieces {
+    /// Where the last piece begins.
+    start: usize,
+    /// 0: all of it is looked at, 1: only the last piece, 2: neither was for him.
+    look: u8,
+}
+
+impl Pieces {
+    /// Somebody goes on after a break of `quiet` tenths of a second. Gives how much from the front is too long ago.
+    fn go_on(&mut self, long: usize, quiet: u32) -> usize {
+        self.look = 0;
+        if quiet < 4 {
+            return 0;
+        }
+        self.start = long.saturating_sub(BIT * 6);
+        // His name comes first. What began long ago was not it.
+        if self.start > BIT * 25 { std::mem::take(&mut self.start) } else { 0 }
+    }
+
+    /// Where to look next.
+    fn from(&self) -> usize {
+        if self.look == 1 { self.start } else { 0 }
+    }
+
+    /// That was nothing for him.
+    fn no(&mut self) {
+        self.look = if self.look == 0 && self.start > 0 { 1 } else { 2 };
+    }
+}
+
 /// Listens until something changes. Nothing is kept but the last sentence.
 fn follow(words: &str, on: impl Fn() -> bool) {
     let Some(mut mic) = Mic::new() else { return thread::sleep(Duration::from_secs(5)) };
     let (mut patience, mut tape, mut quiet, mut spoke, mut count) = (Patience::default(), Vec::new(), 0, 0, 0u32);
     let hint = format!("{words}, what is playing? {words}. {HINT}");
-    let mut early = Early::default();
+    let (mut early, mut pieces) = (Early::default(), Pieces::default());
     while on() {
         let Some(bit) = mic.bit() else { return };
         // He does not listen to himself.
         if mouth::talking() {
-            (tape, quiet, spoke, early) = (Vec::new(), 0, 0, Early::default());
+            (tape, quiet, spoke, early, pieces) = (Vec::new(), 0, 0, Early::default(), Pieces::default());
             continue;
         }
         let voice = patience.voice(&bit);
         tape.extend_from_slice(&bit);
         count += 1;
         if voice {
+            if spoke > 0 {
+                tape.drain(..pieces.go_on(tape.len(), quiet));
+            }
             (spoke, quiet, early) = (spoke + 1, 0, Early::default());
         } else {
             quiet += 1;
@@ -852,20 +888,32 @@ fn follow(words: &str, on: impl Fn() -> bool) {
         // Who talks for twelve seconds without a break is talking to somebody else.
         if few || long >= 120 || !has_voice(&tape) {
             if quiet >= 8 || long >= 120 {
-                (tape, quiet, spoke, early) = (Vec::new(), 0, 0, Early::default());
+                (tape, quiet, spoke, early, pieces) = (Vec::new(), 0, 0, Early::default(), Pieces::default());
             }
             continue;
         }
-        early.call(&tape, &hint, words);
+        if pieces.look == 2 {
+            if quiet >= 9 {
+                (tape, quiet, spoke, pieces) = (Vec::new(), 0, 0, Pieces::default());
+            }
+            continue;
+        }
+        early.call(&tape[pieces.from()..], &hint, words);
         if !early.ready() {
             continue;
         }
-        let rest = early.take().and_then(|t| called(&t, words));
+        let heard = early.take();
+        if std::env::var_os("LWK_TALK").is_some() {
+            eprintln!("lwkbuddy: heard {heard:?} after {quiet}, from {}", pieces.from());
+        }
+        let rest = heard.and_then(|t| called(&t, words));
         // Not for him, or not all of it yet: then he waits whether more comes.
         let Some(rest) = rest else {
-            (tape, quiet, spoke) = (Vec::new(), 0, 0);
+            pieces.no();
             continue;
         };
+        tape.drain(..pieces.from());
+        pieces = Pieces::default();
         if !rest.is_empty() && quiet < 8 && !whole(&rest) {
             // He knows the words already. Silence for a moment longer, and they count.
             let mut more = Vec::new();
@@ -912,6 +960,24 @@ pub fn get() -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pause_after_his_name() {
+        // "hey buddy" was misheard, and the wish comes half a second later.
+        let mut p = Pieces::default();
+        p.no();
+        assert_eq!((p.look, p.from()), (2, 0));
+        assert_eq!(p.go_on(BIT * 15, 5), 0);
+        assert_eq!((p.look, p.from()), (0, 0), "first all of it");
+        p.no();
+        assert_eq!((p.look, p.from()), (1, BIT * 9), "then only the new piece");
+        p.no();
+        assert_eq!(p.look, 2);
+        // A break inside a word is none.
+        assert_eq!((p.go_on(BIT * 20, 1), p.look, p.start), (0, 0, BIT * 9));
+        // After a longer sentence only the new piece stays.
+        assert_eq!((p.go_on(BIT * 50, 6), p.start), (BIT * 44, 0));
+    }
 
     #[test]
     fn his_name_counts_in_urdu_too() {
