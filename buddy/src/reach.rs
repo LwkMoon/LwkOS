@@ -584,9 +584,13 @@ pub fn give_back(still: impl Fn() -> bool) {
     if !still() {
         return;
     }
-    *hold(&BEFORE) = None;
     if !all.iter().any(|w| w["front"] == true) && all.iter().any(|w| w["id"] == was["id"] && w["hidden"] != true) {
         pc::said("lwk", &["front", was["id"].as_str().unwrap_or("")]);
+        thread::sleep(Duration::from_millis(250));
+    }
+    // Only now, or whoever asks in between would hear that nothing was open.
+    if still() {
+        *hold(&BEFORE) = None;
     }
 }
 

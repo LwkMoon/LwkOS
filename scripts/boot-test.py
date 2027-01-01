@@ -13,7 +13,7 @@ from PIL import Image, ImageChops
 iso, mode, out = sys.argv[1:4]
 os.makedirs(out, exist_ok=True)
 # These boot without the start menu and can be asked from inside.
-INNER = mode in ("direct", "screens", "buddy", "voice", "hands", "errands", "monitor", "store", "files", "android", "looks", "sleep", "repair", "install", "install-bios")
+INNER = mode in ("direct", "screens", "buddy", "voice", "hands", "errands", "phone", "monitor", "store", "files", "android", "looks", "sleep", "repair", "install", "install-bios")
 out = os.path.abspath(out)
 # The plain graphics card that can sleep only knows widths of whole eights.
 WIDTH, HEIGHT = 1360 if mode == "sleep" else 1366, 768
@@ -1299,6 +1299,65 @@ def password_window():
     shot("ask-6-installed")
     keys("esc")
 
+def mirror():
+    """The screen of an Android in a window, with the mouse and the keyboard. This one has no cable, and is the one that runs here."""
+    print("      " + inside("df -h / | tail -1; dpkg -l scrcpy adb | tail -2 | cut -c1-90"))
+    there = "192.168.240.112:5555"
+    # What a phone asks on its screen: this PC may.
+    inside(as_user("sh -c 'adb start-server > /dev/null 2>&1; test -s ~/.android/adbkey.pub'"), 30)
+    inside("d=/home/lwk/.local/share/waydroid/data/misc/adb; mkdir -p $d; cat /home/lwk/.android/adbkey.pub >> $d/adb_keys; chown -R 1000:2000 $d; chmod 750 $d; chmod 640 $d/adb_keys; waydroid shell -- sh -c 'setprop persist.adb.tcp.port 5555; setprop service.adb.tcp.port 5555; stop adbd; start adbd'")
+    time.sleep(3)
+    print("      " + inside(as_user(f"sh -c 'adb connect {there}; sleep 2; adb devices -l'") + " 2>&1", 30).replace("\n", "\n      "))
+    inside(as_user("lwk on phone"))
+    inside(as_user(f"lwk phone screen {there}"))
+    opened = until_true(lambda: "lwkphone" in inside(as_user("lwk windows")), 40)
+    time.sleep(6)
+    first = shot("android-7-mirror")
+    check(opened, "the screen of a phone is in a window")
+    if not opened:
+        print("      " + inside("journalctl -b --no-pager | grep -iE 'scrcpy|adb|lwkshell' | tail -20; ps -eo args | grep -E '[s]crcpy|[a]db'").replace("\n", "\n      "))
+        return
+    spot = next((w for w in json.loads(inside(as_user("lwk windows"))) if w["app"] == "lwkphone"), {})
+    print(f"      it is at {spot}")
+    size = inside(as_user(f"adb -s {there} shell wm size") + " 2>&1")
+    print("      " + size)
+    x, y, w, h = (int(spot.get(k) or 0) for k in ("x", "y", "width", "height"))
+    if w:
+        move(x + w // 2, y + h * 3 // 4)
+        for down in (True, False):
+            qmp("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": down}}])
+            if down:
+                for i in range(12):
+                    move(x + w // 2, y + h * 3 // 4 - i * h // 30)
+                    time.sleep(0.03)
+        time.sleep(2)
+        check(differs(first, shot("android-8-swiped"), (x, y + 30, x + w, y + h)) > 1000, "it can be swiped")
+        inside(as_user(f"adb -s {there} shell am start -a android.settings.SETTINGS") + " > /dev/null 2>&1")
+        time.sleep(4)
+        before = shot("android-9-settings")
+        check(differs(first, before, (x, y + 30, x + w, y + h)) > 3000, "it shows what happens on the phone")
+        for down in (True, False):
+            move(x + w // 2, y + h // 2)
+            qmp("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": down}}])
+            time.sleep(0.1)
+        time.sleep(3)
+        tapped = shot("android-10-tapped")
+        check(differs(before, tapped, (x, y + 30, x + w, y + h)) > 2000, "a click is a tap")
+        click(x + w // 2, y + h // 2, "right")
+        time.sleep(3)
+        back = shot("android-11-back")
+        check(differs(tapped, back, (x, y + 30, x + w, y + h)) > 2000, "and the right button goes back")
+        inside(as_user(f"adb -s {there} shell am start -a android.settings.APP_SEARCH_SETTINGS") + " > /dev/null 2>&1")
+        time.sleep(3)
+        empty = shot("android-12-search")
+        write("battery")
+        time.sleep(3)
+        check(differs(empty, shot("android-13-typed"), (x, y + 30, x + w, y + h)) > 300, "what you type is typed on the phone")
+    print("      it takes: " + inside("top -bn2 -d3 | grep -E 'scrcpy|adb' | tail -3"))
+    inside("pkill scrcpy")
+    check(until_true(lambda: "lwkphone" not in inside(as_user("lwk windows")), 10), "closing it ends it")
+    print("      " + inside("sleep 2; ps -eo args | grep -E '[s]crcpy'"))
+
 def android():
     """An .apk is opened for the first time. Android arrives, and the app gets a window."""
     inside("mkfs.ext4 -q /dev/vda; mkdir -p /var/lib/waydroid; mount /dev/vda /var/lib/waydroid")
@@ -1336,6 +1395,7 @@ def android():
     check(until_true(lambda: "org.fdroid" in there(), 60), f"and has a window of its own: {there()[:300]}")
     time.sleep(20)
     shot("android-6-open")
+    mirror()
     print("      " + inside("ls /home/lwk/.local/share/applications; free -m; df -h /var/lib/waydroid; systemctl --no-pager status waydroid-container | tail -5; tail -40 /var/lib/waydroid/waydroid.log | cut -c1-200; dpkg -l | grep -E 'bpo13|waydroid' | cut -c1-100").replace("\n", "\n      "))
     inside(as_user("waydroid session stop"), 60)
 
@@ -1918,6 +1978,153 @@ socketserver.ThreadingTCPServer.allow_reuse_address = True
 socketserver.ThreadingTCPServer(("127.0.0.1", 2525), One).serve_forever()
 '''
 
+def phone():
+    """A phone that is not there is linked, writes, gets an answer, is rung, and gets and sends files."""
+    for name in ("day", "music", "battery", "live"):
+        inside(as_user(f"lwk off {name}"))
+    desk = os.path.dirname(os.path.abspath(__file__))
+    shutil.copy(f"{desk}/pretend-phone.py", share)
+    subprocess.check_call(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "3650", "-subj",
+                           "/O=KDE/OU=KDE Connect/CN=1b2c3d4e5f60718293a4b5c6d7e8f901", "-keyout", f"{share}/key.pem", "-out", f"{share}/cert.pem"], stderr=subprocess.DEVNULL)
+    os.chmod(f"{share}/key.pem", 0o644)
+    home = "/tmp/phone"
+    inside(f"install -d -o lwk -g lwk {home}; install -o lwk -g lwk -m644 /run/share/cert.pem /run/share/key.pem /run/share/pretend-phone.py {home}/")
+    def known():
+        try:
+            return json.loads(inside(as_user("lwk phone list")))
+        except ValueError:
+            return []
+    first = lambda: (known() or [{}])[0]
+    heard = lambda: inside(f"cat {home}/heard 2> /dev/null")
+    def say(what, **body):
+        with open(f"{share}/line", "w") as f:
+            f.write(json.dumps(body if what == "file" else {"type": what, "body": body}) + "\n")
+        inside(f"cat /run/share/line >> {home}/say")
+    runs = lambda: inside("pgrep -c kdeconnectd || true")
+
+    check(runs() == "0" and inside("ss -Hlnptu | grep -c ':17[1-6][0-9]' || true") == "0", "switched off, nothing looks for a phone")
+    inside(as_user("systemd-run --user --quiet lwksettings phone"))
+    time.sleep(5)
+    shot("1-page-off")
+    inside(as_user("lwk on phone"))
+    check(until_true(lambda: runs() == "1", 15), "the switch starts KDE Connect")
+    time.sleep(4)
+    shot("2-page-on")
+    print("      memory: " + inside("ps -o rss=,comm= -C kdeconnectd"))
+    print("      " + inside("ss -Hlnptu | grep kdeconnect; ps -eo comm | grep -iE 'kdeconnect|scrcpy|adb'").replace("\n", "\n      "))
+
+    inside(f"systemd-run --quiet --uid=lwk --unit=pretend-phone python3 {home}/pretend-phone.py {home}")
+    check(until_true(lambda: first().get("name") == "Moon's phone", 25), f"the phone in the Wi-Fi shows up: {known()}")
+    if not known():
+        print("      " + heard()[:1500].replace("\n", "\n      "))
+        print("      " + inside("journalctl -b --no-pager | grep -i kdeconnect | tail -20; systemctl status pretend-phone --no-pager | tail -8").replace("\n", "\n      "))
+        return
+    time.sleep(2)
+    shot("3-page-nearby")
+    inside("pkill -x lwksettings")
+    inside(as_user("lwk phone"))
+    time.sleep(2)
+    shot("4-notch-nearby")
+    me = first()["id"]
+    inside(as_user(f"lwk phone link {me}"))
+    check(until_true(lambda: first().get("waits") and len(first().get("key", "")) == 8, 12), f"it waits for the yes of the phone, and shows a key: {first()}")
+    time.sleep(1)
+    shot("5-notch-waits")
+    inside(f"touch {home}/yes")
+    check(until_true(lambda: first().get("linked"), 15), "both said yes, and it is linked")
+    say("kdeconnect.battery", currentCharge=81, isCharging=True, thresholdEvent=0)
+    check(until_true(lambda: first().get("battery") == 81 and first().get("charging"), 12), f"its battery is known: {first()}")
+    time.sleep(2)
+    shot("6-notch-linked")
+    keys("esc")
+    move(300, 500)
+    time.sleep(2)
+
+    # Somebody writes, while you are in another window.
+    inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot sh -c 'cat > /tmp/phone/window'") + " > /dev/null 2>&1 &")
+    time.sleep(4)
+    write("one")
+    say("kdeconnect.notification", id="0|com.whatsapp|7|ali|10123", appName="WhatsApp", title="Ali", text="bro are you coming tonight?", ticker="Ali: bro are you coming tonight?",
+        isClearable=True, onlyOnce=False, silent=False, time=str(int(time.time() * 1000)), requestReplyId="answer-7")
+    time.sleep(2.5)
+    shot("7-message")
+    there = inside(as_user("lwk windows"))
+    # The field is to the left of the button, which is dim while nothing is written.
+    at, px = None, shot("7-message-again").load()
+    for y in range(40, 260, 3):
+        row = [x for x in range(400, 966) if all(abs(a - b) < 12 for a, b in zip(px[x, y], (88, 63, 27)))]
+        if at is None and len(row) > 40 and row[-1] - row[0] < 62:
+            at = (row[0] - 120, y + 6)
+    print(f"      the field is at {at}")
+    click(*(at or (600, 120)))
+    time.sleep(1)
+    shot("8-field")
+    write("on my way")
+    time.sleep(0.5)
+    shot("9-typed")
+    keys("ret")
+    check(until_true(lambda: "on my way" in heard() and "answer-7" in heard(), 8), "the answer is on the phone")
+    time.sleep(1.5)
+    shot("10-answered")
+    write("two")
+    keys("ret")
+    time.sleep(1)
+    check(inside(f"cat {home}/window") == "onetwo", f"and the keyboard is back in your window: {inside(f'cat {home}/window')!r}, {there[:200]}")
+    inside("pkill -x foot")
+
+    inside(as_user("lwk phone ring"))
+    check(until_true(lambda: "kdeconnect.findmyphone.request" in heard(), 8), "a lost phone rings")
+    time.sleep(0.5)
+    shot("11-rings")
+    inside(as_user("sh -c 'printf moonlight | wl-copy'") + " > /dev/null 2>&1")
+    inside(as_user("lwk phone paste"))
+    check(until_true(lambda: "moonlight" in heard(), 8), "what you copied is on the phone")
+    say("kdeconnect.clipboard", content="from the phone")
+    check(until_true(lambda: inside(as_user("wl-paste -n")) == "from the phone", 8), "and what the phone copied is here")
+
+    inside(as_user("sh -c 'seq 20000 > ~/Documents/numbers.txt'"))
+    inside(as_user("lwk phone send /home/lwk/Documents/numbers.txt"))
+    check(until_true(lambda: inside(f"cmp {home}/got/numbers.txt /home/lwk/Documents/numbers.txt && echo same") == "same", 15), "a file arrives on the phone")
+    shot("12-sent")
+    inside(as_user(f"sh -c 'seq 30000 > {home}/holiday.txt'"))
+    say("file", type="file", path=f"{home}/holiday.txt")
+    check(until_true(lambda: inside(f"cmp {home}/holiday.txt /home/lwk/Downloads/holiday.txt && echo same") == "same", 15), "a file from the phone is in Downloads")
+    time.sleep(0.5)
+    shot("13-came")
+
+    say("kdeconnect.telephony", event="ringing", contactName="Mom", phoneNumber="+10000")
+    time.sleep(2)
+    shot("14-call")
+    say("kdeconnect.telephony", event="ringing", contactName="Mom", phoneNumber="+10000", isCancel=True)
+
+    # There is one way to all of this, and it is ours.
+    chord("meta_l", "spc")
+    write("kde")
+    time.sleep(1.5)
+    shot("15-launcher")
+    keys("esc")
+    time.sleep(1)
+    print("      without a phone on the cable: " + inside(as_user("lwk phone state"))[:300])
+    inside(as_user("lwk phone screen"))
+    time.sleep(3)
+    shot("16-no-screen")
+    inside(as_user("systemd-run --user --quiet lwksettings phone"))
+    time.sleep(5)
+    shot("17-page-linked")
+    move(900, 500)
+    for _ in range(3):
+        qmp("input-send-event", events=[{"type": "btn", "data": {"down": d, "button": "wheel-down"}} for d in (True, False)] * 6)
+        time.sleep(1)
+    shot("18-page-below")
+    inside("pkill -x lwksettings")
+    inside(as_user(f"lwk phone unlink {me}"))
+    check(until_true(lambda: not first().get("linked"), 10), "and it can be unlinked")
+    inside(as_user("lwk off phone"))
+    check(until_true(lambda: runs() == "0", 10), "switched off, nothing of it runs any more")
+    print("      " + heard()[:200])
+    print("      " + inside("journalctl -b --no-pager | grep -iE 'lwkshell|kdeconnect' | tail -25").replace("\n", "\n      "))
+    check(inside("coredumpctl list --no-pager 2> /dev/null | grep -cE 'lwk|kdeconnect' || true") in ("0", ""), "nothing crashed")
+
 def find_gold(image):
     """The middle of the one gold button on a page of his menu."""
     px = image.load()
@@ -2035,6 +2242,7 @@ def errands():
     time.sleep(3)
     wake(access="use", asks="never")
     was = desk()
+    print("      in front: " + inside(as_user("lwk windows"))[:400] + " desktops: " + inside(as_user("busctl --user get-property org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager count")))
     tell("send ali a message on discord saying hello", {"to": "Ali", "text": "hello from the other side"})
     check(until_true(lambda: desk() != was, 30), f"when you are busy he goes to the other desktop: {was}")
     time.sleep(6)
@@ -2354,6 +2562,8 @@ elif up and mode == "hands":
     hands()
 elif up and mode == "errands":
     errands()
+elif up and mode == "phone":
+    phone()
 elif up and mode == "screens":
     screens()
 elif up and mode == "monitor":
