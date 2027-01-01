@@ -1,0 +1,737 @@
+#!/usr/bin/python3 -I
+"""The hands for papers: what LwkTurn and LwkPaper do with PDF files, and a few other kinds.
+
+lwk-paper WHAT FROM TO [MORE...]
+"""
+import html
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+LANGUAGES = "eng+urd"
+
+
+def say(done, of):
+    """How far it is, for whoever is waiting."""
+    print(json.dumps({"done": done, "of": of}), flush=True)
+
+
+class No(Exception):
+    """Something a person can read."""
+
+
+def mu():
+    import pymupdf
+
+    pymupdf.TOOLS.mupdf_display_errors(False)
+    pymupdf.TOOLS.mupdf_display_warnings(False)
+    return pymupdf
+
+
+PLAIN = {"png", "jpg", "jpeg", "jfif", "bmp", "gif", "tif", "tiff", "pnm", "pgm", "ppm", "pbm", "psd", "jp2", "svg"}
+
+
+def load(path):
+    """Opens anything as a PDF: pictures and books become one."""
+    m = mu()
+    end = path.rsplit(".", 1)[-1].lower()
+    try:
+        if end in ("pdf", "ai") or open(path, "rb").read(5) == b"%PDF-":
+            doc = m.open(path, filetype="pdf")
+            if doc.needs_pass and not doc.authenticate(""):
+                raise No("It is locked with a password. Open it in LwkPaper first.")
+            return doc
+        if end in ("epub", "mobi", "fb2", "xps", "cbz"):
+            doc = m.open(path)
+            return m.open("pdf", doc.convert_to_pdf())
+        if end == "svg":
+            return m.open("pdf", m.open(path).convert_to_pdf())
+    except No:
+        raise
+    except Exception as e:
+        raise No("It is damaged, or its name is wrong.") from e
+    return picture(path, end)
+
+
+def picture(path, end):
+    """A page that is as large as its picture on paper."""
+    m = mu()
+    data = open(path, "rb").read() if end in ("png", "jpg", "jpeg", "jfif") else None
+    turned = subprocess.run(["magick", "identify", "-format", "%[orientation]", path + "[0]"], capture_output=True, text=True).stdout
+    if data is None or turned not in ("", "Undefined", "TopLeft"):
+        # Phones write down how they were held. A PDF does not know that.
+        out = "jpg:-" if end in ("jpg", "jpeg", "jfif", "heic", "heif") else "png:-"
+        made = subprocess.run(["magick", path + "[0]", "-auto-orient", "-quality", "93", out], capture_output=True)
+        if made.returncode or not made.stdout:
+            raise No("This picture cannot be read.")
+        data = made.stdout
+    try:
+        pix = m.Pixmap(data)
+    except Exception as e:
+        raise No("This picture cannot be read.") from e
+    w, h = pix.width, pix.height
+    # No page longer than an A4 one, and none blown up.
+    k = min(842 / max(w, h), 1.0)
+    doc = m.open()
+    page = doc.new_page(width=max(w * k, 3), height=max(h * k, 3))
+    page.insert_image(page.rect, stream=data)
+    return doc
+
+
+def pages(doc, text):
+    """"1-3,7" as numbers that begin at 0. Nothing is all of them."""
+    out = []
+    for part in filter(None, (p.strip() for p in (text or "").split(","))):
+        a, dash, b = part.partition("-")
+        try:
+            a = int(a) if a else 1
+            b = (int(b) if b else len(doc)) if dash else a
+        except ValueError as e:
+            raise No("Write the pages like 1-3,7.") from e
+        out += [n - 1 for n in (range(a, b + 1) if a <= b else range(a, b - 1, -1)) if 1 <= n <= len(doc)]
+    if (text or "").strip() and not out:
+        raise No("There are no such pages.")
+    return out or list(range(len(doc)))
+
+
+def save(doc, to, **more):
+    if not len(doc):
+        raise No("Nothing would be left.")
+    doc.save(to, garbage=3, deflate=True, use_objstms=1, **more)
+
+
+def join(to, *files):
+    m = mu()
+    out = m.open()
+    names = []
+    for i, f in enumerate(files):
+        doc = load(f)
+        names.append([1, os.path.splitext(os.path.basename(f))[0], len(out) + 1])
+        out.insert_pdf(doc)
+        say(i + 1, len(files))
+    if len(files) > 1:
+        out.set_toc(names)
+    save(out, to)
+
+
+def pictures(path, to, kind, dots, quality, some=""):
+    doc = load(path)
+    os.makedirs(to, exist_ok=True)
+    which = pages(doc, some)
+    wide = len(str(len(doc)))
+    for i, n in enumerate(which):
+        pix = doc[n].get_pixmap(dpi=int(dots), alpha=False)
+        name = os.path.join(to, f"{n + 1:0{wide}}.{kind}")
+        pix.save(name, jpg_quality=int(quality)) if kind == "jpg" else pix.save(name)
+        say(i + 1, len(which))
+
+
+def shot(path, to, dots):
+    load(path)[0].get_pixmap(dpi=int(dots), alpha=True).save(to)
+
+
+def split(path, to, some=""):
+    m = mu()
+    doc = load(path)
+    os.makedirs(to, exist_ok=True)
+    wide = len(str(len(doc)))
+    # "1-3,7" makes two files then, and nothing makes one for each page.
+    if some.strip():
+        for part in filter(None, some.split(",")):
+            one = m.open()
+            for n in pages(doc, part):
+                one.insert_pdf(doc, from_page=n, to_page=n)
+            save(one, os.path.join(to, f"{part.strip()}.pdf"))
+        return
+    for n in range(len(doc)):
+        one = m.open()
+        one.insert_pdf(doc, from_page=n, to_page=n)
+        save(one, os.path.join(to, f"{n + 1:0{wide}}.pdf"))
+        say(n + 1, len(doc))
+
+
+def text(path, to, some=""):
+    doc = load(path)
+    out = [doc[n].get_text("text", sort=True).rstrip() for n in pages(doc, some)]
+    if not any(out):
+        raise No("There are only pictures in it. SEARCH reads them first.")
+    write_file(to, "\n\n".join(out) + "\n")
+
+
+def write_file(to, what):
+    with open(to, "w", encoding="utf-8") as f:
+        f.write(what)
+
+
+def blocks(page):
+    """The paragraphs and pictures of a page, from top to bottom."""
+    m = mu()
+    flags = m.TEXT_PRESERVE_IMAGES | m.TEXT_PRESERVE_WHITESPACE | m.TEXT_DEHYPHENATE | m.TEXT_PRESERVE_LIGATURES
+    return page.get_text("dict", flags=flags, sort=True)["blocks"]
+
+
+def rows(block):
+    """One paragraph: its words, and how they look. Lines that only end because the page does become one."""
+    out = []
+    for line in block["lines"]:
+        for s in line["spans"]:
+            look = (round(s["size"] * 2) / 2, bool(s["flags"] & 16), bool(s["flags"] & 2), s["color"], bool(s["flags"] & 8))
+            if out and out[-1][1] == look:
+                out[-1][0] += s["text"]
+            else:
+                out.append([s["text"], look])
+        if out and not out[-1][0].endswith((" ", "-")):
+            out[-1][0] += " "
+    return [r for r in out if r[0]]
+
+
+def to_html(path, to, some=""):
+    import base64
+
+    doc = load(path)
+    body = []
+    for n in pages(doc, some):
+        body.append("<section>")
+        for b in blocks(doc[n]):
+            if b["type"] == 1:
+                kind = "jpeg" if b["ext"] in ("jpeg", "jpg") else b["ext"]
+                body.append(f'<img alt="" src="data:image/{kind};base64,{base64.b64encode(b["image"]).decode()}">')
+                continue
+            parts = []
+            for t, (size, bold, slanted, color, _) in rows(b):
+                one = html.escape(t)
+                one = f"<b>{one}</b>" if bold else one
+                one = f"<i>{one}</i>" if slanted else one
+                parts.append(f'<span style="font-size:{size}pt;color:#{color:06x}">{one}</span>')
+            body.append(f"<p>{''.join(parts)}</p>")
+        body.append("</section>")
+    write_file(to, page_of(os.path.splitext(os.path.basename(path))[0], "\n".join(body)))
+
+
+def page_of(title, body):
+    return (
+        f'<!doctype html>\n<html><head><meta charset="utf-8"><title>{html.escape(title)}</title>\n'
+        "<style>body{max-width:46rem;margin:2rem auto;padding:0 1rem;font-family:sans-serif;line-height:1.5}"
+        "img{max-width:100%}section{margin-bottom:3rem}pre,code{background:#f3f1ec;border-radius:4px;padding:.1em .3em}"
+        "pre{padding:.8em;overflow:auto}table{border-collapse:collapse}td,th{border:1px solid #bbb;padding:.3em .6em}</style></head>\n"
+        f"<body>\n{body}\n</body></html>\n"
+    )
+
+
+def small(path, to, quality="60"):
+    """Pictures get only as many dots as anybody can see."""
+    m = mu()
+    doc = load(path)
+    quality = int(quality)
+    dots = 72 + quality * 1.4
+    if hasattr(doc, "rewrite_images"):
+        doc.rewrite_images(dpi_threshold=int(dots * 1.15), dpi_target=int(dots), quality=quality)
+    else:
+        shrink(m, doc, dots, quality)
+    try:
+        doc.subset_fonts()
+    except Exception:
+        pass
+    doc.scrub(metadata=False, attached_files=False, redactions=False, javascript=False, hidden_text=False, remove_links=False,
+              reset_fields=False, reset_responses=False, clean_pages=True, embedded_files=False, xml_metadata=True, thumbnails=True)
+    doc.save(to, garbage=4, deflate=True, deflate_images=True, deflate_fonts=True, clean=True, use_objstms=1)
+    if os.path.getsize(to) >= os.path.getsize(path) and path.lower().endswith(".pdf"):
+        raise No("It is as small as it gets already.")
+
+
+def shrink(m, doc, dots, quality):
+    seen = set()
+    for page in doc:
+        for info in page.get_image_info(xrefs=True):
+            ref = info["xref"]
+            if not ref or ref in seen:
+                continue
+            seen.add(ref)
+            wide = abs(info["bbox"][2] - info["bbox"][0]) / 72
+            k = (info["width"] / wide) / dots if wide > 0 else 0
+            old = doc.extract_image(ref)
+            if k < 1.15 or info.get("has-mask") or old.get("smask"):
+                continue
+            pix = m.Pixmap(doc, ref)
+            if pix.colorspace is None or pix.n - pix.alpha > 3:
+                pix = m.Pixmap(m.csRGB, pix)
+            pix = m.Pixmap(pix, int(pix.width / k), int(pix.height / k), None)
+            new = pix.tobytes("jpeg", jpg_quality=quality)
+            if len(new) < len(old["image"]):
+                page.replace_image(ref, stream=new)
+
+
+def clean(path, to):
+    """Who made it, when and with what, and everything nobody sees."""
+    doc = load(path)
+    doc.scrub(metadata=True, xml_metadata=True, attached_files=True, embedded_files=True, hidden_text=True, javascript=True,
+              thumbnails=True, redactions=True, clean_pages=True, remove_links=False, reset_fields=False, reset_responses=False)
+    doc.set_metadata({})
+    save(doc, to)
+
+
+def flat(path, to):
+    """Each page is a picture, with its words under it so that they can still be found."""
+    m = mu()
+    doc, out = load(path), m.open()
+    for i, page in enumerate(doc):
+        pix = page.get_pixmap(dpi=170, alpha=False)
+        new = out.new_page(width=page.rect.width, height=page.rect.height)
+        new.insert_image(new.rect, stream=pix.tobytes("jpeg", jpg_quality=82))
+        say(i + 1, len(doc))
+    save(out, to)
+
+
+def read(doc, which, languages=LANGUAGES, every=False):
+    """Puts the words of scanned pages where they are in the picture, so that they can be found and copied."""
+    m = mu()
+    there = set(subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True).stdout.split())
+    languages = "+".join(l for l in languages.split("+") if l in there) or "eng"
+    found = 0
+    for i, n in enumerate(which):
+        page = doc[n]
+        if every or len(page.get_text("text").strip()) < 12:
+            with tempfile.TemporaryDirectory() as folder:
+                shot = os.path.join(folder, "page.png")
+                pix = page.get_pixmap(dpi=300, alpha=False)
+                pix.set_dpi(300, 300)
+                pix.save(shot)
+                done = subprocess.run(["tesseract", shot, os.path.join(folder, "page"), "-l", languages, "-c", "textonly_pdf=1", "pdf"],
+                                      capture_output=True)
+                if done.returncode == 0:
+                    words = m.open(os.path.join(folder, "page.pdf"))
+                    if words[0].get_text("text").strip():
+                        found += 1
+                        # The page may be turned, the picture of it is not.
+                        page.show_pdf_page(page.rect * page.derotation_matrix, words, 0, overlay=True, rotate=-page.rotation, keep_proportion=False)
+        say(i + 1, len(which))
+    return found
+
+
+def search(path, to):
+    doc = load(path)
+    if not read(doc, range(len(doc))):
+        raise No("There was nothing to read: its words can be found already, or there are none.")
+    save(doc, to)
+
+
+def pdf(path, to):
+    save(load(path), to)
+
+
+# ---- Word ------------------------------------------------------------------------------
+
+def word(path, to):
+    """A file for Word with the words, how they look, the tables and the pictures. Not the exact places."""
+    doc = load(path)
+    body, media = [], []
+    esc = lambda t: html.escape("".join(c for c in t if c >= " " or c == "\t"), quote=False)
+
+    def run(t, look):
+        size, bold, slanted, color, fixed = look
+        about = ("<w:b/>" if bold else "") + ("<w:i/>" if slanted else "")
+        font = '<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/>' if fixed else ""
+        ink = f'<w:color w:val="{color:06X}"/>' if color else ""
+        return (f'<w:r><w:rPr>{font}{about}{ink}<w:sz w:val="{max(int(size * 2), 2)}"/></w:rPr>'
+                f'<w:t xml:space="preserve">{esc(t)}</w:t></w:r>')
+
+    words = 0
+    for n, page in enumerate(doc):
+        if n:
+            body.append('<w:p><w:r><w:br w:type="page"/></w:r></w:p>')
+        try:
+            tables = [t for t in page.find_tables().tables if t.row_count > 1 and t.col_count > 1]
+        except Exception:
+            tables = []
+        told = set()
+        for b in blocks(page):
+            x0, y0, x1, y1 = b["bbox"]
+            inside = next((i for i, t in enumerate(tables) if t.bbox[0] - 2 <= (x0 + x1) / 2 <= t.bbox[2] + 2 and t.bbox[1] - 2 <= (y0 + y1) / 2 <= t.bbox[3] + 2), None)
+            if inside is not None:
+                if inside not in told:
+                    told.add(inside)
+                    body.append('<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>' + "".join(
+                        f'<w:{s} w:val="single" w:sz="4" w:color="999999"/>' for s in ("top", "left", "bottom", "right", "insideH", "insideV")) + "</w:tblBorders></w:tblPr>")
+                    for row in tables[inside].extract():
+                        cells = "".join(f'<w:tc><w:p>{run(c or "", (10, False, False, 0, False))}</w:p></w:tc>' for c in row)
+                        words += sum(len(c or "") for c in row)
+                        body.append(f"<w:tr>{cells}</w:tr>")
+                    body.append("</w:tbl><w:p/>")
+                continue
+            if b["type"] == 1:
+                end = b["ext"] if b["ext"] in ("png", "jpeg", "jpg", "gif", "bmp") else None
+                if not end:
+                    continue
+                media.append((f"picture{len(media) + 1}.{end}", b["image"]))
+                # No wider than the words.
+                k = min(1, 468 / max(x1 - x0, 1))
+                cx, cy, i = int((x1 - x0) * k * 12700), int((y1 - y0) * k * 12700), len(media)
+                body.append(
+                    f'<w:p><w:r><w:drawing><wp:inline><wp:extent cx="{cx}" cy="{cy}"/><wp:docPr id="{i}" name="Picture {i}"/><a:graphic>'
+                    f'<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="{i}" name="Picture {i}"/><pic:cNvPicPr/></pic:nvPicPr>'
+                    f'<pic:blipFill><a:blip r:embed="rId{i}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm>'
+                    '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>')
+                continue
+            parts = rows(b)
+            words += sum(len(p[0].strip()) for p in parts)
+            middle = abs((x0 + x1) / 2 - page.rect.width / 2) < 6 and x1 - x0 < page.rect.width * 0.6 and x0 > page.rect.width * 0.2
+            look = ('<w:jc w:val="center"/>' if middle else "")
+            body.append(f'<w:p><w:pPr><w:spacing w:after="120"/>{look}</w:pPr>{"".join(run(*p) for p in parts)}</w:p>')
+        say(n + 1, len(doc))
+    if not words and not media:
+        raise No("There is nothing in it that Word could show.")
+    w, h = doc[0].rect.width, doc[0].rect.height
+    names = ('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
+             'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+             'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"')
+    head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+    kinds = "".join(f'<Default Extension="{e}" ContentType="image/{"jpeg" if e == "jpg" else e}"/>' for e in ("png", "jpeg", "jpg", "gif", "bmp"))
+    office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    package = "http://schemas.openxmlformats.org/package/2006/relationships"
+    with zipfile.ZipFile(to, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", f'{head}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                   f'<Default Extension="xml" ContentType="application/xml"/>{kinds}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+        z.writestr("_rels/.rels", f'{head}<Relationships xmlns="{package}"><Relationship Id="rId1" Type="{office}/officeDocument" Target="word/document.xml"/></Relationships>')
+        z.writestr("word/_rels/document.xml.rels", f'{head}<Relationships xmlns="{package}">' + "".join(
+            f'<Relationship Id="rId{i + 1}" Type="{office}/image" Target="media/{name}"/>' for i, (name, _) in enumerate(media)) + "</Relationships>")
+        z.writestr("word/document.xml", f'{head}<w:document {names}><w:body>{"".join(body)}<w:sectPr><w:pgSz w:w="{int(w * 20)}" w:h="{int(h * 20)}"/>'
+                   '<w:pgMar w:top="1080" w:right="1080" w:bottom="1080" w:left="1080" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr></w:body></w:document>')
+        for name, data in media:
+            z.writestr(f"word/media/{name}", data, zipfile.ZIP_STORED)
+
+
+# ---- From words to a page ----------------------------------------------------------------
+
+def inline(t):
+    keep = []
+
+    def put(m):
+        keep.append(f"<code>{m.group(1)}</code>")
+        return f"\0{len(keep) - 1}\0"
+
+    t = re.sub(r"`([^`]+)`", put, html.escape(t, quote=False))
+    t = re.sub(r"!\[([^\]]*)\]\(([^)\s]+)(?:\s[^)]*)?\)", r'<img alt="\1" src="\2">', t)
+    t = re.sub(r"\[([^\]]+)\]\((https?:[^)\s]+|[^):\s]+)(?:\s[^)]*)?\)", r'<a href="\2">\1</a>', t)
+    t = re.sub(r"\*\*(.+?)\*\*|__(.+?)__", lambda m: f"<b>{m.group(1) or m.group(2)}</b>", t)
+    t = re.sub(r"(?<![\w*])\*([^*\s][^*]*)\*(?!\w)|(?<!\w)_([^_\s][^_]*)_(?!\w)", lambda m: f"<i>{m.group(1) or m.group(2)}</i>", t)
+    t = re.sub(r"~~(.+?)~~", r"<s>\1</s>", t)
+    return re.sub("\0(\\d+)\0", lambda m: keep[int(m.group(1))], t)
+
+
+def mark(source):
+    """Markdown as HTML: what people really write, not every corner of it."""
+    out, para, lists = [], [], []
+    lines = source.replace("\r\n", "\n").split("\n")
+
+    def end_para():
+        if para:
+            out.append(f"<p>{inline(' '.join(para))}</p>")
+            para.clear()
+
+    def end_lists(to=0):
+        while len(lists) > to:
+            out.append(f"</li></{lists.pop()[1]}>")
+
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        i += 1
+        if line.lstrip().startswith("```"):
+            end_para(), end_lists()
+            code = []
+            while i < len(lines) and not lines[i].lstrip().startswith("```"):
+                code.append(lines[i])
+                i += 1
+            i += 1
+            out.append(f"<pre>{html.escape(chr(10).join(code), quote=False)}</pre>")
+        elif m := re.match(r"(#{1,6})\s+(.*?)\s*#*$", line):
+            end_para(), end_lists()
+            out.append(f"<h{len(m[1])}>{inline(m[2])}</h{len(m[1])}>")
+        elif re.match(r"\s*([-*_])(\s*\1){2,}\s*$", line):
+            end_para(), end_lists()
+            out.append("<hr>")
+        elif "|" in line and i < len(lines) and re.match(r"\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$", lines[i]):
+            end_para(), end_lists()
+            cells = lambda l: [inline(c.strip()) for c in l.strip().strip("|").split("|")]
+            out.append("<table><tr>" + "".join(f"<th>{c}</th>" for c in cells(line)) + "</tr>")
+            i += 1
+            while i < len(lines) and "|" in lines[i]:
+                out.append("<tr>" + "".join(f"<td>{c}</td>" for c in cells(lines[i])) + "</tr>")
+                i += 1
+            out.append("</table>")
+        elif m := re.match(r"(\s*)([-*+]|\d+[.)])\s+(.*)", line):
+            end_para()
+            deep, kind = len(m[1].expandtabs(4)), "ol" if m[2][0].isdigit() else "ul"
+            while lists and lists[-1][0] > deep:
+                end_lists(len(lists) - 1)
+            if lists and lists[-1][0] == deep:
+                out.append("</li>")
+            else:
+                lists.append((deep, kind))
+                out.append(f"<{kind}>")
+            item = re.sub(r"^\[( |x|X)\]\s", lambda b: "☑ " if b[1] != " " else "☐ ", m[3])
+            out.append(f"<li>{inline(item)}")
+        elif line.startswith(">"):
+            end_para(), end_lists()
+            quote = [line]
+            while i < len(lines) and lines[i].startswith(">"):
+                quote.append(lines[i])
+                i += 1
+            out.append(f"<blockquote>{mark(chr(10).join(re.sub('^> ?', '', q) for q in quote))}</blockquote>")
+        elif not line.strip():
+            end_para()
+            if not (i < len(lines) and re.match(r"\s+\S|\s*([-*+]|\d+[.)])\s", lines[i])):
+                end_lists()
+        elif lists:
+            out.append(" " + inline(line.strip()))
+        else:
+            para.append(line.strip())
+    end_para(), end_lists()
+    return "\n".join(out)
+
+
+def decoded(path):
+    data = open(path, "rb").read()
+    for how in ("utf-8-sig", "utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", "cp1252"):
+        try:
+            return data.decode(how)
+        except UnicodeDecodeError:
+            pass
+    return data.decode("latin-1")
+
+
+def markdown(path, to):
+    write_file(to, page_of(os.path.splitext(os.path.basename(path))[0], mark(decoded(path))))
+
+
+def write(path, to):
+    """A text, a page or Markdown on A4."""
+    m = mu()
+    source, end = decoded(path), path.rsplit(".", 1)[-1].lower()
+    if end == "txt":
+        source = '<div style="font-family:monospace;font-size:10pt">' + "".join(
+            f"<p>{html.escape(line.expandtabs(4)).replace('  ', '&#160; ') or '&#160;'}</p>" for line in source.replace("\r\n", "\n").split("\n")) + "</div>"
+    elif end == "md":
+        source = mark(source)
+    css = ("body{font-family:sans-serif;font-size:11pt;line-height:1.45} pre{font-size:9pt} th{text-align:left} td,th{padding:3px;border:1px solid #999} "
+           + ("p{margin:0}" if end == "txt" else ""))
+    folder = os.path.dirname(os.path.abspath(path))
+    story = m.Story(html=source, user_css=css, archive=m.Archive(folder))
+    box = m.paper_rect("a4")
+    writer = m.DocumentWriter(to)
+    for _ in range(5000):
+        page = writer.begin_page(box)
+        more, _ = story.place(box + (56, 56, -56, -56))
+        story.draw(page)
+        writer.end_page()
+        if not more:
+            break
+    writer.close()
+
+
+# ---- Lists and letters -------------------------------------------------------------------
+
+def data(path, to):
+    import csv
+    import xml.etree.ElementTree as tree
+
+    source, a, b = decoded(path), path.rsplit(".", 1)[-1].lower(), to.rsplit(".", 1)[-1].lower()
+    try:
+        if a == "json":
+            it = json.loads(source)
+        elif a in ("yaml", "yml"):
+            import yaml
+
+            it = yaml.safe_load(source)
+        elif a == "toml":
+            import tomllib
+
+            it = tomllib.loads(source)
+        elif a == "ini":
+            import configparser
+
+            c = configparser.ConfigParser(interpolation=None)
+            c.read_string(source)
+            it = {s: dict(c[s]) for s in c.sections()}
+        else:
+            if "<!DOCTYPE" in source or "<!ENTITY" in source:
+                raise No("This XML file wants more than it should.")
+
+            def leaf(e):
+                out = {**{f"@{k}": v for k, v in e.attrib.items()}}
+                for c in e:
+                    out.setdefault(c.tag, []).append(leaf(c))
+                out = {k: v[0] if isinstance(v, list) and len(v) == 1 else v for k, v in out.items()}
+                t = (e.text or "").strip()
+                return ({**out, "#": t} if t else out) if out else t
+
+            root = tree.fromstring(source)
+            it = {root.tag: leaf(root)}
+    except No:
+        raise
+    except Exception as e:
+        raise No(f"It is written wrong somewhere: {str(e).splitlines()[0]}") from e
+
+    if b == "json":
+        out = json.dumps(it, indent=2, ensure_ascii=False, default=str) + "\n"
+    elif b == "yaml":
+        import yaml
+
+        out = yaml.safe_dump(it, allow_unicode=True, sort_keys=False)
+    elif b == "toml":
+        out = toml(it if isinstance(it, dict) else {"list": it})
+    elif b == "xml":
+        def grow(tag, v):
+            e = tree.Element(re.sub(r"[^\w.-]", "_", str(tag)) or "_")
+            if isinstance(v, dict):
+                for k, x in v.items():
+                    if str(k).startswith("@"):
+                        e.set(k[1:], str(x))
+                    elif k == "#":
+                        e.text = str(x)
+                    else:
+                        e.extend(grow(k, y) for y in (x if isinstance(x, list) else [x]))
+            elif isinstance(v, list):
+                e.extend(grow("one", y) for y in v)
+            elif v is not None:
+                e.text = str(v)
+            return e
+
+        root = grow(*next(iter(it.items()))) if isinstance(it, dict) and len(it) == 1 else grow("all", it)
+        tree.indent(root)
+        out = tree.tostring(root, encoding="unicode", xml_declaration=True) + "\n"
+    else:
+        while isinstance(it, dict) and len(it) == 1 and isinstance(next(iter(it.values())), (dict, list)):
+            it = next(iter(it.values()))
+        if not (isinstance(it, list) and it and all(isinstance(x, (dict, list)) for x in it)):
+            raise No("Only a list with the same things in each line can be a CSV file.")
+        f = io.StringIO()
+        if isinstance(it[0], dict):
+            keys = list(dict.fromkeys(k for x in it if isinstance(x, dict) for k in x))
+            w = csv.DictWriter(f, keys, lineterminator="\n")
+            w.writeheader()
+            w.writerows({k: json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v for k, v in x.items()} for x in it if isinstance(x, dict))
+        else:
+            csv.writer(f, lineterminator="\n").writerows(it)
+        out = f.getvalue()
+    write_file(to, out)
+
+
+def toml(it, at=()):
+    """Python only reads TOML."""
+    key = lambda k: str(k) if re.fullmatch(r"[\w-]+", str(k), re.A) else json.dumps(str(k))
+
+    def one(v):
+        if isinstance(v, bool):
+            return str(v).lower()
+        if isinstance(v, (int, float)):
+            return repr(v)
+        if isinstance(v, list):
+            return f"[{', '.join(one(x) for x in v if x is not None)}]"
+        if isinstance(v, dict):
+            return f"{{ {', '.join(f'{key(k)} = {one(x)}' for k, x in v.items() if x is not None)} }}"
+        return v.isoformat() if hasattr(v, "isoformat") else json.dumps(str(v), ensure_ascii=False)
+
+    lists = lambda v: isinstance(v, list) and v and all(isinstance(x, dict) for x in v)
+    out = [f"{key(k)} = {one(v)}" for k, v in it.items() if v is not None and not isinstance(v, dict) and not lists(v)]
+    for k, v in it.items():
+        name = ".".join(key(x) for x in (*at, k))
+        if isinstance(v, dict):
+            out += ["", f"[{name}]", toml(v, (*at, k)).strip("\n")]
+        elif lists(v):
+            for x in v:
+                out += ["", f"[[{name}]]", toml(x, (*at, k)).strip("\n")]
+    return "\n".join(out).strip("\n") + "\n"
+
+
+def font(path, to):
+    from fontTools.ttLib import TTFont
+
+    try:
+        f = TTFont(path)
+    except Exception as e:
+        raise No("This is no font, or it is damaged.") from e
+    want = to.rsplit(".", 1)[-1]
+    inside = "otf" if f.sfntVersion == "OTTO" else "ttf"
+    if want in ("ttf", "otf") and want != inside:
+        if want == "otf":
+            raise No("The letters in it are made for TTF. Inside an OTF file they would look worse.")
+        from fontTools.pens.cu2quPen import Cu2QuPen
+        from fontTools.pens.ttGlyphPen import TTGlyphPen
+        from fontTools.ttLib import newTable
+
+        glyphs, order = {}, f.getGlyphOrder()
+        letters = f.getGlyphSet()
+        for name in order:
+            pen = TTGlyphPen(letters)
+            letters[name].draw(Cu2QuPen(pen, f["head"].unitsPerEm / 1000, reverse_direction=True))
+            glyphs[name] = pen.glyph()
+        f["loca"], f["glyf"] = newTable("loca"), newTable("glyf")
+        f["glyf"].glyphOrder, f["glyf"].glyphs = order, glyphs
+        if hasattr(f["glyf"], "_reverseGlyphOrder"):
+            del f["glyf"]._reverseGlyphOrder
+        for old in ("CFF ", "CFF2", "VORG"):
+            if old in f:
+                del f[old]
+        p = f["maxp"]
+        p.tableVersion = 0x00010000
+        for k in ("maxZones", "maxTwilightPoints", "maxStorage", "maxFunctionDefs", "maxInstructionDefs", "maxStackElements", "maxSizeOfInstructions", "maxComponentElements", "maxPoints", "maxContours", "maxCompositePoints", "maxCompositeContours", "maxComponentDepth"):
+            setattr(p, k, 1 if k == "maxZones" else 0)
+        f["post"].formatType = 2.0
+        f["post"].extraNames, f["post"].mapping = [], {}
+        f.sfntVersion = "\0\1\0\0"
+        for g in glyphs.values():
+            g.recalcBounds(f["glyf"])
+    f.flavor = want if want.startswith("woff") else None
+    f.save(to)
+
+
+def words(path, to):
+    """What is said in subtitles, without the times."""
+    out = []
+    for line in decoded(path).splitlines():
+        line = line.strip().lstrip("\ufeff")
+        if m := re.match(r"Dialogue:(?:[^,]*,){9}(.*)", line):
+            line = re.sub(r"\{[^}]*\}", "", m[1]).replace("\\N", " ")
+        elif path.lower().endswith((".ass", ".ssa")):
+            continue
+        line = html.unescape(re.sub(r"<[^>]+>|^\[[\d:.]+\]", "", line)).strip()
+        if line and not line.isdigit() and "-->" not in line and not re.match(r"(WEBVTT|NOTE|STYLE|Kind:|Language:)", line) and (not out or out[-1] != line):
+            out.append(line)
+    write_file(to, "\n".join(out) + "\n")
+
+
+WAYS = {f.__name__: f for f in (join, pictures, shot, split, text, small, clean, flat, search, pdf, word, markdown, write, data, font, words)}
+WAYS["html"] = to_html
+
+
+def main():
+    what = sys.argv[1] if len(sys.argv) > 1 else ""
+    if what == "serve":
+        # LwkPaper talks to it line by line.
+        sys.path.insert(0, "/usr/libexec/lwkpaper")
+        import desk
+
+        return desk.serve(sys.modules[__name__])
+    if what not in WAYS:
+        print(__doc__, file=sys.stderr)
+        return 2
+    try:
+        WAYS[what](*sys.argv[2:])
+        return 0
+    except No as e:
+        print(e, file=sys.stderr)
+    except MemoryError:
+        print("It is too large for this PC.", file=sys.stderr)
+    except OSError as e:
+        print(e.strerror or e, file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

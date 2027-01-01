@@ -1336,7 +1336,7 @@ def mirror():
     first = shot("android-7-mirror")
     check(opened, "the screen of a phone is in a window")
     if not opened:
-        print("      " + inside("journalctl -b --no-pager | grep -iE 'scrcpy|adb|lwkshell' | tail -20; ps -eo args | grep -E '[s]crcpy|[a]db'").replace("\n", "\n      "))
+        print("      " + inside("journalctl -b --no-pager | grep -iE 'scrcpy|lwkshell' | tail -12; cat /run/user/1000/lwk-phone.log; ps -eo args | grep -E '[s]crcpy|[a]db'").replace("\n", "\n      "))
         return
     spot = next((w for w in json.loads(inside(as_user("lwk windows"))) if w["app"] == "lwkphone"), {})
     print(f"      it is at {spot}")

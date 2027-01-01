@@ -272,7 +272,7 @@ impl Hub {
                 }
                 (job.state, job.why, job.ended) = (State::Failed, why, now());
                 if job.got == 0 && job.kind == Kind::File {
-                    let _ = fs::remove_file(part(job));
+                    let _ = fs::remove_file(half(job));
                 }
             }
         }

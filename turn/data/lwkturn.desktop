@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=LwkTurn
+GenericName=Converter
+Comment=Turns files into other files
+Exec=/usr/bin/lwkturn %F
+Icon=lwkturn
+Categories=Utility;AudioVideo;Graphics;
+Keywords=converter;convert;jpg;png;heic;pdf;word;mp4;mp3;gif;zip;compress;smaller;resize;filee;
+StartupWMClass=lwkturn

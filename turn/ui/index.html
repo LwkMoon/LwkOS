@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src lwk: http://localhost:*; style-src lwk: http://localhost:* 'unsafe-inline'; img-src lwk: http://localhost:*">
+<title>LwkTurn</title>
+<link rel="stylesheet" href="style.css">
+<div id="all">
+  <section id="start">
+    <svg viewBox="0 0 200 200" id="ring" aria-hidden="true"></svg>
+    <h1>What should become something else?</h1>
+    <p>Drop files here. Or hold <kbd>Ctrl</kbd> while you drag them, anywhere: a ring opens at the cursor, and you let go on what they should be.</p>
+    <nav><button class="gold" id="pick">Choose files</button><button class="quiet" id="gear">Folders and presets</button></nav>
+  </section>
+  <section id="work" hidden>
+    <header><div id="files"></div><button class="quiet" id="more">Add</button><button class="quiet" id="none">Clear</button></header>
+    <div id="goals" role="listbox" aria-label="What it should become"></div>
+    <div id="wishes"></div>
+    <div class="ends"><span id="note"></span><button class="quiet" id="keep">Keep as preset</button><button class="gold" id="go">Turn</button></div>
+  </section>
+  <section id="done" hidden><header><h2>Done and on its way</h2><button class="quiet" id="sweep">Clear the finished</button></header><div id="jobs"></div></section>
+</div>
+<aside id="sheet" hidden></aside>
+<div id="word" role="status"></div>
+<script type="module" src="main.js"></script>
+</html>

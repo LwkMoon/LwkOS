@@ -2,7 +2,7 @@
 # Builds LwkShell, LwkGlass and the Lwk apps, and packs them as .deb files into out/.
 # Runs inside Debian 13.
 #
-# packages.sh [--deps] [shell] [glass] [buddy] [monitor] [store] [settings] [files] [ask] [vault] [get]
+# packages.sh [--deps] [shell] [glass] [buddy] [monitor] [store] [settings] [files] [ask] [vault] [get] [turn]
 #
 # --deps installs what is needed first. Without a name it builds all.
 set -eu
@@ -11,7 +11,7 @@ export DEBIAN_FRONTEND=noninteractive
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' shell/Cargo.toml | head -1)
 mkdir -p out
 
-deps= shell= glass= buddy= monitor= store= settings= files= ask= vault= get=
+deps= shell= glass= buddy= monitor= store= settings= files= ask= vault= get= turn=
 for word in "$@"; do
     case $word in
         --deps) deps=1 ;;
@@ -23,12 +23,13 @@ for word in "$@"; do
         settings) settings=1 ;;
         vault) vault=1 ;;
         get) get=1 ;;
+        turn) turn=1 ;;
         files) files=1 ;;
         ask) ask=1 ;;
         *) echo "unknown: $word" >&2; exit 2 ;;
     esac
 done
-[ -n "$shell$glass$buddy$monitor$store$settings$files$ask$vault$get" ] || shell=1 glass=1 buddy=1 monitor=1 store=1 settings=1 files=1 ask=1 vault=1 get=1
+[ -n "$shell$glass$buddy$monitor$store$settings$files$ask$vault$get$turn" ] || shell=1 glass=1 buddy=1 monitor=1 store=1 settings=1 files=1 ask=1 vault=1 get=1 turn=1
 
 if [ -n "$deps" ]; then
     # The font is in contrib.
@@ -46,6 +47,9 @@ if [ -n "$deps" ]; then
         build-essential cargo libwebkit2gtk-4.1-dev nodejs pkg-config rust-clippy rustc >/dev/null
     [ -z "$get" ] || apt-get install -y -qq --no-install-recommends \
         build-essential cargo libcurl4-openssl-dev libssl-dev libwebkit2gtk-4.1-dev nodejs pkg-config rust-clippy rustc >/dev/null
+    # The papers are tested with the real programs.
+    [ -z "$turn" ] || apt-get install -y -qq --no-install-recommends \
+        build-essential cargo libwebkit2gtk-4.1-dev nodejs pkg-config python3-fonttools python3-pymupdf python3-yaml rust-clippy rustc >/dev/null
     # The vault is tested with the real KeePassXC.
     [ -z "$vault" ] || apt-get install -y -qq --no-install-recommends \
         build-essential cargo keepassxc-minimal libwebkit2gtk-4.1-dev nodejs pkg-config rust-clippy rustc >/dev/null
@@ -273,6 +277,23 @@ if [ -n "$get" ]; then
     # The button for browsers, which LwkGet hands out.
     for file in get/data/button/*; do install -Dm644 "$file" "out/pack/lwkget/usr/share/lwkget/button/${file##*/}"; done
     pack lwkget x11 "aria2, ffmpeg, fonts-ibm-plex, libc6, libcurl4t64, libglib2.0-bin, libgtk-3-0t64, libnotify-bin, libssl3t64, libwebkit2gtk-4.1-0, python3, quickjs, xdg-utils" "Gets files, videos, songs and torrents" LICENSE
+fi
+if [ -n "$turn" ]; then
+    (
+        cd turn
+        node --test tests/*.test.js
+        for file in tests/*.test.py; do python3 -I "$file"; done
+        cargo clippy --release --locked --all-targets -- -D warnings
+        cargo test --release --locked
+        cargo build --release --locked
+    )
+    install -Dm755 turn/target/release/lwkturn out/pack/lwkturn/usr/bin/lwkturn
+    install -Dm755 turn/hand/lwk-paper out/pack/lwkturn/usr/libexec/lwk-paper
+    install -Dm755 turn/data/lwk-office out/pack/lwkturn/usr/libexec/lwk-office
+    install -Dm644 turn/data/lwkturn.desktop out/pack/lwkturn/usr/share/applications/lwkturn.desktop
+    install -Dm644 turn/data/lwkturn.svg out/pack/lwkturn/usr/share/icons/hicolor/scalable/apps/lwkturn.svg
+    install -Dm644 turn/data/lwk-turn-watch.service out/pack/lwkturn/usr/lib/systemd/user/lwk-turn-watch.service
+    pack lwkturn x11 "ffmpeg, fonts-ibm-plex, imagemagick, libarchive-tools, libc6, libgtk-3-0t64, libheif-plugin-aomenc, libheif-plugin-x265, libnotify-bin, librsvg2-bin, libwebkit2gtk-4.1-0, pkexec, potrace, python3-brotli, python3-fonttools, python3-pymupdf, python3-yaml, tesseract-ocr, tesseract-ocr-eng, tesseract-ocr-urd, xdg-utils" "Turns files into other files" LICENSE
 fi
 if [ -n "$vault" ]; then
     (

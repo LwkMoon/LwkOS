@@ -5,6 +5,7 @@ use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use serde_json::{Value, json};
 use std::cell::Cell;
+use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 use std::{env, process::Command, thread, time::Duration};
 use webkit2gtk::{
@@ -35,19 +36,37 @@ pub struct Frame {
 }
 
 /// What it was opened for, until the page asks.
-static WORD: Mutex<String> = Mutex::new(String::new());
+static WORDS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Where that was said, for names of files without their folder.
+static FROM: Mutex<Option<PathBuf>> = Mutex::new(None);
+/// Files that were dropped on the page. A web page is not told where they are.
+static DROPPED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 #[allow(dead_code)]
 pub fn word() -> String {
-    std::mem::take(&mut *WORD.lock().unwrap_or_else(PoisonError::into_inner))
+    std::mem::take(&mut *WORDS.lock().unwrap_or_else(PoisonError::into_inner)).join(" ")
+}
+
+/// The same, as files.
+#[allow(dead_code)]
+pub fn files() -> Vec<PathBuf> {
+    let words = std::mem::take(&mut *WORDS.lock().unwrap_or_else(PoisonError::into_inner));
+    let from = FROM.lock().unwrap_or_else(PoisonError::into_inner).clone().unwrap_or_else(|| "/".into());
+    words.iter().filter_map(|w| if w.starts_with("file:") { gio::File::for_uri(w).path() } else { Some(from.join(w)) }).collect()
+}
+
+#[allow(dead_code)]
+pub fn dropped() -> Vec<PathBuf> {
+    std::mem::take(&mut *DROPPED.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
 pub fn run(frame: &'static Frame) {
     glib::set_prgname(Some(frame.name));
     let app = gtk::Application::new(Some(frame.id), gio::ApplicationFlags::HANDLES_COMMAND_LINE);
     app.connect_command_line(move |app, line| {
-        let words: Vec<String> = line.arguments().iter().skip(1).map(|w| w.to_string_lossy().into_owned()).collect();
-        *WORD.lock().unwrap_or_else(PoisonError::into_inner) = words.join(" ");
+        let words = line.arguments().iter().skip(1).map(|w| w.to_string_lossy().into_owned()).collect();
+        *FROM.lock().unwrap_or_else(PoisonError::into_inner) = line.cwd();
+        *WORDS.lock().unwrap_or_else(PoisonError::into_inner) = words;
         // Opened twice, the first one comes to the front.
         match app.windows().first() {
             Some(window) => {
@@ -89,6 +108,12 @@ fn build(app: &gtk::Application, frame: &'static Frame) {
     view.set_background_color(&gdk::RGBA::new(11.0 / 255.0, 10.0 / 255.0, 9.0 / 255.0, 1.0));
     // The menu of a web page has nothing to do here.
     view.connect_context_menu(|_, _, _, _| true);
+    view.connect_drag_data_received(|_, _, _, _, data, _, _| {
+        let files: Vec<PathBuf> = data.uris().iter().filter_map(|u| gio::File::for_uri(u).path()).collect();
+        if !files.is_empty() {
+            *DROPPED.lock().unwrap_or_else(PoisonError::into_inner) = files;
+        }
+    });
     let answers = view.downgrade();
     manager.connect_script_message_received(Some("lwk"), move |_, said| {
         let Some(said) = said.js_value().map(|v| v.to_string()) else {
