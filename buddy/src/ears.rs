@@ -380,6 +380,9 @@ pub fn answer(on: bool) {
                         continue;
                     }
                     let Some(text) = understand(&louder(&said), "Yes. No. Yes, send it. No, don't. Yes, do it.") else { continue };
+                    if std::env::var_os("LWK_TALK").is_some() {
+                        eprintln!("lwkbuddy: heard the answer {text:?}");
+                    }
                     if text.is_empty() || !still() || !who::surely(trim(&said)) {
                         continue;
                     }
@@ -723,7 +726,10 @@ fn called(said: &str, wake: &str) -> Option<String> {
 
 /// Close enough to his name to listen again with the sharp ears.
 fn maybe(said: &str, wake: &str) -> bool {
-    call(said, wake, 2).is_some()
+    // "Hey man" may have been "hey buddy": the quick ears get the short first word right, and guess the next one.
+    let (said, wake) = (plain(said), plain(wake));
+    let first = |t: &str| t.split(' ').next().map(str::to_string);
+    call(&said, &wake, 2).is_some() || (wake.contains(' ') && first(&said) == first(&wake))
 }
 
 fn call(said: &str, wake: &str, more: usize) -> Option<String> {
@@ -1004,6 +1010,9 @@ mod tests {
         assert_eq!(called("Hey buddy, volume to 30.", "Hey Buddy!").as_deref(), Some("volume to 30."));
         assert_eq!(called("Hey body, volume to 30.", "hey buddy").as_deref(), Some("volume to 30."));
         assert_eq!(called("Wake up, Jarvis", "wake up jarvis").as_deref(), Some(""));
+        // Worth a second listen, or not.
+        assert!(maybe("Hey man, turn on second.", "hey buddy") && maybe("He buddy turn on", "hey buddy"));
+        assert!(!maybe("Okay man, turn it on", "hey buddy") && !maybe("Jarring", "jarvis now"));
         for not in ["I told him, hey buddy", "Okay.", "", "Hey man, how are you?", "Play the next song"] {
             assert_eq!(called(not, "hey buddy"), None, "{not}");
         }
