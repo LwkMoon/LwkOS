@@ -560,7 +560,6 @@ impl Settings {
         }
         self.apply_calm();
         self.apply_night();
-        self.apply_power();
         self.apply_lock();
         set("Effect-lwkglass", "Level", &(self.glass as i32).to_string());
         set("Effect-lwkglass", "CursorLight", if self.cursor_light { "true" } else { "false" });
@@ -593,7 +592,8 @@ impl Settings {
         }
     }
 
-    /// Also when the cable comes or goes. In the background, as it asks two others.
+    /// Also when the cable comes or goes. In the background, as it asks two others. Only the desktop does
+    /// this: `lwk` is gone too soon, and two at once would undo each other.
     pub fn apply_power(&self) {
         static WANTED: Mutex<Option<Option<Power>>> = Mutex::new(None);
         static WORK: Mutex<()> = Mutex::new(());

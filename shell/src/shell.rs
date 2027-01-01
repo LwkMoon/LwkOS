@@ -272,6 +272,7 @@ pub fn run(drive: bool) -> Fallible<()> {
     let pool = SlotPool::new(1920 * 1080 * 4, &shm)?;
     let settings = Settings::load();
     settings.apply();
+    settings.apply_power();
     let again = again::Again::new(settings.again);
     let mut shell = Shell {
         registry: RegistryState::new(&globals),
@@ -979,6 +980,7 @@ impl Shell {
         if now != self.read_at {
             self.read_at = now;
             self.settings = Settings::load();
+            self.settings.apply_power();
             self.follow_look();
             self.fit_rest();
             self.dress_track();
@@ -1010,6 +1012,7 @@ impl Shell {
             eprintln!("could not save the settings: {e}");
         }
         self.settings.apply();
+        self.settings.apply_power();
         self.follow_look();
         self.fit_keys();
         self.fit_rest();
