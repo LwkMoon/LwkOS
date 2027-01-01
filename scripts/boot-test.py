@@ -13,7 +13,7 @@ from PIL import Image, ImageChops
 iso, mode, out = sys.argv[1:4]
 os.makedirs(out, exist_ok=True)
 # These boot without the start menu and can be asked from inside.
-INNER = mode in ("direct", "screens", "buddy", "voice", "hands", "errands", "phone", "monitor", "store", "files", "android", "looks", "sleep", "repair", "install", "install-bios")
+INNER = mode in ("direct", "screens", "buddy", "voice", "hands", "errands", "phone", "monitor", "store", "files", "make", "android", "looks", "sleep", "repair", "install", "install-bios")
 out = os.path.abspath(out)
 # The plain graphics card that can sleep only knows widths of whole eights.
 WIDTH, HEIGHT = 1360 if mode == "sleep" else 1366, 768
@@ -2572,6 +2572,104 @@ def voice():
     print("      " + inside("journalctl -b --no-pager | grep -iE 'lwkbuddy|lwk-voice|llama|killed|out of memory' | tail -25").replace("\n", "\n      "))
     check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c -E 'lwk|llama' || true") in ("0", ""), "nothing crashed")
 
+def make():
+    """Files that become others: the ring at the cursor, LwkTurn, LwkPaper and LwkGet."""
+    def there():
+        try:
+            return {w["app"]: w for w in json.loads(inside(as_user("lwk windows")))}
+        except ValueError:
+            return {}
+    work = lambda: sorted(inside("ls -A /home/lwk/Work").split("\n"))
+    for name in ("day", "music", "battery", "buddy"):
+        inside(as_user(f"lwk off {name}"))
+    Image.radial_gradient("L").resize((900, 600)).convert("RGB").save(f"{share}/moon.png")
+    with open(f"{share}/work.sh", "w") as f:
+        f.write("""mkdir -p ~/Work ~/Papers ~/Served
+cp /run/share/moon.png ~/Work/
+printf '# A letter\\n\\nDear moon, this is a **letter**.\\n\\n* one\\n* two\\n' > ~/Papers/letter.md
+head -c 30000000 /dev/urandom > ~/Served/big.bin
+lwkturn to pdf ~/Papers/letter.md
+""")
+    print("      " + inside(as_user("sh /run/share/work.sh") + " 2>&1", 60).replace("\n", "\n      "))
+    check("letter.pdf" in inside("ls /home/lwk/Papers"), "a text becomes a PDF")
+
+    # As you would do it: take a file, hold Control, let go on JPG, which is at the top.
+    button = lambda down: qmp("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": down}}])
+    def carry(a, b):
+        move(*a)
+        time.sleep(0.5)
+        button(True)
+        for i in range(1, 9):
+            move(a[0] + (b[0] - a[0]) * i / 8, a[1] + (b[1] - a[1]) * i / 8)
+            time.sleep(0.08)
+    def ring(name, spot=(0, -84)):
+        carry((440, 233), (700, 400))
+        time.sleep(0.5)
+        plain = shot(f"{name}-dragged")
+        key("ctrl", True)
+        time.sleep(0.2)
+        move(702, 400)
+        time.sleep(1)
+        open_ring = shot(f"{name}-ring")
+        for i in range(1, 6):
+            move(702 + spot[0] * i / 5, 400 + spot[1] * i / 5)
+            time.sleep(0.08)
+        time.sleep(0.6)
+        shot(f"{name}-chosen")
+        button(False)
+        time.sleep(0.2)
+        key("ctrl", False)
+        return differs(plain, open_ring, (540, 240, 860, 560))
+    inside(as_user("lwkexplorer /home/lwk/Work"))
+    check(until_true(lambda: "lwkexplorer" in there(), 15), "LwkExplorer shows the folder")
+    time.sleep(3)
+    changed = ring("1")
+    check(changed > 20000, f"a ring opens at the cursor: {changed}")
+    check(until_true(lambda: "moon.jpg" in work(), 10), f"what is let go on JPG becomes one: {work()}")
+    check("moon.png" in work(), "and the old one stays")
+    time.sleep(1)
+    shot("1-told")
+    inside("rm -f /home/lwk/Work/moon.jpg")
+    time.sleep(1.5)
+    ring("2", (0, 0))
+    check(until_true(lambda: "lwkturn" in there(), 10), f"the middle opens the window: {list(there())}")
+    time.sleep(3)
+    shot("2-window")
+    inside(as_user("lwk off ring"))
+    inside("pkill -x lwkturn")
+    time.sleep(2)
+    changed = ring("3", (0, -300))
+    check(changed < 6000, f"and without its switch it stays away: {changed}")
+    inside(as_user("lwk on ring"))
+    print("      " + inside("journalctl -b --no-pager | grep -aiE 'lwkshell|lwkturn' | tail -8").replace("\n", "\n      "))
+
+    # Papers.
+    inside("pkill -x lwkexplorer")
+    inside(as_user("xdg-open /home/lwk/Papers/letter.pdf") + " > /run/paper.log 2>&1 &")
+    check(until_true(lambda: "lwkpaper" in there(), 15), f"a PDF opens in LwkPaper: {list(there())}")
+    time.sleep(4)
+    shot("4-paper")
+    print("      " + inside("ps -C lwkpaper,WebKitWebProcess,lwk-paper,python3 -o rss,comm; cat /run/paper.log").replace("\n", "\n      "))
+    inside("pkill -x lwkpaper")
+
+    # A download from this PC itself.
+    inside(as_user("sh -c 'cd ~/Served && exec python3 -m http.server 8123 --bind 127.0.0.1'") + " > /dev/null 2>&1 &")
+    time.sleep(1)
+    print("      " + inside(as_user("lwkget get http://127.0.0.1:8123/big.bin") + " 2>&1 | tail -3", 60).replace("\n", "\n      "))
+    same = inside("sha256sum /home/lwk/Served/big.bin /home/lwk/Downloads/big.bin | cut -d' ' -f1 | uniq | wc -l")
+    check(same == "1", f"LwkGet fetches a file as it is: {same}")
+    inside(as_user("lwk get http://127.0.0.1:8123/big.bin") + " > /dev/null 2>&1 &")
+    check(until_true(lambda: "lwkget" in there(), 15), f"and has a window: {list(there())}")
+    time.sleep(3)
+    shot("5-get")
+    inside("pkill -x lwkget")
+    chord("meta_l", "spc")
+    write("lwk")
+    time.sleep(1)
+    shot("6-launcher")
+    keys("esc")
+    check(inside("coredumpctl list --no-pager 2> /dev/null | grep -ci lwk || true") in ("0", ""), "nothing crashed")
+
 if up and INNER and mode not in ("buddy", "hands", "errands", "voice"):
     # He walks through every picture.
     inside(as_user("lwk off buddy"))
@@ -2602,6 +2700,8 @@ elif up and mode == "sleep":
     sleep()
 elif up and mode == "files":
     files()
+elif up and mode == "make":
+    make()
 elif up and mode == "android":
     android()
 elif up and mode.startswith("install"):
