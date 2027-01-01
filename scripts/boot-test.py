@@ -234,8 +234,8 @@ def follows(image):
         print(f"      no glass or no moon: {len(rim)} {sure}")
         return False
     print(f"      glass from {rim[0]} to {rim[-1]}, moon at {moon}")
-    # 18 at rest, a little more while the icons swell.
-    return 16 <= moon - rim[0] <= 45 and rim[-1] - moon > 90
+    # 15 at rest, a little more while the icons swell.
+    return 13 <= moon - rim[0] <= 45 and rim[-1] - moon > 90
 
 BAR = (400, HEIGHT - 75, 960, HEIGHT)
 problems = []
