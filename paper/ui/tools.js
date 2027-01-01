@@ -5,7 +5,7 @@ import { $, ask, at, change, current, desk, drawGrid, drawSide, drawTop, el, fin
 import { between, box, dragged, hex, joined, lines, nearest, text, thin } from './say.js';
 import { sign } from './signs.js';
 
-export const MODES = { read: 'Read', mark: 'Mark', edit: 'Edit', fill: 'Fill and sign', pages: 'Pages' };
+export const MODES = { read: 'Read', mark: 'Mark', edit: 'Edit', fill: 'Sign', pages: 'Pages' };
 /// Each tool: its sign, its name, and how the mouse works with it.
 const TOOLS = {
   hand: ['hand', 'Words', 'words'], look: ['scan', 'Copy out of a picture', 'box'],
@@ -16,6 +16,8 @@ const TOOLS = {
 };
 const SETS = { read: ['hand', 'look'], mark: ['marks', 'Highlight', 'Underline', 'StrikeOut', 'Ink', 'Arrow', 'Line', 'Square', 'Circle', 'Note'], edit: ['words', 'text', 'images', 'black', 'crop'], fill: ['fields', 'write', 'check', 'no', 'date'], pages: [] };
 const HINTS = { words: 'Click some words to change them.', images: 'Drag a picture, or click it.', black: 'Draw over what nobody may see. It is gone for good, not only covered.', crop: 'Draw around what should stay.', text: 'Draw a box, and write.', look: 'Draw around something, and its words are read.', marks: 'Click a mark to move it, or to take it off.', write: 'Click where you want to write.', Note: 'Click where the note should be.' };
+/// What does not fit under a sign, in fewer words.
+const SHORT = { 'Copy out of a picture': 'Picture text', 'Change a mark': 'Change', 'Strike out': 'Strike', 'Check mark': 'Check', 'Save as their own file': 'Take out', 'Add another file': 'Add file', 'Add a picture': 'Add picture' };
 const INKS = ['#f4c877', '#7bd88f', '#7fb8ff', '#ff8fa3', '#e5484d', '#14110d'];
 const now = { read: 'hand', mark: 'Highlight', edit: 'words', fill: 'fields', pages: '' };
 let color = { soft: INKS[0], hard: '#e5484d' }, width = 2, picked = null, held = null, turn = 0;
@@ -46,36 +48,40 @@ function use(id) {
   over();
 }
 
-const button = (name, text, onclick, more = {}) => el('button', { className: 'tool', title: text, onclick, ...more }, sign(name), el('span', { textContent: text }));
+const button = (name, text, onclick, more = {}) => el('button', { className: 'tool', title: text, onclick, ...more }, sign(name), el('span', { textContent: SHORT[text] ?? text }));
 
 export function drawTools() {
   if (!paper) return;
   const t = using(), row = SETS[at.mode].map((id) => button(TOOLS[id][0], TOOLS[id][1], () => use(id), { className: id === t ? 'tool on' : 'tool' }));
-  const cut = () => el('i', { className: 'cut' });
+  const cut = () => el('i', { className: 'cut' }), extra = [];
   if (at.mode === 'mark' && t !== 'marks') {
     const key = soft() ? 'soft' : 'hard';
-    row.push(cut(), ...INKS.map((c) => { const b = el('button', { className: c === color[key] ? 'ink on' : 'ink', title: 'Color', onclick: () => { color[key] = c; drawTools(); } }); b.style.backgroundColor = c; if (c === '#14110d') b.style.boxShadow = 'inset 0 0 0 1px #6b6355'; return b; }));
-    if (['Ink', 'Arrow', 'Line', 'Square', 'Circle'].includes(t)) row.push(cut(), ...[1, 2, 4, 8].map((w) => { const b = button('minus', `${w}`, () => { width = w; drawTools(); }, { className: w === width ? 'tool on' : 'tool', title: 'How thick' }); b.firstChild.style.strokeWidth = 1 + w * 0.8; b.lastChild.remove(); return b; }));
+    extra.push(...INKS.map((c) => { const b = el('button', { className: c === color[key] ? 'ink on' : 'ink', title: 'Color', onclick: () => { color[key] = c; drawTools(); } }); b.style.backgroundColor = c; if (c === '#14110d') b.style.boxShadow = 'inset 0 0 0 1px #6b6355'; return b; }));
+    if (['Ink', 'Arrow', 'Line', 'Square', 'Circle'].includes(t)) extra.push(cut(), ...[1, 2, 4, 8].map((w) => { const b = button('minus', `${w}`, () => { width = w; drawTools(); }, { className: w === width ? 'tool on' : 'tool', title: 'How thick' }); b.firstChild.style.strokeWidth = 1 + w * 0.8; b.lastChild.remove(); return b; }));
   }
   if (at.mode === 'edit') row.push(cut(), button('plus', 'Add a picture', addPicture));
-  if (at.mode === 'fill') row.push(cut(), button('sign', 'Sign', addSign));
+  if (at.mode === 'fill') { row.unshift(button('sign', 'Sign', addSign), cut()); row.push(button('picture', 'Add a picture', addPicture)); }
   if (at.mode === 'pages') {
     const p = paper, some = [...p.picked].sort((a, b) => a - b), off = { disabled: !some.length }, end = some.length ? some.at(-1) + 1 : p.pages.length;
     const go = (...a) => () => quiet(change(...a));
     row.push(button('turn', 'Turn', go('turn', { which: some, by: 90 }), off), button('twice', 'Copy', go('twice', { which: some }), off), button('bin', 'Delete', go('order', { order: p.pages.map((_, i) => i).filter((i) => !some.includes(i)) }), { disabled: !some.length || some.length === p.pages.length }),
       button('out', 'Save as their own file', () => quiet(extract(some)), off), cut(), button('blank', 'Empty page', go('blank', { at: end })), button('join', 'Add another file', async () => { const files = await ask('pick'); if (files.length) quiet(change('insert', { files, at: end }, 'Puts them in')); }));
-    row.push(el('span', { className: 'hint', textContent: some.length ? `${some.length} picked` : 'Click pages to pick them, and drag them to move them.' }));
-  } else if (HINTS[t]) row.push(el('span', { className: 'hint', textContent: HINTS[t] }));
-  const tools = $('tools');
-  tools.replaceChildren(...row);
+    extra.push(el('span', { className: 'hint', textContent: some.length ? `${some.length} picked` : 'Click pages to pick them, and drag them to move them.' }));
+  } else if (HINTS[t] && !extra.length) extra.push(el('span', { className: 'hint', textContent: HINTS[t] }));
+  $('tools').replaceChildren(...row);
+  $('extra').replaceChildren(...extra);
+  $('extra').hidden = !extra.length;
   fitting();
 }
 
-/** In a narrow window only the tool in use says its name, the others when the mouse is on them. */
+/** In a narrow window the tools have no names, and if that is not enough the zoom goes over them. */
 function fitting() {
-  const tools = document.getElementById('tools');
+  const [tools, zoom, stage] = ['tools', 'zoom', 'stage'].map((id) => document.getElementById(id));
+  const meets = () => tools.offsetWidth + 2 * (zoom.offsetWidth + 20) > stage.clientWidth;
   tools.classList.remove('tight');
-  if (tools.scrollWidth > tools.clientWidth + 1) tools.classList.add('tight');
+  stage.classList.remove('high');
+  if (meets()) tools.classList.add('tight');
+  if (meets()) stage.classList.add('high');
 }
 addEventListener('resize', fitting);
 
@@ -222,15 +228,19 @@ export async function calm(keep = true) {
 }
 
 function beside(bar, rect, n) {
-  const z = zoom(), top = rect[1] * z > 56;
+  const z = zoom(), top = rect[1] * z > 56, right = rect[2] * z + 14;
+  // Something new has its button right next to it, if there is room.
+  const next = bar.classList.contains('new') && right + bar.offsetWidth < paper.pages[n][0] * z;
+  bar.classList.toggle('next', next);
+  if (next) return Object.assign(bar.style, { left: `${right}px`, top: `${((rect[1] + rect[3]) * z - bar.offsetHeight) / 2}px` });
   bar.style.left = `${Math.max(Math.min(rect[0] * z, paper.pages[n][0] * z - 330), 0)}px`;
   bar.style.top = top ? `${rect[1] * z - 50}px` : `${rect[3] * z + 12}px`;
 }
 
 /// A box that can be dragged and made larger. `bar` is what stands over it.
-function hold(n, rect, { picture, bar = [], grips = ['nw', 'ne', 'sw', 'se'], keep = true, done, start, soft }) {
+function hold(n, rect, { picture, bar = [], grips = ['nw', 'ne', 'sw', 'se'], keep = true, done, start, soft, fresh }) {
   calm();
-  const b = spotAt(soft ? 'box soft' : 'box', rect), f = el('div', { className: 'float' }, ...bar);
+  const b = spotAt(soft ? 'box soft' : 'box', rect), f = el('div', { className: fresh ? 'float new' : 'float' }, ...bar);
   if (picture) b.append(el('img', { src: picture, alt: '' }));
   const first = rect;
   const grab = (e, grip) => {
@@ -270,7 +280,7 @@ function bring(picture, w, h, file) {
   const y = Math.min(Math.max((v.scrollTop + v.clientHeight * 0.45 - s.offsetTop) / z, h / 2 + 8), Math.max(ph - h / 2 - 8, h / 2));
   const rect = [pw / 2 - w / 2, y - h / 2, pw / 2 + w / 2, y + h / 2];
   const done = (rect) => change('stamp', { n, rect, file });
-  hold(n, rect, { picture, done, bar: [el('button', { className: 'gold', textContent: 'Put it here', onclick: () => calm() }), ico('cross', 'Leave it', () => calm(false))] });
+  hold(n, rect, { picture, done, fresh: true, bar: [el('button', { className: 'gold', textContent: 'Put it here', onclick: () => calm() }), ico('cross', 'Leave it', () => calm(false))] });
 }
 const sizeOf = (src) => new Promise((well, fail) => { const i = new Image(); i.onload = () => well([i.naturalWidth, i.naturalHeight]); i.onerror = () => fail(new Error('no picture')); i.src = src; });
 

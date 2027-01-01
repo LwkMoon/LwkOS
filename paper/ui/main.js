@@ -102,7 +102,7 @@ export function front(p) {
   if (paper) paper.top = $('view').scrollTop;
   calm();
   paper = p;
-  for (const id of ['top', 'bar', 'main']) $(id).hidden = !p;
+  for (const id of ['top', 'main']) $(id).hidden = !p;
   $('start').hidden = !!p;
   document.title = p ? `${p.name}, LwkPaper` : 'LwkPaper';
   if (p) {

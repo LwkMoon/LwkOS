@@ -5,20 +5,21 @@
 <title>LwkPaper</title>
 <link rel="stylesheet" href="style.css">
 <header id="top" hidden>
-  <div id="tabs" role="tablist"></div>
-  <button class="ico" id="open" title="Open another one"></button>
-  <span class="grow"></span>
-  <button class="ico" id="undo" title="Undo"></button><button class="ico" id="redo" title="Do it again"></button>
-  <button class="ico" id="look" title="Find"></button><button class="ico" id="print" title="Print"></button>
-  <button class="gold" id="save">Save</button><button class="ico" id="more" title="More"></button>
+  <div class="left"><div id="tabs" role="tablist"></div><button class="ico" id="open" title="Open another one"></button></div>
+  <div id="modes" role="tablist"></div>
+  <div class="right"><button class="ico" id="undo" title="Undo"></button><button class="ico" id="redo" title="Do it again"></button>
+    <button class="ico" id="look" title="Find"></button><button class="ico" id="print" title="Print"></button><button class="ico" id="more" title="More"></button>
+    <button class="gold" id="save">Save</button></div>
 </header>
-<nav id="bar" hidden><div id="modes" role="tablist"></div><div id="tools"></div></nav>
 <main id="main" hidden>
   <aside id="side"></aside>
-  <div id="view" tabindex="0"><div id="sheets"></div></div>
-  <div id="grid" hidden></div>
-  <div id="find" hidden><input id="word" placeholder="Find" spellcheck="false"><span id="hits"></span><button class="ico" id="prev" title="The one before"></button><button class="ico" id="next" title="The next one"></button><button class="ico" id="shut" title="Close"></button></div>
-  <div id="zoom"><button class="ico" id="less" title="Smaller"></button><button id="fit" title="As wide as the window"></button><button class="ico" id="larger" title="Larger"></button><i></i><span id="where"></span></div>
+  <div id="stage">
+    <div id="view" tabindex="0"><div id="sheets"></div></div>
+    <div id="grid" hidden></div>
+    <div id="find" hidden><input id="word" placeholder="Find" spellcheck="false"><span id="hits"></span><button class="ico" id="prev" title="The one before"></button><button class="ico" id="next" title="The next one"></button><button class="ico" id="shut" title="Close"></button></div>
+    <div id="dock"><div id="extra"></div><nav id="tools"></nav></div>
+    <div id="zoom"><button class="ico" id="less" title="Smaller"></button><button id="fit" title="As wide as the window"></button><button class="ico" id="larger" title="Larger"></button><span id="where"></span></div>
+  </div>
 </main>
 <section id="start">
   <svg viewBox="0 0 120 120" id="sheetsign" aria-hidden="true"><path class="p" d="M30 14h42l20 20v66a8 8 0 0 1-8 8H30a8 8 0 0 1-8-8V22a8 8 0 0 1 8-8z"/><path class="f" d="M72 14v20h20"/><path class="m" d="M66 50a17 17 0 1 0 13 23 14 14 0 0 1-13-23z"/></svg>
