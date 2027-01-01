@@ -87,9 +87,10 @@ mod tests {
         let first = painted(&dir, true).unwrap();
         let second = painted(&dir, false).unwrap();
         assert!(second.exists() && !first.exists() && painted(&dir, false).as_ref() == Some(&second));
-        let map = icons::load(&second).unwrap();
+        let map = image::open(&second).unwrap().to_rgb8();
+        assert_eq!(map.dimensions(), (1920, 1080));
         // The moon is dark, and its edge at the upper left is not.
-        assert!(map.pixel(64, 62).unwrap().red() < 20 && map.pixels().iter().any(|p| p.red() > 150 && p.red() > p.blue()));
+        assert!(map.get_pixel(960, 454)[0] < 20 && map.pixels().any(|p| p[0] > 200 && p[0] > p[2]));
         fs::remove_dir_all(dir).unwrap();
     }
 
