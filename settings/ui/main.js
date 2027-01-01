@@ -48,7 +48,7 @@ function once(name) {
 // ---- Rows --------------------------------------------------------------------
 
 const line = (row, control, tall = false) => el('div', { cls: tall ? 'line tall' : 'line' },
-  el('div', {}, el('b', {}, label(row)), row.more && !['walls', 'about', 'news', 'older', 'backup', 'copies', 'hours', 'warmth', 'zone', 'layouts', 'projects', 'touchpad', 'mouse'].includes(row.kind) ? el('p', {}, row.more) : ''), control ?? '');
+  el('div', {}, el('b', {}, label(row)), row.more && !['walls', 'about', 'news', 'older', 'backup', 'copies', 'printers', 'hours', 'warmth', 'zone', 'layouts', 'projects', 'touchpad', 'mouse'].includes(row.kind) ? el('p', {}, row.more) : ''), control ?? '');
 const toggle = (name, on, change) => el('button', { cls: 'toggle', role: 'switch', 'aria-checked': String(!!on), 'aria-label': name, 'data-key': name, onclick: () => change(!on) });
 const choose = (name, options, now, change) => el('div', { cls: 'pickone', role: 'radiogroup', 'aria-label': name },
   options.map(([value, word]) => el('button', { role: 'radio', 'aria-checked': String(value === now), 'data-key': `${name} ${value}`, onclick: () => value !== now && change(value) }, word)));
@@ -193,6 +193,15 @@ const ROWS = {
     return line({ label: 'Look into the copies', more: last ? `${it.times.length === 1 ? 'One copy' : `${it.times.length} copies`}, the newest of ${day(last.slice(0, 16).replace('T', '_').replace(':', '-'))}. Each is a folder. Copy out what you need.` : 'There are none yet.' },
       last && it.here && !it.doing ? el('button', { cls: 'act', 'data-key': 'open copies', onclick: () => learn('backups', 'backup', { what: 'open', id: '' }) }, 'Open') : '');
   },
+  printers: () => {
+    const it = once('printers');
+    if (!it) return line({ label: 'Looking' });
+    const does = (what, name) => learn('printers', 'print', { what, name });
+    if (!it.list.length) return line({ label: 'None found', more: 'Turn the printer on. It has to be in the same network, or plugged in.' }, el('button', { cls: 'act', 'data-key': 'printers', onclick: () => learn('printers', 'printers') }, 'Look again'));
+    return it.list.map((name) => line({ label: name.replaceAll('_', ' '), more: name === it.first ? 'Apps pick this one first.' : '' }, el('div', { cls: 'chips' },
+      name === it.first ? '' : el('button', { cls: 'act', 'data-key': `first ${name}`, onclick: () => does('first', name) }, 'Pick first'),
+      el('button', { cls: 'act', 'data-key': `test ${name}`, onclick: () => does('test', name) }, 'Test page'))));
+  },
   reset: (row) => line(row, el('button', { cls: 'act', 'data-key': 'reset', onclick: () => ask('Start over?', 'The look, all switches, the apps in the dock and the wallpaper go back to how they were on the first day. The pictures you added stay in their folder.', 'Start over', () => lwk('reset')) }, 'Start over')),
 };
 
@@ -253,7 +262,7 @@ function go(id) {
   place = id;
   search.value = '';
   // Things that can be plugged in and out are asked for again.
-  for (const name of ['pads', 'about', 'updates', 'backups']) delete known[name];
+  for (const name of ['pads', 'about', 'updates', 'backups', 'printers']) delete known[name];
   draw();
   page.scrollTop = 0;
 }

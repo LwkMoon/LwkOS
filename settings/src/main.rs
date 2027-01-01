@@ -64,6 +64,8 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
         "zone" => Ok(json!(pc::zone())),
         "zones" => Ok(json!(run(Command::new("timedatectl").arg("list-timezones"))?.lines().collect::<Vec<_>>())),
         "set_zone" => pc::set_zone(text("name")).map(|()| json!(pc::zone())),
+        "printers" => Ok(pc::printers()),
+        "print" => pc::print(text("what"), text("name")).map(|()| pc::printers()),
         "about" => Ok(pc::about()),
         "updates" => Ok(fresh::state()),
         "update" => fresh::start(text("what")).map(|()| fresh::state()),

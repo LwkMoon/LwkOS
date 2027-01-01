@@ -180,6 +180,30 @@ pub fn set_zone(name: &str) -> Result<(), String> {
     run(Command::new("timedatectl").args(["--no-ask-password", "set-timezone", name])).map(drop)
 }
 
+// ---- Printers ----------------------------------------------------------------
+
+/// All that CUPS finds by itself, in the network and on the cable.
+pub fn printers() -> Value {
+    let list = run(Command::new("lpstat").arg("-e")).unwrap_or_default();
+    let first = run(Command::new("lpstat").arg("-d")).unwrap_or_default();
+    json!({
+        "list": list.lines().map(str::trim).filter(|n| !n.is_empty()).collect::<Vec<_>>(),
+        "first": first.rsplit_once(": ").map(|(_, n)| n.trim()),
+    })
+}
+
+pub fn print(what: &str, name: &str) -> Result<(), String> {
+    // Only one that is there, so a name can never be something else.
+    if !printers()["list"].as_array().into_iter().flatten().any(|n| n == name) {
+        return Err("That printer is not there any more.".into());
+    }
+    match what {
+        "first" => run(Command::new("lpoptions").args(["-d", name])).map(drop),
+        "test" => run(Command::new("lp").args(["-d", name, "-t", "LwkOS", "/usr/share/cups/data/default-testpage.pdf"])).map(drop),
+        _ => Err("no such thing".into()),
+    }
+}
+
 // ---- What is inside ----------------------------------------------------------
 
 pub fn about() -> Value {

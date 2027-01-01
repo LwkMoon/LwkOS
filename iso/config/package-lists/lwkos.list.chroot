@@ -76,6 +76,14 @@ upower
 # More room in the memory, by compressing what is not used right now
 systemd-zram-generator
 
+# Printers, found by themselves
+cups
+cups-client
+cups-filters
+ipp-usb
+avahi-daemon
+libnss-mdns
+
 # Nobody from outside gets in
 nftables
 

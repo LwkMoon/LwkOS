@@ -80,6 +80,9 @@ export const PLACES = [
       { ...on('record_mic'), label: 'Record the microphone too' },
     ]],
   ] },
+  { id: 'print', name: 'Printers', icon: 'M7 9V4h10v5M5 9h14v8h-3M8 17H5V9M8 14h8v6H8z', about: 'Printers in your network or on the cable are found by themselves.', groups: [
+    ['', [own('printers', 'Printers', 'printer paper test page')]],
+  ] },
   { id: 'find', name: 'Launcher', icon: 'M11 5a6 6 0 100 12 6 6 0 000-12zM16 16l4 4', about: 'It finds apps, projects and settings, and it can calculate.', groups: [
     ['', [on('find_projects'), own('projects', 'Where your projects are', 'folders code github')]],
   ] },

@@ -794,6 +794,18 @@ def backups():
     lost = inside(f"umount /media/lwk/Safe; losetup -d {dev}; sleep 1") + tool("now")
     check("not plugged in" in lost, f"without the stick it says so: {lost}")
 
+def printers():
+    """A printer in the network, made up by a program of CUPS, is found and prints."""
+    print("      " + inside("apt-get update -qq; apt-get install -y -qq --no-install-recommends cups-ipp-utils 2>&1 | tail -1", 120))
+    inside("mkdir -p /tmp/paper; chmod 777 /tmp/paper; (ippeveprinter -d /tmp/paper -k -f application/pdf,image/pwg-raster -M LwkMoon -m Moonjet 'Moon Printer' > /tmp/printer.log 2>&1 &)")
+    found = until_true(lambda: "Moon_Printer" in inside(as_user("lpstat -e")), 30)
+    check(found, f"a printer in the network is found: {inside(as_user('lpstat -e') + ' 2>&1')}")
+    inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwksettings print") + " > /dev/null 2>&1 &")
+    time.sleep(7)
+    shot("printers")
+    inside(as_user("lp -d Moon_Printer /usr/share/cups/data/default-testpage.pdf") + " 2>&1")
+    check(until_true(lambda: inside("ls /tmp/paper") != "", 40), f"and it prints: {inside('ls -l /tmp/paper; tail -3 /tmp/printer.log')[:200]}")
+
 def monitor():
     """LwkMonitor: opens, shows the truth, and ends what it is told to end."""
     def there():
@@ -1144,6 +1156,7 @@ elif up and mode == "monitor":
     settings()
     password_window()
     backups()
+    printers()
     monitor()
 elif up and mode == "store":
     store()
