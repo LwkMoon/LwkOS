@@ -12,7 +12,7 @@ SceneEffect {
     /// 0: windows lie where they are. 1: all are spread out.
     property real amount: 0
     property bool open: false
-    readonly property int time: 260
+    readonly property int time: root.configuration.Calm === true ? 0 : 260
 
     function show(only) {
         const front = Workspace.activeWindow;

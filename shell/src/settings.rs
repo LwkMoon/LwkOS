@@ -471,6 +471,7 @@ impl Settings {
         set("Effect-lwkglass", "Level", &(self.glass as i32).to_string());
         set("Effect-lwkglass", "CursorLight", if self.cursor_light { "true" } else { "false" });
         set("Effect-lwkviews", "Corners", if self.corners { "true" } else { "false" });
+        set("Effect-lwkviews", "Calm", if self.calm { "true" } else { "false" });
         for effect in ["string:lwkglass", "string:lwkviews"] {
             let call =
                 ["--session", "--type=method_call", "--dest=org.kde.KWin", "/Effects", "org.kde.kwin.Effects.reconfigureEffect", effect];
