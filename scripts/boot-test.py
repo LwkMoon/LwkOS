@@ -648,9 +648,14 @@ def tried(there):
     print("      " + entries.replace("\n", " ") + "\n      " + inside("cat /home/lwk/.local/share/applications/windows-7*; ls -la /home/lwk/.var/app/org.winehq.Wine/data/pictures 2>&1").replace("\n", "\n      "))
     for name in ("notepadpp", "7zip", "putty"):
         check(afar(name)[2] in entries, f"{name} is in the launcher")
-    # And from there they open, as the launcher does it.
+    # And from there they open, the way you do it.
     before = set(there())
-    inside(as_user(f"systemd-run --user --quiet gio launch /home/lwk/.local/share/applications/{afar('7zip')[2]}"))
+    keys("meta_l")
+    time.sleep(2)
+    write("7-zip")
+    time.sleep(1.5)
+    shot("24-in-the-launcher")
+    keys("ret")
     check(until_true(lambda: set(there()) - before, 60), f"7-Zip opens from the launcher: {list(there())}")
     time.sleep(5)
     shot("24-from-the-launcher")

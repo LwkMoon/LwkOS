@@ -273,8 +273,8 @@ fn in_menu(folder: &Path, deep: u8) -> Vec<PathBuf> {
 struct Entry {
     file: String,
     name: String,
-    /// What Wine is told to run, with the other slash than Windows has.
-    runs: String,
+    /// The shortcut, as Windows would write it but with the other slash.
+    link: String,
     class: String,
 }
 
@@ -289,26 +289,20 @@ fn entry(link: &Path, goes: Option<&str>) -> Option<Entry> {
     if ["uninstall", "readme", "read me", "help", "manual", "web site", "website"].iter().any(|w| low.contains(w)) {
         return None;
     }
-    // The program itself. Only when the shortcut does not say where that is, Windows has to find out.
-    let runs = match goes {
-        Some(g) if g.chars().all(|c| !c.is_control() && !"\"`$".contains(c)) => format!("\"{}\"", g.replace('\\', "/")),
-        Some(_) => return None,
-        None => format!("start \"C:\\\\\\\\{}\"", at.replace('/', "\\\\\\\\")),
-    };
     let class = goes.and_then(|g| g.rsplit('\\').next()).unwrap_or("").to_lowercase();
     if goes.is_some() && !class.ends_with(".exe") || class.contains(char::is_control) {
         return None;
     }
     let id: String = low.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-    Some(Entry { file: format!("windows-{id}.desktop"), name: name.into(), runs, class })
+    Some(Entry { file: format!("windows-{id}.desktop"), name: name.into(), link: format!("C:/{at}"), class })
 }
 
 impl Entry {
     fn text(&self, icon: Option<&PathBuf>) -> String {
         let icon = icon.map_or_else(|| "application-x-executable".to_string(), |p| p.display().to_string());
-        let (name, runs, class) = (&self.name, self.runs.replace('%', "%%"), &self.class);
+        let (name, link, class) = (&self.name, self.link.replace('%', "%%"), &self.class);
         format!(
-            "[Desktop Entry]\nType=Application\nName={name}\nComment=A program for Windows\nExec=flatpak run --user {WINE} {runs}\nIcon={icon}\nStartupWMClass={class}\nCategories=Wine;\n"
+            "[Desktop Entry]\nType=Application\nName={name}\nComment=A program for Windows\nExec=flatpak run --user {WINE} \"{link}\"\nIcon={icon}\nStartupWMClass={class}\nCategories=Wine;\n"
         )
     }
 }
@@ -551,9 +545,9 @@ mod tests {
         let e = entry(&at("7-Zip File Manager"), goes).unwrap();
         assert_eq!(e.file, "windows-7-zip-file-manager.desktop");
         let text = e.text(None);
-        let line = "Exec=flatpak run --user org.winehq.Wine \"C:/Program Files/7-Zip/7zFM.exe\"\n";
+        let line = "Exec=flatpak run --user org.winehq.Wine \"C:/ProgramData/Microsoft/Windows/Start Menu/Programs/7-Zip/7-Zip File Manager.lnk\"\n";
         assert!(text.contains(line) && text.contains("StartupWMClass=7zfm.exe\n"), "{text}");
-        assert!(entry(&at("100% x"), None).unwrap().text(None).contains(r#"start "C:\\\\ProgramData\\\\Microsoft"#));
+        assert!(entry(&at("100% x"), None).unwrap().text(None).contains("100%% x.lnk"));
         for (name, goes) in
             [("Uninstall 7-Zip", goes), ("7-Zip", Some(r"C:\Program Files\7-Zip\7-zip.chm")), ("a\nExec=x", goes), ("a$(x)", goes)]
         {
