@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{env, fs, io};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,6 +99,9 @@ impl Power {
         quiet(Command::new("busctl").args(AT).arg(Self::ALL[self as usize].2));
     }
 }
+
+/// A game fills the screen, and game mode is on.
+pub static PLAYS: AtomicBool = AtomicBool::new(false);
 
 /// Everything the PC has, or only what the picked mode gives it. Waits until that is done.
 fn run_at(mode: Option<Power>) {
@@ -213,6 +216,8 @@ pub struct Settings {
     pub stage: bool,
     /// Lwk, who lives on the desktop.
     pub buddy: bool,
+    /// Quiet, awake and fast while a game fills the screen.
+    pub gaming: bool,
     /// Says which controller was plugged in.
     pub pads: bool,
     /// The phone in the same Wi-Fi. Off, nothing listens for one.
@@ -333,6 +338,7 @@ impl Default for Settings {
             snap: true,
             stage: false,
             buddy: true,
+            gaming: true,
             pads: true,
             phone: false,
             phone_notes: true,
@@ -372,7 +378,7 @@ pub const NOTCH_PAGE: usize = 3;
 pub const MORE_PAGE: usize = 4;
 
 /// Every switch: its name in the file, what the panel calls it, and its page.
-pub const SWITCHES: [(&str, &str, usize); 52] = [
+pub const SWITCHES: [(&str, &str, usize); 53] = [
     ("cursor_light", "Light under the cursor", 0),
     ("halo", "Gold halo", 0),
     ("stars", "Stars around the eclipse", 0),
@@ -407,6 +413,7 @@ pub const SWITCHES: [(&str, &str, usize); 52] = [
     ("notices", "Pop-ups for notifications", NOTCH_PAGE),
     ("quiet", "Do not disturb", NOTCH_PAGE),
     ("auto_hide", "Hide it behind windows", NOTCH_PAGE),
+    ("gaming", "Game mode", NOTCH_PAGE),
     ("fps", "FPS in games", NOTCH_PAGE),
     ("pads", "Controllers", NOTCH_PAGE),
     ("phone", "Phone", NOTCH_PAGE),
@@ -511,6 +518,7 @@ impl Settings {
             "buddy" => &mut self.buddy,
             "pip" => &mut self.pip,
             "fps" => &mut self.fps,
+            "gaming" => &mut self.gaming,
             "pads" => &mut self.pads,
             "phone" => &mut self.phone,
             "phone_notes" => &mut self.phone_notes,
@@ -650,6 +658,7 @@ impl Settings {
         static WANTED: Mutex<Option<Option<Power>>> = Mutex::new(None);
         static WORK: Mutex<()> = Mutex::new(());
         let mode = self.mode(status::battery(Path::new("/sys/class/power_supply")));
+        let mode = mode.map(|m| if PLAYS.load(Ordering::Relaxed) { Power::Fast } else { m });
         if WANTED.lock().is_ok_and(|mut last| last.replace(mode) == Some(mode)) {
             return;
         }

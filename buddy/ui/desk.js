@@ -52,6 +52,7 @@ export const NAMES = {
   stage: ['stage manager', 'stage'],
   phone: ['phone', 'phone link', 'link to my phone'],
   pads: ['controllers', 'controller', 'gamepad', 'joystick'],
+  gaming: ['game mode', 'gaming mode'],
   fps: ['fps', 'fps counter', 'fps in games', 'frame counter', 'frames per second'],
   pip: ['small videos in the corner', 'automatic picture in picture', 'picture in picture'],
   shot_copy: ['copy screenshots', 'copying screenshots'],

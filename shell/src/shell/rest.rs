@@ -76,6 +76,10 @@ impl Shell {
     fn nobody_there(&mut self, after: After) {
         // Somebody may be listening, or a recording runs.
         let busy = self.reels.on() || !self.streams.plays.is_empty();
+        if crate::settings::PLAYS.load(Ordering::Relaxed) {
+            // Somebody is, but with a controller, and KWin does not see that.
+            return;
+        }
         match after {
             After::Dark => {
                 eprintln!("lwkshell: nobody there, the screen goes dark");

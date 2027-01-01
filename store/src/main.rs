@@ -200,7 +200,7 @@ mod tests {
         // The page offers the same ones.
         let list = include_str!("../ui/lists.js");
         assert!(
-            list.matches("['lwk.own.").count() == 4
+            list.matches("['lwk.own.").count() == 7
                 && list.split("['").filter_map(|p| p.split('\'').next()).all(|id| !id.starts_with("lwk.own.") || own(id).is_some())
         );
         assert!(call("cost", &json!({ "id": "../a.b.c" })).is_err());

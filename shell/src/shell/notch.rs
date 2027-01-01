@@ -8,6 +8,7 @@ use crate::music;
 use crate::notch::{Ask, HEIGHT, Mind, Press, Shown, WIDTH};
 use crate::notices::{Notice, Said};
 use crate::settings::NOTCH_PAGE;
+use crate::settings::PLAYS;
 use crate::today::{self, Told, Wish};
 
 /// How long the cursor rests on it before it opens.
@@ -109,8 +110,21 @@ impl Shell {
         }
     }
 
+    fn game(&self) -> bool {
+        self.windows.iter().any(|w| w.about.fills() && may_be_game(&w.about.app))
+    }
+
     fn plays(&self) -> bool {
-        self.settings.fps && self.windows.iter().any(|w| w.about.fills() && may_be_game(&w.about.app))
+        self.settings.fps && self.game()
+    }
+
+    /// Game mode: notifications wait, the screen stays on, and the PC gives what it has.
+    fn play(&mut self) {
+        let on = self.settings.gaming && self.game();
+        if PLAYS.swap(on, Ordering::Relaxed) != on {
+            eprintln!("lwkshell: game mode {}", if on { "begins" } else { "ends" });
+            self.settings.apply_power();
+        }
     }
 
     /// Starts to count when a game fills the screen, and stops after it.
@@ -138,6 +152,7 @@ impl Shell {
     }
 
     pub(super) fn show_notch(&mut self) -> Fallible<()> {
+        self.play();
         self.count();
         if self.notch.typing.is_some() && !matches!(self.notch.pop, Some(Pop::Notice(_))) {
             self.stop_typing();
@@ -290,12 +305,13 @@ impl Shell {
         if self.notch.open && self.notch.cursor.is_some() {
             return;
         }
+        let quiet = self.settings.quiet || PLAYS.load(Ordering::Relaxed);
         let allowed = match &pop {
             Pop::Notice(n) if n.id == EMPTY => true,
-            Pop::Notice(_) => self.settings.notices && !self.settings.quiet,
+            Pop::Notice(_) => self.settings.notices && !quiet,
             Pop::Battery(percent, false) if *percent <= 20 => self.settings.pops,
             Pop::Timer(_) => true,
-            p => self.settings.pops && (p.own() || !self.settings.quiet),
+            p => self.settings.pops && (p.own() || !quiet),
         };
         // The answer to a key does not push away a message.
         let taken = self.notch.typing.is_some()

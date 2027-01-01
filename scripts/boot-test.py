@@ -708,8 +708,15 @@ def looks():
     inside(as_user("lwk off fps"))
     time.sleep(3)
     check(abs(gold(shot("3-game-off-again"), TOP) - without) < 20, "and it goes away again")
+    # Game mode: a message waits while it runs, and one after it does not.
+    plain = shot("3-game-before-message")
+    inside(as_user("notify-send 'Lunch' 'Are you coming?'"))
+    time.sleep(1.5)
+    check(differs(plain, shot("3-game-message"), (483, 32, 883, 110)) < 2500, "a message waits while a game runs")
     inside("pkill -x foot")
     time.sleep(2)
+    modes = inside("journalctl -b --no-pager | grep -o 'game mode [a-z]*' | tr '\\n' ' '")
+    check("game mode begins" in modes and modes.strip().endswith("ends"), f"game mode comes and goes with it: {modes}")
 
     # A controller that is not there: the kernel is told that one was plugged in.
     inside("modprobe uinput")
