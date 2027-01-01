@@ -1,9 +1,12 @@
 //! New names that are not taken yet, and deleting for good.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(windows)]
+use std::path::PathBuf;
 
 /// Deletes for good, skipping the Recycle Bin. Clears read-only flags first
 /// when needed.
+#[cfg(windows)]
 pub fn delete_permanently(path: &Path) -> std::io::Result<()> {
     let meta = std::fs::symlink_metadata(path)?;
     let clear_ro = |p: &Path| {
@@ -35,6 +38,7 @@ pub fn delete_permanently(path: &Path) -> std::io::Result<()> {
     }
 }
 
+#[cfg(windows)]
 fn walk(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
@@ -56,7 +60,7 @@ fn walk(root: &Path) -> Vec<PathBuf> {
 pub fn unique_name(dir: &Path, stem: &str, ext: &str) -> String {
     for n in 1.. {
         let name = if n == 1 { format!("{stem}{ext}") } else { format!("{stem} ({n}){ext}") };
-        if !dir.join(&name).exists() {
+        if std::fs::symlink_metadata(dir.join(&name)).is_err() {
             return name;
         }
     }

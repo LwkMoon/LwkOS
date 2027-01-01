@@ -330,6 +330,7 @@ pub enum DriveKind {
     Removable,
     Network,
     Optical,
+    #[cfg_attr(not(windows), allow(dead_code))]
     Other,
 }
 

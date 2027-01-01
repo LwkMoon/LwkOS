@@ -10,7 +10,6 @@ use eframe::egui::{self, Align2, Color32, CornerRadius, Id, Key, Margin, Rect, S
 use crate::app::{Act, App, Drag, SizeState, modal};
 use crate::apps;
 use crate::fsx;
-use crate::glyph;
 use crate::icons;
 use crate::preview::State as Seen;
 use crate::theme::*;
