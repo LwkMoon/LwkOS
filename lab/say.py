@@ -28,6 +28,7 @@ def metal(x, rate):
         y += z * 0.5
     far = int(rate * 0.055); y[far:] += y[:-far] * 0.10
     return y / np.abs(y).max() * 29000
+print("    IPA", [sounds(w, "en") for w in ("lowkey", "low key", "low-key", "lowkey O S", "lowkey store")])
 for v in VOICES:
     place, name, q = v.split("/"); file = f"{place}-{name}-{q}"
     get = lambda url, to: subprocess.run(["curl", "-fsSL", "-o", to, url], check=True)
@@ -36,7 +37,7 @@ for v in VOICES:
     how = json.load(open("v.json")); rate = how["audio"]["sample_rate"]; s = how["inference"]
     print("==", file, rate, os.path.getsize("v.onnx"), subprocess.run(["sha256sum", "v.onnx", "v.json"], stdout=-1, text=True).stdout.split()[::2], how["espeak"], s, "speakers", how["num_speakers"])
     print("   ", " / ".join(l.strip() for l in open("card") if re.search("icen|URL|ataset|inetun", l)))
-    for kind, by, me in [(a + "-" + w, b, w) for a, b in (("normal", 1.0), ("higher", 1.08), ("cute", 1.17)) for w in ("look", "luck")]:
+    for kind, by, me in [(a, b, w) for a, b in (("normal", 1.0), ("higher", 1.08), ("cute", 1.17)) for w in ("lowkey",)]:
         p = subprocess.Popen(["./lwk-voice", "say", "v.onnx", str(s["noise_scale"]), str(s["length_scale"] * by), str(s["noise_w"]), str(by)], stdin=-1, stdout=-1)
         all, t = [], time.time()
         for w in WORDS:
