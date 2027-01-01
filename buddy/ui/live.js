@@ -106,25 +106,29 @@ export function createLive({ buddy, speech, talk, settings, menu, save, aloud, w
     },
 
     pages: {
-      live: (_, __, { el, note, group, row, act, choice }) => {
+      live: (_, __, { el, note, group, row, act, turn, choice }) => {
         if (on || starting) return ['Live mode', [
           note(`He listens, and he sees: ${place}.`),
           group(row('pause', 'End it', act('live'))),
-          note('Say "bye", press Windows key, Shift and Space, or click here. Take the mouse and he lets go of it at once.')]];
+          note('Say "bye", press Windows key, Shift and Space, or click the red light in the notch. Take the mouse and he lets go of it at once.')]];
+        const key = talk.menu().freeKey;
         return ['Live mode', [
           note('You talk, he does it, and you can go on talking meanwhile. Like a friend who sits next to you.'),
-          talk.menu().freeKey ? null : note('For this he needs the free Gemini key. The button below shows you how to get one.'),
           choice('What he sees', 'livesees', sees(), SEES),
-          sees() !== 'window' ? null : group(...(windows.length ? windows.slice(0, 8).map((w) => row('', w.title || w.app, act(`livewindow:${w.id}`, true), { side: w.id === pick ? 'this one' : '' })) : [row('', 'No window is open', act('livesees:window', true))])),
+          sees() !== 'window' ? null : windows.length
+            ? group(...windows.slice(0, 5).map((w) => row('', w.title || w.app, act(`livewindow:${w.id}`, true), { side: w.id === pick ? 'this one' : '' })))
+            : note('No window is open. Open the one he should see first.'),
           choice('What he may do', 'livemay', settings.freeAccess ?? 'none', MAY),
-          aloud().there ? choice('Which voice', 'livevoice', settings.liveVoice ?? 'own', VOICES) : null,
-          aloud().there ? note('His own voice starts a moment later. Google\'s is faster, and better at Urdu.') : null,
-          group(row('', 'I wear headphones', act('liveover', true), { on: !!settings.liveOver })),
-          note('With headphones you can talk over him. Without them he waits with listening until he has finished, or he would hear himself.'),
-          el('p', { className: 'warn', textContent: 'While it is on, your voice and those pictures go to Google all the time. With a free key Google may use them to make its products better, and people there may see them. So nothing private in that window. Windows with passwords are never sent.' }),
-          el('button', { className: 'next', textContent: talk.menu().freeKey ? 'Go live' : 'Get the free key', onclick: act('golive') }),
-          note('He asks before he uses your apps, just as you set it. It ends by itself after four minutes of silence, and the notch shows it the whole time.')]];
+          el('p', { className: 'warn', textContent: 'While it is on, your voice and what he sees go to Google all the time. With a free key Google may use it to make its products better, and people there may see it. So keep private things out of sight.' }),
+          el('button', { className: 'next', textContent: key ? 'Go live' : 'Get the free Gemini key first', onclick: act('golive') }),
+          note('Windows with passwords are never sent. The notch shows a red light the whole time, and it ends by itself after four quiet minutes.'),
+          group(row('gear', 'Voice and headphones', turn('livemore'), { more: true }))]];
       },
+      livemore: (_, __, { note, group, row, act, choice }) => ['Voice and headphones', [
+        aloud().there ? choice('Which voice', 'livevoice', settings.liveVoice ?? 'own', VOICES) : note('He talks with one of Google\'s voices. For his own, get it first: habits and settings, talk out loud, his voice.'),
+        aloud().there ? note('His own voice starts a moment later. Google\'s is faster, and better at Urdu.') : null,
+        group(row('', 'I wear headphones', act('liveover', true), { on: !!settings.liveOver })),
+        note('With headphones you can talk over him. Without them he waits until he has finished, or he would hear himself.')]],
     },
   };
 

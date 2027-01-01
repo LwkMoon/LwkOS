@@ -13,6 +13,6 @@ test('urdu letters are only heard', () => assert.equal(latin('ٹھیک ہے'), '
 
 test('the page says what goes to google before the button', () => {
   const page = readFileSync(new URL('../ui/live.js', import.meta.url), 'utf8');
-  assert.ok(page.indexOf('go to Google all the time') > 0 && page.indexOf('go to Google all the time') < page.indexOf("'Go live'"));
+  assert.ok(page.indexOf('go to Google all the time') > 0 && page.indexOf('go to Google all the time') < page.indexOf("? 'Go live'"));
   assert.match(page, /else if \(settings\.liveOk\)/);
 });
