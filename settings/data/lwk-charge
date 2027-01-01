@@ -21,6 +21,8 @@ set_to() {
         for m in "$b/charge_types" "$b/charge_type"; do grep -q Custom "$m" 2> /dev/null && mode=$m && break; done
         if [ -n "$mode" ]; then
             now=$(sed -n 's/.*\[\(.*\)\].*/\1/p' "$mode")
+            # Some list all modes with one in brackets, some say only the one.
+            [ -n "$now" ] || now=$(grep -xE '[A-Za-z]+' "$mode")
             if [ "$1" = 100 ]; then
                 # As it was before anybody touched it.
                 old=$(cat "$before" 2> /dev/null) || old=Standard

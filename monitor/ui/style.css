@@ -115,7 +115,9 @@ b, strong, h1, .n { font-variant-numeric: tabular-nums; }
 
 @media (max-width: 860px) { #big { grid-template-columns: minmax(0, 1fr) 210px; } #heads, .row { grid-template-columns: minmax(0, 1fr) 80px 84px 84px; } .row > :nth-child(5), #heads > :nth-child(5) { display: none; } }
 @media (max-width: 760px) { #count { visibility: hidden; } #find { width: 150px; } #one { position: absolute; right: 14px; top: 14px; bottom: 14px; z-index: 3; box-shadow: 0 0 40px #000; } }
-@media (max-height: 560px) { #big { display: none; } }
+/* On a low screen the graph gets lower, and only in a tiny window it goes. */
+@media (max-height: 640px) { #big { height: 122px; padding: 8px 16px 10px; gap: 4px 18px; } #facts { gap: 2px; font-size: 12px; } #facts .cores { height: 24px; margin-bottom: 2px; } #facts .split { height: 8px; margin-bottom: 3px; } }
+@media (max-height: 430px) { #big { display: none; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
 #list.past #heads, #list.past #rows { display: none; }

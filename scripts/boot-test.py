@@ -1329,7 +1329,8 @@ def care(open_history):
     print("      " + inside("mount --bind /tmp/supply /sys/class/power_supply 2>&1; ls /sys/class/power_supply"))
     seated = lambda words: inside(as_user(f"systemd-run --user --wait --pipe -q {words}") + " 2>&1", 30)
     print("      " + seated("systemctl --no-ask-password start lwk-update@charge:80.service"))
-    said = inside(f"cat {bat}/charge_control_start_threshold {bat}/charge_control_end_threshold {bat}/charge_types /var/lib/lwk-update/charge").split()
+    # What the script writes into plain files has no end of line.
+    said = [inside(f"cat {f}") for f in (f"{bat}/charge_control_start_threshold", f"{bat}/charge_control_end_threshold", f"{bat}/charge_types", "/var/lib/lwk-update/charge")]
     check(said == ["75", "80", "Custom", "80"], f"charging stops at 80 percent: {said}")
     put("charge_control_end_threshold", "100")
     inside("systemctl start lwk-charge.service")
@@ -1391,9 +1392,11 @@ def monitor():
     check(until_true(lambda: there().get("lwkmonitor", {}).get("front"), 5), "and it comes to the front")
     # The tiles stand next to each other below the title.
     for i, name in enumerate(("memory", "disk", "internet")):
+        before = shot("3-before")
         click(x(300 + i * 230), y(80))
         time.sleep(2.5)
-        shot(f"3-{name}")
+        # The name of the big graph, above it at the left.
+        check(differs(before, shot(f"3-{name}"), (x(20), y(130), x(160), y(160))) > 60, f"the big graph shows the {name}")
     click(x(70), y(80))
     # Typing searches, the arrow picks, Delete ends.
     write("4711")
@@ -1418,14 +1421,20 @@ def monitor():
     keys("delete")
     ended = until_true(lambda: inside("pgrep -c -x naptime || true") == "0", 6)
     time.sleep(1)
-    shot("7-ended")
+    ended_at = shot("7-ended")
     check(ended, "it ends what was picked")
     # What starts by itself.
-    click(x(262), y(222 + 24))
+    LIST = (x(20), y(310), x(900), y(560))
+    # Escape lets go of the row, then empties the search.
+    keys("esc")
+    keys("esc")
+    click(x(262), y(280))
     time.sleep(2)
-    shot("8-starts")
-    care(lambda: click(x(335), y(222 + 24)))
-    click(x(262), y(222 + 24))
+    starts = shot("8-starts")
+    check(differs(ended_at, starts, LIST) > 800, "what starts by itself has its page")
+    care(lambda: click(x(335), y(280)))
+    check(differs(starts, Image.open(f"{out}/8-history.jpg"), LIST) > 800 and gold(Image.open(f"{out}/8-history.jpg"), LIST) > 300, "the history has one too")
+    click(x(262), y(280))
     inside(as_user("mkdir -p /home/lwk/.config/autostart") + "; " + as_user("cp /usr/share/applications/foot.desktop /home/lwk/.config/autostart/"))
     inside("pkill -x foot")
     print("      " + inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwkmonitor --start") + " 2>&1").replace("\n", "\n      "))
