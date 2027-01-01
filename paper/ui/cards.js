@@ -9,15 +9,15 @@ export function card(make, wide = false) {
   return new Promise((well) => {
     const before = document.activeElement;
     const end = (v) => { $('cards').hidden = true; $('cards').replaceChildren(); window.removeEventListener('keydown', key, true); before?.focus?.(); well(v); };
-    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); end(null); } };
+    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); end(null); } else if (e.key === 'Enter' && !c.contains(document.activeElement)) { e.preventDefault(); c.querySelector('.ends .gold')?.click(); } };
     const c = el('form', { className: wide ? 'card wide' : 'card', onsubmit: (e) => { e.preventDefault(); c.querySelector('.ends .gold')?.click(); } });
     c.setAttribute('role', 'dialog');
     c.append(...make(end).filter(Boolean));
     window.addEventListener('keydown', key, true);
-    $('cards').onpointerdown = (e) => { if (e.target === $('cards')) end(null); };
+    $('cards').onpointerdown = (e) => { if (e.target === $('cards') && !c.dataset.keep) end(null); };
     $('cards').replaceChildren(c);
     $('cards').hidden = false;
-    (c.querySelector('input, select, textarea') ?? c.querySelector('.gold'))?.focus();
+    (c.querySelector('input:not([hidden]), select, textarea') ?? c.querySelector('.gold'))?.focus();
   });
 }
 const ends = (end, yes, way, others = []) => el('div', { className: 'ends' }, ...others, el('button', { type: 'button', className: 'quiet', textContent: 'Cancel', onclick: () => end(null) }), el('button', { type: 'button', className: 'gold', textContent: yes, onclick: way }));
@@ -130,6 +130,9 @@ function makeSign() {
     const inks = ['#14110d', '#1d3fa8'], dots = el('div', { className: 'ways' });
     let way = 'draw', ink = inks[0], strokes = [];
     const paint = () => {
+      // What you drew must not be gone because you clicked beside it.
+      const on = pad.closest('form');
+      if (on) on.dataset.keep = strokes.length || words.value ? 1 : '';
       c.clearRect(0, 0, pad.width, pad.height);
       c.strokeStyle = c.fillStyle = ink;
       c.lineCap = c.lineJoin = 'round';
@@ -163,7 +166,7 @@ function makeSign() {
     const drawWays = () => {
       ways.replaceChildren(...[['draw', 'Draw it'], ['type', 'Type it']].map(([id, textContent]) => el('button', { type: 'button', textContent, className: id === way ? 'on' : '', onclick: () => { way = id; words.hidden = way !== 'type'; drawWays(); paint(); if (way === 'type') words.focus(); } })),
         el('button', { type: 'button', textContent: 'Take a picture of it', onclick: async () => { const f = await tell('pick', { pictures: true }); if (f.length) end({ file: f[0] }); } }));
-      dots.replaceChildren(...inks.map((v) => { const d = el('button', { type: 'button', className: v === ink ? 'ink on' : 'ink', title: v === inks[0] ? 'Black' : 'Blue', onclick: () => { ink = v; drawWays(); paint(); } }); d.style.backgroundColor = v; d.style.boxShadow = 'inset 0 0 0 1px #554a36'; return d; }),
+      dots.replaceChildren(...inks.map((v) => { const d = el('button', { type: 'button', className: v === ink ? 'pen on' : 'pen', title: v === inks[0] ? 'Black' : 'Blue', onclick: () => { ink = v; drawWays(); paint(); } }); d.style.backgroundColor = v; return d; }),
         el('button', { type: 'button', textContent: 'Again', onclick: () => { strokes = []; words.value = ''; paint(); } }));
     };
     drawWays();
