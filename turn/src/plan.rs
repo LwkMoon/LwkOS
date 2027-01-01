@@ -1,6 +1,6 @@
 //! Which programs make the one out of the other. It only says what to do, and does nothing.
 
-use crate::kinds::{Kind, ending, kind};
+use crate::kinds::{Kind, ending, goals, kind};
 use serde::{Deserialize, Serialize};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -117,6 +117,10 @@ pub fn plan(files: &[PathBuf], goal: &str, wish: &Wish, temp: &Path) -> Result<P
     }
     if ["zip", "7z", "tar.gz", "tar.xz", "tar.zst"].contains(&goal) {
         return pack(files, goal, temp, &stem);
+    }
+    // A picture has no sound, and the programs would not say so.
+    if is.is_some_and(|k| goals(k).iter().all(|g| g.0 != goal)) {
+        return no(&from, goal);
     }
     match is {
         Some(Kind::Picture | Kind::Drawing) => picture(first, goal, wish, temp, &stem, &from),
@@ -555,6 +559,7 @@ mod tests {
             }
         }
         assert!(of("a.xyz", "mp3", &Wish::default()).is_err());
+        assert!(of("a.png", "mp3", &Wish::default()).is_err() && of("a.mp3", "jpg", &Wish::default()).is_err());
     }
 
     #[test]

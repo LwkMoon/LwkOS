@@ -199,6 +199,9 @@ fn turn(job: &Job) -> Result<PathBuf, String> {
     if !plan.made.exists() {
         return Err("Nothing came out of it. The file may be damaged.".into());
     }
+    if job.goal == "txt" && plan.made.metadata().is_ok_and(|m| m.len() == 0) {
+        return Err("There are no words in it.".into());
+    }
     place(&plan.made, &home, &plan.name).map_err(|e| e.to_string())
 }
 
