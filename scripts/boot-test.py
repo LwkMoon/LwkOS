@@ -2036,7 +2036,7 @@ def phone():
 
     inside(f"systemd-run --quiet --uid=lwk --unit=pretend-phone python3 {home}/pretend-phone.py {home}")
     # Without Bluetooth, like here, KDE Connect first waits half a minute for it.
-    check(until_true(lambda: first().get("name") == "Moon's phone", 75), f"the phone in the Wi-Fi shows up: {known()}")
+    check(until_true(lambda: first().get("name") == "Moon Phone", 75), f"the phone in the Wi-Fi shows up: {known()}")
     if not known():
         print("      " + heard()[:1500].replace("\n", "\n      "))
         print("      " + inside("journalctl -b --no-pager | grep -i kdeconnect | tail -20; systemctl status pretend-phone --no-pager | tail -8").replace("\n", "\n      "))

@@ -22,7 +22,7 @@ def packet(kind, body, **more):
 
 def identity():
     return packet("kdeconnect.identity", {
-        "deviceId": ME, "deviceName": "Moon's phone", "deviceType": "phone", "protocolVersion": 8, "tcpPort": PORT,
+        "deviceId": ME, "deviceName": "Moon Phone", "deviceType": "phone", "protocolVersion": 8, "tcpPort": PORT,
         "incomingCapabilities": ["kdeconnect.findmyphone.request", "kdeconnect.notification.reply", "kdeconnect.notification.request", "kdeconnect.notification.action",
                                  "kdeconnect.clipboard", "kdeconnect.clipboard.connect", "kdeconnect.share.request", "kdeconnect.ping"],
         "outgoingCapabilities": ["kdeconnect.battery", "kdeconnect.notification", "kdeconnect.clipboard", "kdeconnect.clipboard.connect", "kdeconnect.share.request",
