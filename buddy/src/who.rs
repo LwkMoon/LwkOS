@@ -169,7 +169,7 @@ mod tests {
     #[test]
     fn the_middle_of_a_voice() {
         let m = middle(&[vec![1.0, 0.0], vec![0.0, 1.0]]);
-        assert!((m[0] - 0.7071).abs() < 1e-3 && (like(&m, &m) - 1.0).abs() < 1e-5);
+        assert!((m[0] - 0.5f32.sqrt()).abs() < 1e-3 && (like(&m, &m) - 1.0).abs() < 1e-5);
         assert!(like(&[1.0], &[1.0, 2.0]) == 0.0 && middle(&[]).is_empty());
     }
 }

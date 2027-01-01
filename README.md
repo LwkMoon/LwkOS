@@ -125,7 +125,8 @@ The ISO ends up in `out/`.
 3. **Buddy**: he lives on the dock
 4. **A real system**: installer, start and login screens, files, updates
 5. **Every app**: Windows and Android apps behind a double click
-6. **Alpha**
+6. **Light and fast**: memory, processor, disk and speed, measured and made better
+7. **Alpha**
 
 The dock, notch and buddy exist for Windows already: [LwkDock](https://github.com/LwkMoon/LwkDock), [LwkNotch](https://github.com/LwkMoon/LwkNotch), [LwkBuddy](https://github.com/LwkMoon/LwkBuddy).
 
@@ -134,5 +135,7 @@ The dock, notch and buddy exist for Windows already: [LwkDock](https://github.co
 MIT, except `glass/`. LwkGlass is made from the blur effect of KWin by Fredrik Höglund, Philipp Knechtges, Alex Nemeth and Vlad Zahorodnii, and is under the GPL, version 2 or later (`glass/COPYING`).
 
 The logos of other apps in the theme are made from [Simple Icons](https://simpleicons.org) (CC0). They belong to their owners.
+
+The buddy hears with [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and thinks offline with [llama.cpp](https://github.com/ggml-org/llama.cpp), both MIT. He only fetches what you turn on: voices from [Piper](https://huggingface.co/rhasspy/piper-voices), which each have their own terms, the one that tells voices apart from [WeSpeaker](https://github.com/wenet-e2e/wespeaker) (CC BY 4.0), and the small brains from [Qwen](https://huggingface.co/Qwen) (Apache 2.0).
 
 LwkOS is based on Debian and is not part of the Debian or KDE projects.
