@@ -157,6 +157,10 @@ fn main() {
     if word == "quit" {
         return;
     }
+    // Nobody wakes him by handing him a file.
+    if word.starts_with("take ") {
+        std::process::exit(3);
+    }
     let _ = std::fs::remove_file(socket());
     let door = UnixListener::bind(socket());
     if let Err(e) = gtk::init() {
@@ -174,7 +178,7 @@ fn main() {
             for mut visit in door.incoming().flatten() {
                 let mut word = String::new();
                 let _ = visit.set_read_timeout(Some(Duration::from_secs(1)));
-                let _ = Read::by_ref(&mut visit).take(200).read_to_string(&mut word);
+                let _ = Read::by_ref(&mut visit).take(4200).read_to_string(&mut word);
                 glib::idle_add_once(move || hear(&word));
             }
         })),
@@ -213,6 +217,8 @@ fn hear(word: &str) {
             let (how, id) = word[5..].split_once(' ').unwrap_or_default();
             tell("card", &json!({ "how": how, "id": id }));
         }
+        // Another app hands him a file, as if you had dropped it on him.
+        word if word.starts_with("take /") => tell("drag-drop", &json!({ "paths": [&word[5..]] })),
         word => tell("menu", &json!(word)),
     }
 }

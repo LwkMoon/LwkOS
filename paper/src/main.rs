@@ -176,6 +176,11 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
             spawn(Command::new("lwkturn").arg(file("file")?));
             Ok(json!(true))
         }
+        "lwk" => {
+            let file = file("file")?;
+            let went = Command::new("lwkbuddy").arg(format!("take {}", file.display())).stdin(Stdio::null()).status();
+            if went.is_ok_and(|s| s.success()) { Ok(json!(true)) } else { Err("Lwk is not here. Turn him on in LwkSettings first.".into()) }
+        }
         "printers" => Ok(json!(printers())),
         "print" => print(args),
         "asks" => {

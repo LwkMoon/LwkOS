@@ -194,11 +194,16 @@ export function more() {
   const p = paper, every = p.pages.map((_, n) => n);
   const row = (name, text, way, key = '') => el('button', { onclick: () => { $('menu').hidden = true; quiet(Promise.resolve(way())); } }, sign(name), text, key && el('small', { textContent: key }));
   const become = async () => { if (p.dirty || !p.file) { const y = await ask({ title: 'Save it first?', text: 'What you changed is not in the file yet.', yes: 'Save' }); if (!y || !(await save())) return; } tell('become', { file: p.file }); };
+  const lwk = async () => {
+    if (p.dirty || !p.file) { const y = await ask({ title: 'Save it first?', text: 'He reads the file, and what you changed is not in it yet.', yes: 'Save' }); if (!y || !(await save())) return; }
+    await tell('lwk', { file: p.file });
+    say('Lwk reads it. Ask him anything about it.');
+  };
   const clean = async () => {
     if (await ask({ title: 'Take out what nobody sees?', text: 'Your name, the program it was made with, dates, attached files and scripts go. What you see stays.', yes: 'Take it out' })) { await change('clean', {}, 'Cleans it'); say('Done. Save it to keep it that way.'); }
   };
   $('menu').replaceChildren(row('out', 'Save as', () => save(p, true), 'Ctrl Shift S'), p.file && row('open', 'Show in its folder', () => tell('folder', { file: p.file })), row('blank', 'New empty page', empty), el('hr'),
-    row('turn', 'Turn into something else', become), row('scan', 'Read scanned pages', async () => { await change('read', { which: every }, 'Reads the pages'); say('Its words can be found and copied now.'); }),
+    row('moon', 'Ask Lwk about it', lwk), row('turn', 'Turn into something else', become), row('scan', 'Read scanned pages', async () => { await change('read', { which: every }, 'Reads the pages'); say('Its words can be found and copied now.'); }),
     row('water', 'Large words across', waterCard), row('numbers', 'Number the pages', numbersCard), el('hr'),
     row('sign', p.lock ? 'Another password' : 'Lock with a password', lockCard), ...(p.lock ? [row('cross', 'Take the password off', () => lock('', 'The password goes as soon as you save it.'))] : []),
     row('black', 'Take out what nobody sees', clean), row('join', 'Make marks part of the page', () => change('bake', {}, 'Joins them')));
