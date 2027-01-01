@@ -589,6 +589,10 @@ fn see(url: &str) -> Result<Value, String> {
                 .map(|n| names::plain(&n.replace('+', " ")))
                 .unwrap_or_else(|| if url.starts_with("magnet:") { "Magnet link".into() } else { names::of_url(&url) });
             let Some((title, files)) = torrent::inside(&url) else {
+                // A magnet may just be slow. A file that is not there never becomes one.
+                if !url.to_lowercase().starts_with("magnet:") {
+                    return Err("There is no torrent at this address, or the site does not hand it out.".into());
+                }
                 return Ok(with_url(json!({ "kind": "torrent", "title": name, "site": "" })));
             };
             let size: u64 = files.iter().map(|f| f.1).sum();
