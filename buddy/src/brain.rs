@@ -6,6 +6,7 @@
 //! one "free".
 
 use crate::pc::{folder, open, write_whole};
+use crate::reach::{self, Access};
 use crate::{claude, gemini};
 use serde_json::{Value, json};
 use std::fs;
@@ -31,22 +32,27 @@ pub fn call(name: &str, args: &Value) -> Result<Value, String> {
         "mind_brains" => json!({ "claude": claude::find().is_some(), "free": gemini::key().is_some() }),
         "mind_status" if free => json!(if gemini::key().is_some() { "ready" } else { "missing" }),
         "mind_status" => json!(claude::status()),
-        "mind_send" if free => json!(gemini::send(text("text"), &extras())?),
+        "mind_send" if free => json!(gemini::send(text("text"), &extras(), Access::from(text("access")))?),
         "mind_send" => json!(claude::send(text("text"), extras(), text("model"), text("access"))?),
         "mind_wake" if free => Value::Null,
         "mind_wake" => return nothing(claude::wake(text("model"), text("access"))),
         "mind_stop" => {
+            reach::stop();
             gemini::hush();
             claude::hush();
             Value::Null
         }
         "mind_reset" => {
+            reach::stop();
             gemini::reset();
             claude::reset();
             Value::Null
         }
         "mind_permit" => {
-            claude::permit(args["id"].as_u64().unwrap_or(0), args["allow"].as_bool().unwrap_or(false));
+            let (id, allow) = (args["id"].as_u64().unwrap_or(0), args["allow"].as_bool().unwrap_or(false));
+            if !reach::permit(id, allow) {
+                claude::permit(id, allow);
+            }
             Value::Null
         }
         "mind_sign_in" => return nothing(claude::sign_in()),

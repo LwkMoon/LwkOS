@@ -4,6 +4,7 @@
 
 use crate::brain::{number, prompt, tell};
 use crate::pc::folder;
+use crate::reach::{self, Access};
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -19,11 +20,30 @@ const FORGET_AFTER: Duration = Duration::from_secs(10 * 60);
 /// What one conversation may weigh, in bytes. Older parts go first.
 const HEAVY: usize = 14 * 1024 * 1024;
 const LONG: usize = 40;
+/// Steps in one answer. Somebody who needs more is going in circles.
+const STEPS: usize = 30;
 
 /// Said after everything else, because this brain can't do all that the other one can.
-const NOTE: &str = "\n# Your brain today\nYou are running on a free brain, not on Claude Code. With it you can't go on a [trip ...] and can't get access to their PC, \
-    so never use that tag and never promise either. If they ask for one of those, say it needs their own Claude Code, which they can pick in Habits and settings.\n\
-    Everything else above works. Answer straight away as Lwk: one mood tag first, then your short reply. Never explain the tags or these notes.\n";
+fn note(level: Access) -> String {
+    let pc = match level {
+        Access::None => {
+            "You have no access to their PC, so never promise it. If they want you to do something in an app or look at their files, say they can allow it: \
+             right click you, Habits and settings, PC. Flipping switches and opening apps with [pc ...] always works.\n"
+                .to_string()
+        }
+        _ => format!(
+            "They gave you access to their PC, and you have tools for it. This replaces everything above about not seeing their screen or their files.\n{}\
+             - Every tool you use costs one of their free messages for today, so go the shortest way.\n\
+             - You can't run commands. For that they need their own Claude Code.\n",
+            reach::explained(level)
+        ),
+    };
+    format!(
+        "\n# Your brain today\nYou are running on a free brain, not on Claude Code. With it you can't go on a [trip ...], so never use that tag and never \
+         promise one. If they ask for one, say it needs their own Claude Code, which they can pick in Habits and settings.\n{pc}\
+         Everything else above works. Answer straight away as Lwk: one mood tag first, then your short reply. Never explain the tags or these notes.\n"
+    )
+}
 
 // ---- The key -----------------------------------------------------------------
 
@@ -130,6 +150,8 @@ fn trouble(code: u16, words: &str) -> &'static str {
 #[derive(Default)]
 struct Answer {
     text: String,
+    /// Everything as it came. Some parts carry a seal that has to go back with them.
+    parts: Vec<Value>,
     rest: String,
     code: u16,
     /// Google did not want to answer this.
@@ -145,8 +167,9 @@ impl Answer {
             let one = &v["candidates"][0];
             self.refused |= v["promptFeedback"]["blockReason"].is_string()
                 || matches!(one["finishReason"].as_str(), Some("SAFETY" | "PROHIBITED_CONTENT" | "BLOCKLIST" | "RECITATION"));
-            let parts = one["content"]["parts"].as_array()?.iter().filter(|p| p["thought"] != true);
-            let more: String = parts.filter_map(|p| p["text"].as_str()).collect();
+            let parts = one["content"]["parts"].as_array()?;
+            let more: String = parts.iter().filter(|p| p["thought"] != true).filter_map(|p| p["text"].as_str()).collect();
+            self.parts.extend(parts.iter().filter(|p| p["thought"] != true).cloned());
             self.text += &more;
             return Some(more).filter(|m| !m.is_empty());
         }
@@ -158,11 +181,18 @@ impl Answer {
         None
     }
 
-    fn end(self) -> Result<String, String> {
+    /// What he wants to do before he goes on.
+    fn calls(&self) -> Vec<Value> {
+        self.parts.iter().filter(|p| p["functionCall"]["name"].is_string()).map(|p| p["functionCall"].clone()).collect()
+    }
+
+    fn end(self) -> Result<Self, String> {
         match self.code {
             0 => Err(if self.text.is_empty() { "offline" } else { "free:busy" }.into()),
-            200 if self.text.trim().is_empty() => Err(if self.refused { "free:refused" } else { "free:empty" }.into()),
-            200 => Ok(self.text),
+            200 if self.text.trim().is_empty() && self.calls().is_empty() => {
+                Err(if self.refused { "free:refused" } else { "free:empty" }.into())
+            }
+            200 => Ok(self),
             c => Err(trouble(c, &self.rest).into()),
         }
     }
@@ -232,6 +262,10 @@ struct Question {
     past: Vec<Value>,
     clever: bool,
     most: Duration,
+    /// What he may use, if anything.
+    tools: Vec<Value>,
+    /// Who answered last. One answer comes from one of them.
+    who: Option<String>,
 }
 
 impl Question {
@@ -241,13 +275,24 @@ impl Question {
         if !model.starts_with("gemini-2") {
             settings["thinkingConfig"] = json!({ "thinkingLevel": if self.clever { "MEDIUM" } else { "LOW" } });
         }
-        json!({ "systemInstruction": { "parts": [{ "text": self.system }] }, "contents": self.past, "generationConfig": settings })
+        let mut body =
+            json!({ "systemInstruction": { "parts": [{ "text": self.system }] }, "contents": self.past, "generationConfig": settings });
+        if !self.tools.is_empty() {
+            body["tools"] = json!([{ "functionDeclarations": self.tools }]);
+        }
+        body
     }
 
     /// Asks one after the other until somebody answers. `held` lets someone else stop it halfway.
-    fn ask(&self, key: &str, held: &Mutex<Option<Child>>, going: impl Fn() -> bool, mut tell: impl FnMut(&str)) -> Result<String, String> {
+    fn ask(
+        &mut self,
+        key: &str,
+        held: &Mutex<Option<Child>>,
+        going: impl Fn() -> bool,
+        mut tell: impl FnMut(&str),
+    ) -> Result<Answer, String> {
         let mut worst = String::new();
-        for model in models(key) {
+        for model in self.who.clone().map_or_else(|| models(key), |w| vec![w.clone(), w]) {
             let letter = Letter::write(&self.body(&model))?;
             let mut child = curl(&format!("models/{model}:streamGenerateContent?alt=sse"), key, Some(&letter), self.most.as_secs())?;
             let out = child.stdout.take().ok_or("no stdout")?;
@@ -267,9 +312,16 @@ impl Question {
             }
             let silent = answer.text.is_empty();
             let e = match answer.end() {
-                Ok(text) => return Ok(text),
+                Ok(answer) => {
+                    self.who = Some(model);
+                    return Ok(answer);
+                }
                 Err(e) => e,
             };
+            if self.who.is_some() {
+                // In the middle of something, the same one is asked again after a moment.
+                thread::sleep(Duration::from_secs(4));
+            }
             // Somebody else may still have time. The rest is the same for all of them.
             if !silent || !going() || !matches!(e.as_str(), "free:busy" | "free:used" | "free:empty") {
                 return Err(e);
@@ -320,29 +372,27 @@ fn lighten(past: &mut Vec<Value>) {
 }
 
 /// Starts an answer and gives its number. It arrives the same way as from his other brain.
-pub fn send(text: &str, extras: &[Value]) -> Result<u64, String> {
+pub fn send(text: &str, extras: &[Value], level: Access) -> Result<u64, String> {
     let key = key().ok_or("missing")?;
     hush();
-    let (turn, question) = {
+    let (turn, mut question) = {
         let mut chat = chat();
         if chat.past.is_empty() || chat.used.is_some_and(|t| t.elapsed() > FORGET_AFTER) {
             chat.past.clear();
-            chat.system = prompt("") + NOTE;
+            chat.system = prompt(&note(level));
         }
         chat.used = Some(Instant::now());
         chat.past.push(said("user", extras, text));
         lighten(&mut chat.past);
         chat.turn = number();
         let (system, past) = (chat.system.clone(), chat.past.clone());
-        (chat.turn, Question { system, past, clever: false, most: Duration::from_secs(75) })
+        (chat.turn, Question { system, past, clever: false, most: Duration::from_secs(75), tools: declared(level), who: None })
     };
+    reach::begin(turn, level);
     thread::spawn(move || {
         let mine = || chat().turn == turn;
-        let result = question.ask(&key, &HELD, mine, |more| {
-            if mine() {
-                tell(turn, "delta", more);
-            }
-        });
+        let result = work(&mut question, &key, turn, mine);
+        reach::end(turn);
         let mut chat = chat();
         if chat.turn != turn {
             return;
@@ -359,6 +409,81 @@ pub fn send(text: &str, extras: &[Value]) -> Result<u64, String> {
         }
     });
     Ok(turn)
+}
+
+/// The hands, the way Google wants to hear about them.
+fn declared(level: Access) -> Vec<Value> {
+    let one = |t: Value| {
+        let mut d = json!({ "name": t["name"], "description": t["description"] });
+        // Something that takes nothing may not say that it takes an empty thing.
+        if t["takes"]["properties"].as_object().is_some_and(|p| !p.is_empty()) {
+            d["parameters"] = t["takes"].clone();
+        }
+        d
+    };
+    reach::offered(level, true).into_iter().map(one).collect()
+}
+
+/// Answers, and uses his hands in between for as long as it takes.
+fn work(question: &mut Question, key: &str, turn: u64, mine: impl Fn() -> bool + Copy) -> Result<String, String> {
+    for _ in 0..STEPS {
+        let answer = question.ask(key, &HELD, mine, |more| {
+            if mine() {
+                tell(turn, "delta", more);
+            }
+        })?;
+        let calls = answer.calls();
+        if calls.is_empty() {
+            return Ok(answer.text);
+        }
+        question.past.push(json!({ "role": "model", "parts": answer.parts }));
+        let mut told = Vec::new();
+        for call in calls {
+            if !mine() {
+                return Err("stopped".into());
+            }
+            let (name, args) = (call["name"].as_str().unwrap_or(""), reach::plain(&call["args"]));
+            tell(turn, "step", &reach::step(name, &args));
+            told.extend(result(&call, reach::act(name, &args, true), question.who.as_deref().unwrap_or("")));
+        }
+        forget_pictures(&mut question.past);
+        question.past.push(json!({ "role": "user", "parts": told }));
+    }
+    Ok("[mood worried] i went in circles there, so i stopped. tell me what to look at?".into())
+}
+
+/// What came of it, with the picture if there is one.
+fn result(call: &Value, came: Result<Vec<Value>, String>, model: &str) -> Vec<Value> {
+    let (mut text, mut pictures) = (String::new(), Vec::new());
+    let failed = came.is_err();
+    for block in came.unwrap_or_else(|e| vec![json!({ "type": "text", "text": e })]) {
+        match block["type"].as_str() {
+            Some("image") => pictures.push(json!({ "inlineData": { "mimeType": block["mimeType"], "data": block["data"] } })),
+            _ => text += block["text"].as_str().unwrap_or(""),
+        }
+    }
+    let mut r = json!({ "name": call["name"], "response": if failed { json!({ "error": text }) } else { json!({ "result": text }) } });
+    if call["id"].is_string() {
+        r["id"] = call["id"].clone();
+    }
+    // The newer ones take a picture as a part of the answer, the older ones only beside it.
+    if !pictures.is_empty() && !model.starts_with("gemini-2") {
+        r["parts"] = json!(std::mem::take(&mut pictures));
+    }
+    let mut all = vec![json!({ "functionResponse": r })];
+    all.extend(pictures);
+    all
+}
+
+/// Only the newest picture of the screen is worth sending again and again.
+fn forget_pictures(past: &mut [Value]) {
+    for part in past.iter_mut().filter_map(|m| m["parts"].as_array_mut()).flatten() {
+        if let Some(r) = part.get_mut("functionResponse").and_then(Value::as_object_mut) {
+            if r.remove("parts").is_some() {
+                r.insert("response".into(), json!({ "result": "(an older picture of the screen)" }));
+            }
+        }
+    }
 }
 
 /// Stops the answer. What was said last goes too, or he would answer it next time.
@@ -380,8 +505,9 @@ pub fn reset() {
 
 pub fn think(system: &str, text: &str, extras: &[Value], clever: bool, most: Duration) -> Result<String, String> {
     let key = key().ok_or("missing")?;
-    let question = Question { system: system.into(), past: vec![said("user", extras, text)], clever, most };
-    question.ask(&key, &Mutex::new(None), || true, |_| {})
+    let past = vec![said("user", extras, text)];
+    let mut question = Question { system: system.into(), past, clever, most, tools: Vec::new(), who: None };
+    question.ask(&key, &Mutex::new(None), || true, |_| {}).map(|a| a.text)
 }
 
 #[cfg(test)]
@@ -424,12 +550,39 @@ mod tests {
         assert_eq!(a.line(""), None);
         assert_eq!(a.line(r#"data: {"candidates":[{"content":{"parts":[{"text":"lo"}]},"finishReason":"STOP"}]}"#), Some("lo".into()));
         a.line("200");
-        assert_eq!(a.end(), Ok("hello".into()));
+        assert_eq!(a.end().map(|a| a.text), Ok("hello".into()));
         let mut a = Answer::default();
         a.line(r#"data: {"promptFeedback":{"blockReason":"SAFETY"}}"#);
         a.line("200");
-        assert_eq!(a.end(), Err("free:refused".into()));
-        assert_eq!(Answer::default().end(), Err("offline".into()));
+        assert_eq!(a.end().map(|a| a.text), Err("free:refused".into()));
+        assert_eq!(Answer::default().end().map(|a| a.text), Err("offline".into()));
+    }
+
+    #[test]
+    fn hears_what_he_wants_to_do() {
+        let mut a = Answer::default();
+        a.line(r#"data: {"candidates":[{"content":{"parts":[{"functionCall":{"name":"press","args":{"number":3}},"thoughtSignature":"abc"}]}}]}"#);
+        a.line("200");
+        let a = a.end().unwrap_or_default();
+        assert_eq!((a.calls()[0]["name"].as_str(), a.parts[0]["thoughtSignature"].as_str()), (Some("press"), Some("abc")));
+        let picture = || {
+            Ok(vec![json!({ "type": "image", "data": "AA", "mimeType": "image/jpeg" }), json!({ "type": "text", "text": "the screen" })])
+        };
+        let new = result(&a.calls()[0], picture(), "gemini-3.8-flash");
+        assert_eq!((new.len(), &new[0]["functionResponse"]["parts"][0]["inlineData"]["data"]), (1, &json!("AA")));
+        assert_eq!(result(&a.calls()[0], picture(), "gemini-2.5-flash").len(), 2);
+        let mut past = vec![json!({ "role": "user", "parts": new })];
+        forget_pictures(&mut past);
+        assert!(!past[0].to_string().contains("AA") && past[0].to_string().contains("older picture"));
+        assert_eq!(result(&a.calls()[0], Err("no".into()), "")[0]["functionResponse"]["response"]["error"], "no");
+    }
+
+    #[test]
+    fn has_no_hands_without_access() {
+        assert!(declared(Access::None).is_empty() && note(Access::None).contains("no access"));
+        let all = declared(Access::Ask);
+        let of = |name: &str| all.iter().find(|t| t["name"] == name).unwrap();
+        assert!(of("windows").get("parameters").is_none() && of("press")["parameters"]["required"][0] == "number");
     }
 
     #[test]

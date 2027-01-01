@@ -40,7 +40,7 @@ const form = document.querySelector('#chat');
 const buddy = new Buddy();
 const effects = new Effects();
 const settings = { outfit: 'special', size: 'medium', stay: false, quiet: false, met: false, mind: 'claude', brain: 'sonnet', dailyLimit: 100, day: '', count: 0,
-  access: 'none', wake: false, wakeWords: 'hey buddy', wakeBattery: false, into: 'English', second: 'Urdu', pet: 'none', music: true, songs: true, mumble: false, city: null, diskTold: 0,
+  access: 'none', freeAccess: 'none', wake: false, wakeWords: 'hey buddy', wakeBattery: false, into: 'English', second: 'Urdu', pet: 'none', music: true, songs: true, mumble: false, city: null, diskTold: 0,
   copies: false, updates: true, quizDay: '', morning: '', evening: '',
   distractions: ['youtube', 'netflix', 'tiktok', 'instagram', 'facebook', 'x', 'twitter', 'reddit', 'twitch', 'prime video', 'disney+', 'steam'] };
 

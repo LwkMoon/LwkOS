@@ -108,7 +108,7 @@ fn hide(on: bool) {
 pub fn snap() -> bool {
     hide(true);
     thread::sleep(Duration::from_millis(120));
-    let still = capture();
+    let still = capture(None);
     hide(false);
     let still = still.map_err(|e| eprintln!("lwkbuddy: cannot look at the screen: {e}")).ok();
     let seen = still.is_some();
@@ -118,15 +118,40 @@ pub fn snap() -> bool {
     seen
 }
 
+/// A piece of the desktop for his brain: a small jpeg as text, its size, and how much smaller it is.
+pub fn picture(area: crate::senses::Rect) -> Result<(String, i32, i32, f64), String> {
+    use gtk::gdk_pixbuf::{Colorspace, InterpType, Pixbuf};
+    hide(true);
+    thread::sleep(Duration::from_millis(120));
+    let still = capture(Some(area));
+    hide(false);
+    let still = still.map_err(|e| format!("The screen can't be seen: {e}"))?;
+    let (w, h) = (still.w as i32, still.h as i32);
+    let all = Pixbuf::from_bytes(&glib::Bytes::from_owned(still.data), Colorspace::Rgb, true, 8, w, h, w * 4);
+    // Large enough to read, small enough to be cheap.
+    let small = (1366.0 / f64::from(area.w)).min(1.0);
+    let (w, h) = ((f64::from(area.w) * small).round() as i32, (f64::from(area.h) * small).round() as i32);
+    let little = all.scale_simple(w.max(1), h.max(1), InterpType::Bilinear).ok_or("no room for a picture")?;
+    let bytes = little.save_to_bufferv("jpeg", &[("quality", "82")]).map_err(|e| e.to_string())?;
+    Ok((glib::base64_encode(&bytes).to_string(), w, h, small))
+}
+
 /// KWin only does this for programs whose desktop file asks for it.
-fn capture() -> Result<Still, Box<dyn Error>> {
+fn capture(area: Option<crate::senses::Rect>) -> Result<Still, Box<dyn Error>> {
     const NAME: &str = "org.kde.KWin.ScreenShot2";
     let bus = Connection::session()?;
     let options = HashMap::from([("native-resolution", Any::from(true))]);
     let (mut ours, theirs) = UnixStream::pair()?;
     ours.set_read_timeout(Some(Duration::from_secs(5)))?;
     let pipe = Fd::from(theirs.as_fd());
-    let answer = bus.call_method(Some(NAME), "/org/kde/KWin/ScreenShot2", Some(NAME), "CaptureActiveScreen", &(options, pipe))?;
+    let path = "/org/kde/KWin/ScreenShot2";
+    let answer = match area {
+        None => bus.call_method(Some(NAME), path, Some(NAME), "CaptureActiveScreen", &(options, pipe))?,
+        Some(a) => {
+            let size = (a.w.unsigned_abs(), a.h.unsigned_abs());
+            bus.call_method(Some(NAME), path, Some(NAME), "CaptureArea", &(a.x, a.y, size.0, size.1, options, pipe))?
+        }
+    };
     drop(theirs);
     let facts: HashMap<String, OwnedValue> = answer.body().deserialize()?;
     let number = |name: &str| match facts.get(name).map(|v| &**v) {

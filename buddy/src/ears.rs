@@ -276,6 +276,14 @@ fn understand(sound: &[u8], hint: &str) -> Option<String> {
     fine.then(|| tidy(&String::from_utf8_lossy(&said)))
 }
 
+/// `lwkbuddy hears FILE`: says what he makes of a recording, to find out why he does not understand.
+pub fn hears(file: &str) {
+    let Ok(all) = fs::read(file) else { return println!("no such file") };
+    let sound = all.get(44..).unwrap_or_default();
+    println!("{:.1} s, a voice: {}", sound.len() as f32 / 32_000.0, has_voice(sound));
+    println!("words: {:?}", understand(&louder(sound), HINT));
+}
+
 /// Drops notes like [BLANK_AUDIO] or (music), and the words it makes up out of nothing.
 fn tidy(text: &str) -> String {
     let (mut out, mut deep) = (String::new(), 0);

@@ -29,6 +29,8 @@ lwkask
 kwin-wayland
 # For apps that do not know Wayland, such as Discord, Minecraft and all for Windows
 xwayland
+# Apps tell the buddy and screen readers what is in their windows.
+at-spi2-core
 # Night light and recording the screen are in here.
 kwin-common
 kwin-style-breeze

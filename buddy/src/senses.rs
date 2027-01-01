@@ -17,6 +17,10 @@ pub struct Rect {
 }
 
 impl Rect {
+    pub fn has(self, x: i32, y: i32) -> bool {
+        x >= self.x && y >= self.y && x < self.x + self.w && y < self.y + self.h
+    }
+
     pub fn times(self, s: i32) -> Self {
         Self { x: self.x * s, y: self.y * s, w: self.w * s, h: self.h * s }
     }

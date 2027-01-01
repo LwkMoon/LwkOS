@@ -7,10 +7,13 @@ mod checkup;
 mod claude;
 mod disk;
 mod ears;
+mod fingers;
 mod gemini;
 mod hands;
+mod names;
 mod parse;
 mod pc;
+mod reach;
 mod senses;
 mod work;
 
@@ -28,6 +31,7 @@ use std::io::{Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 use webkit2gtk::{
@@ -123,6 +127,12 @@ fn main() {
     if word.starts_with("hook") {
         return work::hook(word == "hook ask");
     }
+    if word == "mcp" {
+        return reach::mcp();
+    }
+    if let Some(file) = word.strip_prefix("hears ") {
+        return ears::hears(file);
+    }
     // He is here already: tell him, and leave.
     if let Ok(mut there) = UnixStream::connect(socket()) {
         let _ = there.write_all(word.as_bytes());
@@ -155,6 +165,7 @@ fn main() {
         Err(e) => eprintln!("lwkbuddy: nobody can call me: {e}"),
     }
     work::listen();
+    reach::listen();
     work::SEEN.store(true, Ordering::Relaxed);
     glib::timeout_add_local(Duration::from_millis(700), || {
         with(step_aside);
@@ -172,7 +183,13 @@ fn hear(word: &str) {
         "start" => {}
         "quit" => goodnight(),
         // The keys to talk to him. Pressed again, he has heard enough.
-        "listen" => ears::open(true, false),
+        "listen" => {
+            // Whoever wants to talk to him wants him to listen, not to go on.
+            if reach::busy() {
+                reach::grabbed();
+            }
+            ears::open(true, false)
+        }
         "dictate" => ears::open(true, true),
         word => tell("menu", &json!(word)),
     }
@@ -362,7 +379,13 @@ impl Buddy {
             self.at = to;
             self.window.set_layer_shell_margin(Edge::Left, to.0);
             self.window.set_layer_shell_margin(Edge::Top, to.1);
+            self.tell_body();
         }
+    }
+
+    fn tell_body(&self) {
+        let body = Rect { x: self.home.x + self.at.0, y: self.home.y + self.at.1, w: self.size.0, h: self.size.1 };
+        *BODY.lock().unwrap_or_else(PoisonError::into_inner) = body;
     }
 
     fn size(&mut self, w: i32, h: i32) {
@@ -374,6 +397,7 @@ impl Buddy {
             self.window.resize(to.0, to.1);
             // The new window begins with a new shape.
             self.solid = None;
+            self.tell_body();
         }
     }
 
@@ -453,6 +477,69 @@ impl Buddy {
 /// Out of a picture of the screen.
 fn fade(on: bool) {
     with(|b| b.view.set_opacity(if on || b.away { 0.0 } else { 1.0 }));
+}
+
+/// Where he is, in the pixels of the desktop.
+static BODY: Mutex<Rect> = Mutex::new(Rect { x: 0, y: 0, w: 0, h: 0 });
+
+pub fn body() -> Rect {
+    *BODY.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+thread_local! {
+    static EDGE: RefCell<Option<gtk::Window>> = const { RefCell::new(None) };
+}
+
+/// Something wants to be done on the thread that owns the windows.
+pub fn edge_later(on: bool) {
+    glib::idle_add_once(move || edge(on));
+}
+
+/// The edge of the screen glows while he uses it. He also lets go of the keyboard,
+/// or what he types would end up in his own text box.
+fn edge(on: bool) {
+    if !on {
+        if let Some(window) = EDGE.with(|e| e.borrow_mut().take()) {
+            window.close();
+        }
+        return;
+    }
+    with(|b| b.window.set_keyboard_mode(KeyboardMode::None));
+    if EDGE.with(|e| e.borrow().is_some()) {
+        return;
+    }
+    let window = gtk::Window::new(gtk::WindowType::Toplevel);
+    window.init_layer_shell();
+    window.set_namespace("lwk-working");
+    window.set_layer(Layer::Overlay);
+    for side in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
+        window.set_anchor(side, true);
+    }
+    window.set_exclusive_zone(-1);
+    window.set_keyboard_mode(KeyboardMode::None);
+    window.set_app_paintable(true);
+    if let Some(visual) = WidgetExt::screen(&window).and_then(|s| s.rgba_visual()) {
+        window.set_visual(Some(&visual));
+    }
+    window.connect_draw(|w, cr| {
+        let (wide, high) = (f64::from(w.allocated_width()), f64::from(w.allocated_height()));
+        cr.set_operator(cairo::Operator::Source);
+        cr.set_source_rgba(0.0, 0.0, 0.0, 0.0);
+        let _ = cr.paint();
+        for i in 0..14 {
+            let away = f64::from(i);
+            cr.set_source_rgba(0.914, 0.635, 0.239, if i < 3 { 0.95 } else { 0.5 * (1.0 - away / 14.0).powi(2) });
+            cr.set_line_width(1.0);
+            cr.rectangle(away + 0.5, away + 0.5, wide - 2.0 * away - 1.0, high - 2.0 * away - 1.0);
+            let _ = cr.stroke();
+        }
+        glib::Propagation::Stop
+    });
+    // Every click goes straight through.
+    window.input_shape_combine_region(Some(&cairo::Region::create()));
+    window.show_all();
+    window.input_shape_combine_region(Some(&cairo::Region::create()));
+    EDGE.with(|e| *e.borrow_mut() = Some(window));
 }
 
 /// Out of the way for a game or a film, and back afterwards.

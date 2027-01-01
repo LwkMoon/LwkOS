@@ -194,8 +194,10 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
       choice('Size', 'size', s.size, [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']]),
       group(row('spark', 'His brain', turn('mind'), { side: s.free ? 'Gemini' : 'Claude Code', more: true })),
       s.free ? null : choice('Mode', 'brain', s.brain, [['haiku', 'Quick'], ['sonnet', 'Smart'], ['opus', 'Deep']]),
-      s.free ? note('Using your PC for you takes Claude Code. With Gemini he only sees what you hand him.') : choice('PC', 'access', s.access, [['none', 'Off'], ['look', 'Look'], ['ask', 'Ask'], ['full', 'Full']]),
-      s.free ? null : note({ none: 'He only sees what you hand him.', look: 'He can find and read your files, and change nothing.', ask: 'He can do anything here, and asks you before he changes something.', full: 'He can read, change and run anything you could, without asking.' }[s.access]),
+      choice('PC', 'access', s.access, [['none', 'Off'], ['look', 'Look'], ['ask', 'Ask'], ['full', 'Full']]),
+      note({ none: 'He only sees what you hand him.', look: 'He can see your screen, find and read your files, and change nothing.', ask: 'He can use your apps and files for you, and asks before he starts and before anything he can\'t undo.', full: 'He can use, read and change anything you could. In apps he only asks before sending, paying or deleting.' }[s.access]),
+      s.free && s.access !== 'none' ? note('What he sees goes to Google. On a free key, people at Google may read it and Google may learn from it. Keep private things closed, or use Claude Code.') : null,
+      s.access === 'ask' || s.access === 'full' ? note('The edge of the screen glows while he uses it. Grab the mouse and he stops. Passwords he never types.') : null,
       note(s.sky), group(row('book', 'Open his memory', act('memory')), row('come', 'Meet him again', act('meet'))),
       group(row('', 'Tell me about new versions', act('updates', true), { on: s.updates }), row('card', `Version ${s.version}`, act('version'), { side: 'look now' }))]],
     mind: (s) => ['His brain', [
@@ -203,7 +205,7 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
       s.freeKey ? group(row('spark', 'Gemini', act('free'), { side: s.free ? 'in use' : 'use it' })) : el('button', { className: 'next', textContent: 'Use Gemini, for free', onclick: turn('key') }),
       note('Needs a free key from Google. On the free plan Google may read what you send and learn from it, so don\'t tell him secrets.'),
       group(row('talk', 'My Claude Code', act('claude'), { side: !s.claude ? 'not here yet' : s.free ? 'use it' : s.signedOut ? 'sign in' : 'in use' })),
-      note(s.claude ? 'The smartest one. Only this one can go on research trips and use your PC for you. It uses your own Claude plan.' : 'The smartest one. It needs a paid Claude plan. He can get it for you: a window opens and shows every step.'),
+      note(s.claude ? 'The smartest one. Only this one can go on research trips and run commands for you. It uses your own Claude plan.' : 'The smartest one. It needs a paid Claude plan. He can get it for you: a window opens and shows every step.'),
       s.freeKey && group(row('bye', 'Forget my Gemini key', act('unfree')))]],
     outfits: (s) => ['Outfits and pets', [el('div', { className: 'wardrobe' }, ...s.outfits.map(([id, label, earned]) => {
       const c = el('canvas', { width: 144, height: 144 }), g = c.getContext('2d');

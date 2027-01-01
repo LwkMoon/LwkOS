@@ -33,7 +33,7 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
       await listenFor();
     },
 
-    menu() { return { songs: settings.songs !== false, sharp, access: settings.access, wake: !!settings.wake, wakeWords: settings.wakeWords, wakeBattery: !!settings.wakeBattery, wakeWhy }; },
+    menu() { return { songs: settings.songs !== false, sharp, access: talk.free ? settings.freeAccess ?? 'none' : settings.access, wake: !!settings.wake, wakeWords: settings.wakeWords, wakeBattery: !!settings.wakeBattery, wakeWhy }; },
 
     /** Talking to him without the key: he works out for himself when you are done if `alone`. */
     ear(alone = false) { invoke('ears_open', { alone }); },
@@ -47,7 +47,8 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
       else if (kind === 'wake') { settings.wake = !settings.wake; listenFor().then(() => menu().refresh()); }
       else if (kind === 'wakebattery') { settings.wakeBattery = !settings.wakeBattery; listenFor(); }
       else if (kind === 'access') {
-        settings.access = value;
+        // Each brain has its own, because they belong to different companies.
+        settings[talk.free ? 'freeAccess' : 'access'] = value;
         // Taking it away counts from this second, also when he is in the middle of something.
         if (talk.waiting) talk.interrupt();
         invoke('mind_reset');

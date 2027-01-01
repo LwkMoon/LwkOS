@@ -13,7 +13,7 @@ from PIL import Image, ImageChops
 iso, mode, out = sys.argv[1:4]
 os.makedirs(out, exist_ok=True)
 # These boot without the start menu and can be asked from inside.
-INNER = mode in ("direct", "screens", "buddy", "monitor", "store", "files", "install", "install-bios")
+INNER = mode in ("direct", "screens", "buddy", "hands", "monitor", "store", "files", "install", "install-bios")
 out = os.path.abspath(out)
 WIDTH, HEIGHT = 1366, 768
 qmp_path = f"/tmp/lwk-{mode}.sock"
@@ -1139,7 +1139,9 @@ wait
         linked = inside(as_user("pw-link -l") + " | grep -A3 -i buddy")
         print("      his microphone: " + linked.replace("\n", " "))
         # What he can make out of it, without the microphone in between.
+        print("      on his own: " + inside(as_user("lwkbuddy hears /tmp/said.wav") + " 2>&1", 60).replace("\n", " "))
         for name in ("wake", "talk"):
+            print(f"      {name}, his way: " + inside(as_user(f"lwkbuddy hears /run/share/{name}.wav") + " 2>&1", 60).replace("\n", " "))
             print(f"      {name}: " + inside(as_user(f"/usr/lib/lwkbuddy/whisper-cli -m /home/lwk/.lwkbuddy/ears/words.bin -f /run/share/{name}.wav -nt -np") + " 2>&1 | tail -3", 60).replace("\n", " "))
         check(until_true(seconds, 25), f"his name and a wish, said out loud: {time.time() - begun:.1f} s")
         shot("12-heard")
@@ -1187,12 +1189,175 @@ wait
     print("      " + inside("journalctl -b --no-pager | grep -iE 'buddy|senses|webkit|coredump' | tail -25").replace("\n", "\n      "))
     check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
 
-if up and INNER and mode != "buddy":
+# Stands in for Claude Code: takes the same arguments, talks the same way, and uses the
+# hands it is given by following a plan.
+PRETEND = r'''#!/usr/bin/python3
+import json, re, subprocess, sys
+if "auth" in sys.argv:
+    print(json.dumps({"loggedIn": True})); sys.exit()
+json.dump(sys.argv[1:], open("/tmp/claude-args", "w"))
+say = lambda v: print(json.dumps(v), flush=True)
+def work():
+    at = sys.argv.index("--mcp-config") if "--mcp-config" in sys.argv else None
+    told = []
+    if at is None:
+        return [["no hands", ""]]
+    how = json.load(open(sys.argv[at + 1]))["mcpServers"]["pc"]
+    import os
+    hands = subprocess.Popen([how["command"], *how["args"]], env={**os.environ, **how["env"]}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    def ask(method, params, id=[0]):
+        id[0] += 1
+        hands.stdin.write(json.dumps({"jsonrpc": "2.0", "id": id[0], "method": method, "params": params}) + "\n"); hands.stdin.flush()
+        return json.loads(hands.stdout.readline())["result"]
+    ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "pretend", "version": "1"}})
+    told.append(["tools", " ".join(t["name"] for t in ask("tools/list", {})["tools"])])
+    last = ""
+    for name, args in json.load(open("/tmp/plan.json")):
+        for k, v in args.items():
+            if isinstance(v, str) and v.startswith("@"):
+                found = re.search(r"^(\d+) .*" + v[1:], last, re.M)
+                args[k] = int(found[1]) if found else 9999
+        say({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "mcp__pc__" + name, "input": args}]}})
+        answer = ask("tools/call", {"name": name, "arguments": args})
+        words = " ".join(c.get("text", "(a picture of %d letters)" % len(c.get("data", ""))) for c in answer["content"])
+        last = words
+        told.append([name + (" failed" if answer["isError"] else ""), words])
+        json.dump(told, open("/tmp/told.json", "w"))
+    return told
+for line in sys.stdin:
+    v = json.loads(line)
+    if v.get("type") == "user":
+        told = work()
+        json.dump(told + [["end", ""]], open("/tmp/told.json", "w"))
+        say({"type": "result", "is_error": False, "result": "[mood proud] did it."})
+'''
+
+def find_yes(image):
+    """The middle of the button that says yes on his card: the widest amber stripe."""
+    px = image.load()
+    like = lambda x, y: all(abs(a - b) < 9 for a, b in zip(px[x, y], (244, 200, 119)))
+    for y in range(60, HEIGHT - 10):
+        x = 0
+        while x < WIDTH:
+            run = 0
+            while x + run < WIDTH and like(x + run, y):
+                run += 1
+            if run > 90:
+                return x + run // 2, y + 6
+            x += run + 1
+    return None
+
+def hands():
+    """He uses real apps, asks before he does, and lets go when somebody takes the mouse."""
+    with open(f"{share}/claude", "w") as f:
+        f.write(PRETEND)
+    inside("install -D -o lwk -g lwk -m755 /run/share/claude /home/lwk/.local/bin/claude; chown lwk: /home/lwk/.local /home/lwk/.local/bin")
+    def wake(level):
+        inside(as_user("lwk off buddy"))
+        until_true(lambda: inside("pgrep -c -x lwkbuddy || true") == "0", 12)
+        inside("mkdir -p /home/lwk/.lwkbuddy; echo '{\"met\": true, \"stay\": true, \"mind\": \"claude\", \"access\": \"" + level + "\"}' > /home/lwk/.lwkbuddy/settings.json; chown -R lwk: /home/lwk/.lwkbuddy")
+        inside(as_user("lwk on buddy"))
+        until_true(lambda: inside("pgrep -c -x lwkbuddy || true") == "1", 12)
+        time.sleep(6)
+    def go(plan):
+        with open(f"{share}/plan.json", "w") as f:
+            json.dump(plan, f)
+        inside("rm -f /tmp/told.json; install -o lwk -m644 /run/share/plan.json /tmp/plan.json")
+        inside(as_user("lwkbuddy talk"))
+        time.sleep(2)
+        write("do it")
+        keys("ret")
+    def told():
+        try:
+            return json.loads(inside("cat /tmp/told.json 2> /dev/null"))
+        except ValueError:
+            return []
+    done = lambda most=60: until_true(lambda: any(t[0] == "end" for t in told()), most)
+    def show():
+        for name, words in told():
+            print(f"      {name}: " + " / ".join(words.split("\n"))[:900])
+    of = lambda name: " ".join(t[1] for t in told() if t[0].startswith(name))
+    for name in ("day", "music", "battery"):
+        inside(as_user(f"lwk off {name}"))
+
+    wake("full")
+    go([["windows", {}], ["open", {"what": "mousepad"}], ["type", {"text": "hello from lwk"}], ["look", {}], ["press", {"number": "@menu.*Edit"}],
+        ["keys", {"keys": "esc"}], ["desktop", {"words": "on seconds"}], ["screen", {}]])
+    time.sleep(7)
+    shot("1-works")
+    check(done(), "he works through a whole plan")
+    shot("2-done")
+    show()
+    print("      " + inside("cat /tmp/claude-args")[:700])
+    check("press type keys" in of("tools").replace("desktop ", ""), f"his brain is told about his hands: {of('tools')}")
+    check("hello from lwk" in of("look"), "he opens an app, types, and reads it again")
+    check("failed" not in " ".join(t[0] for t in told()), "every step works")
+    check(inside(as_user("lwk list") + " | grep -c 'seconds *on'") == "1", "he changes a switch")
+    check("a picture of" in of("screen"), "he sees the screen")
+    inside("pkill mousepad")
+
+    # A terminal can do anything, so he asks for every line of it, whatever he is allowed.
+    go([["open", {"what": "Terminal"}], ["type", {"text": "touch ~/by-hand", "enter": True}]])
+    asked = until_true(lambda: find_yes(shot("3-asks")) is not None, 25)
+    check(asked, "he holds up a card before he types a command")
+    check(inside("ls /home/lwk/by-hand 2> /dev/null") == "", "and does nothing until then")
+    if asked:
+        time.sleep(1.2)
+        click(*find_yes(shot("3-asks")))
+        done(30)
+        shot("4-allowed")
+    show()
+    check(until_true(lambda: inside("ls /home/lwk/by-hand 2> /dev/null") != "", 5), "a yes lets him do it")
+    inside("pkill -x foot")
+
+    # Somebody takes the mouse.
+    go([["open", {"what": "mousepad"}]] + [["type", {"text": f"line {i}"}] for i in range(12)])
+    until_true(lambda: len(told()) > 3, 30)
+    time.sleep(2)
+    shot("5-before-grab")
+    for i in range(12):
+        move(200 + i * 60, 200 + (i % 2) * 120)
+        time.sleep(0.05)
+    time.sleep(2)
+    shot("6-grabbed")
+    done(20)
+    show()
+    check("stopped you" in " ".join(t[1] for t in told()), "he lets go when somebody takes the mouse")
+    inside("pkill mousepad")
+
+    wake("ask")
+    go([["open", {"what": "mousepad"}], ["windows", {}]])
+    asked = until_true(lambda: find_yes(shot("7-asks")) is not None, 25)
+    check(asked, "when he has to ask, he asks before the first step")
+    if asked:
+        time.sleep(1.2)
+        x, y = find_yes(shot("7-asks"))
+        click(x - 140, y)
+        done(20)
+    show()
+    check("said no" in of("open") and "mousepad" not in of("windows"), "a no is a no")
+
+    wake("look")
+    go([["windows", {}], ["press", {"number": 1}]])
+    done(20)
+    show()
+    check(of("tools") == "windows look screen wait" and "did not allow" in of("press"), "only looking is only looking")
+    wake("none")
+    go([])
+    time.sleep(6)
+    shot("8-none")
+    check("--mcp-config" not in inside("cat /tmp/claude-args") and "--safe-mode" in inside("cat /tmp/claude-args"), "without access he has no hands at all")
+    print("      " + inside("journalctl -b --no-pager | grep -iE 'lwkbuddy|fake|a11y|at-spi' | tail -25").replace("\n", "\n      "))
+    check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
+
+if up and INNER and mode not in ("buddy", "hands"):
     # He walks through every picture.
     inside(as_user("lwk off buddy"))
     time.sleep(3)
 if up and mode == "buddy":
     buddy()
+elif up and mode == "hands":
+    hands()
 elif up and mode == "screens":
     screens()
 elif up and mode == "monitor":

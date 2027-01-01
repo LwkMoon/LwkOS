@@ -4,6 +4,7 @@
 
 use crate::brain::{clip, number, prompt, tell};
 use crate::pc::folder;
+use crate::reach::{self, Access};
 use crate::work::describe;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -16,19 +17,6 @@ use std::time::{Duration, Instant};
 const REST_AFTER: Duration = Duration::from_secs(10 * 60);
 const TRIP: &str = include_str!("trip.md");
 const TRIP_TIME: Duration = Duration::from_secs(6 * 60);
-
-/// What he may do on this PC. "none" is how he starts out.
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Access {
-    /// Only what you hand him.
-    None,
-    /// Finds and reads files.
-    Look,
-    /// Anything, but whatever changes something shows a card first.
-    Ask,
-    /// Anything, without asking.
-    Full,
-}
 
 const LOOK: &str = "Read,Glob,Grep";
 const ALL: &str = "Read,Glob,Grep,Edit,Write,Bash,WebSearch,WebFetch";
@@ -50,16 +38,13 @@ const NEVER: [&str; 14] = [
     "//**/*.kdbx",
 ];
 
-impl Access {
-    fn from(s: &str) -> Self {
-        match s {
-            "look" => Access::Look,
-            "ask" => Access::Ask,
-            "full" => Access::Full,
-            _ => Access::None,
-        }
-    }
+/// Nothing of their own settings reaches him, only the sign-in. With access he also needs
+/// his own hands, which "safe mode" would take away with everything else.
+const BARE: [&str; 5] = ["--no-session-persistence", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands"];
+/// His hands. They have rules of their own, see reach.rs.
+const HANDS: &str = "mcp__pc__*";
 
+impl Access {
     /// The tools he has, and which of those he may use without a card.
     fn tools(self) -> (&'static str, &'static str) {
         match self {
@@ -76,6 +61,8 @@ impl Access {
         if self != Access::None {
             let rules = ["--permission-mode", "default", "--permission-prompt-tool", "stdio", "--allowedTools", free, "--disallowedTools"];
             a.extend(rules.map(String::from));
+            let free = a.len() - 2;
+            a[free] += &format!(",{HANDS}");
             a.extend(NEVER.map(|p| format!("Read({p})")));
         }
         a
@@ -103,6 +90,7 @@ impl Access {
             - Afterwards answer in your normal short way, and say exactly what you found or changed, with the file name. If something failed, say so.\n\
             - Add [show {home}/full/path/file.pdf] to open its folder on their screen, only when they ask to see or open it.\n"
         );
+        p += &reach::explained(self);
         p += match self {
             Access::Look => {
                 "- You can look, not touch. If they want something changed, say they can allow more in Habits and settings, PC.\n"
@@ -239,9 +227,16 @@ fn leave(mut child: Child, patience: Duration) {
 fn start(his: &mut Mind, model: &str, access: Access) -> Result<(), String> {
     let exe = find().ok_or("missing")?;
     let (room, file) = room("prompt.md", &prompt(&access.explained()))?;
+    let mut hands: Vec<PathBuf> = Vec::new();
+    if access != Access::None {
+        let how = room.join("hands.json");
+        crate::pc::write_whole(&how, reach::server(access)?.to_string().as_bytes())?;
+        hands = vec!["--mcp-config".into(), how];
+    }
     let mut child = command(&exe)
         .args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"])
-        .args(QUIET)
+        .args(if access == Access::None { &QUIET[..] } else { &BARE[..] })
+        .args(hands)
         .args(access.arguments())
         .args(["--effort", "low", "--model", model, "--system-prompt-file"])
         .arg(&file)
@@ -267,6 +262,7 @@ fn start(his: &mut Mind, model: &str, access: Access) -> Result<(), String> {
         if let Some(mut gone) = mind.running.take_if(|r| r.id == id) {
             let was_busy = std::mem::take(&mut mind.busy);
             drop(mind);
+            reach::end(gone.turn);
             gone.wishes.iter().for_each(forget_card);
             let _ = gone.child.wait();
             if was_busy && !gone.hushed {
@@ -314,8 +310,10 @@ fn hear(id: u64, v: &Value) {
         "result" => {
             say(if v["is_error"].as_bool().unwrap_or(false) { "error" } else { "done" }, v["result"].as_str().unwrap_or(""));
             let mut mind = mind();
-            if mind.running.as_ref().is_some_and(|r| r.id == id) {
+            if let Some(turn) = mind.running.as_ref().filter(|r| r.id == id).map(|r| r.turn) {
                 (mind.busy, mind.used) = (false, Some(Instant::now()));
+                drop(mind);
+                reach::end(turn);
             }
         }
         _ => {}
@@ -324,6 +322,9 @@ fn hear(id: u64, v: &Value) {
 
 /// What he is up to, in a few words: a kind and a name.
 fn step(tool: &str, input: &Value) -> String {
+    if let Some(hand) = tool.strip_prefix("mcp__pc__") {
+        return reach::step(hand, input);
+    }
     let get = |k: &str| input[k].as_str().unwrap_or("");
     let name = |p: &str| p.trim_end_matches('/').rsplit('/').next().unwrap_or("").to_string();
     let (kind, what) = match tool {
@@ -363,6 +364,11 @@ fn wish(id: u64, v: &Value) {
         crate::tell_later("permit", json!({ "id": w.id, "tool": tool, "detail": detail }));
         r.wishes.push(w);
     }
+}
+
+/// Is there a card of his that nobody has answered?
+pub fn asking() -> bool {
+    mind().running.as_ref().is_some_and(|r| !r.wishes.is_empty())
 }
 
 /// The answer to that card.
@@ -440,6 +446,7 @@ pub fn send(text: &str, extras: Vec<Value>, model: &str, access: &str) -> Result
         (r.turn, r.hushed) = (id, false);
         if write(&mut r.stdin, &line) {
             (mind.busy, mind.used) = (true, Some(Instant::now()));
+            reach::begin(id, access);
             return Ok(id);
         }
         stop(&mut mind);
@@ -616,6 +623,7 @@ mod tests {
             assert_eq!(Access::from(odd), Access::None);
         }
         assert_eq!(Access::None.arguments(), ["--tools", ""]);
+        assert!(Access::Look.arguments().contains(&"Read,Glob,Grep,mcp__pc__*".to_string()));
         for a in ["look", "ask", "full"].map(Access::from) {
             let line = a.arguments().join(" ");
             assert!(line.contains("Read(~/.ssh/**)") && !line.to_lowercase().contains("bypass"), "{line}");

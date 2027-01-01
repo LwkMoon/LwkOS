@@ -193,6 +193,34 @@ fn desk(words: &Value) -> bool {
     fitting(&words) && run(Command::new("lwk").args(&words))
 }
 
+/// The same for his brain, which wants to know how it went.
+pub fn tell_desk(words: &[&str]) -> Result<String, String> {
+    if !fitting(words) {
+        return Err("The desktop has no such words. Use \"list\" to see the switches.".into());
+    }
+    let out = Command::new("lwk").args(words).stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
+    let said = String::from_utf8_lossy(if out.status.success() { &out.stdout } else { &out.stderr }).trim().to_string();
+    if out.status.success() { Ok(if said.is_empty() { "Done.".into() } else { said }) } else { Err(said) }
+}
+
+/// Starts an app by its name, as people say it.
+pub fn start(name: &str) -> Result<String, String> {
+    let bare = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+    let (want, all) = (bare(name), apps::installed());
+    if want.is_empty() {
+        return Err("Which app?".into());
+    }
+    let pick = |fits: &dyn Fn(&App) -> bool| all.iter().filter(|a| fits(a)).min_by_key(|a| a.name.len());
+    let found = pick(&|a| bare(&a.name) == want)
+        .or_else(|| pick(&|a| bare(&a.name).starts_with(&want)))
+        .or_else(|| pick(&|a| bare(&a.name).contains(&want) || a.also.split_whitespace().any(|w| bare(w) == want)));
+    match found {
+        Some(app) if app.start() => Ok(format!("{} is opening.", app.name)),
+        Some(app) => Err(format!("{} did not start.", app.name)),
+        None => Err(format!("There is no app called {name}. They can get it in LwkStore: desktop \"store {name}\" opens its page.")),
+    }
+}
+
 fn fitting(words: &[&str]) -> bool {
     match words {
         ["on" | "off", name] => name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'),
@@ -324,8 +352,18 @@ pub fn listed(path: PathBuf) -> Value {
     json!({ "id": shown.len() - 1, "name": name })
 }
 
+/// The same by words, as plain paths.
+pub fn find(words: &str) -> Vec<String> {
+    let words = words.to_lowercase().split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_string());
+    let want = Wanted { words: words.filter(|w| !w.is_empty()).collect(), ..Wanted::default() };
+    if want.words.is_empty() {
+        return Vec::new();
+    }
+    search(&home(), &want, Duration::from_secs(12)).into_iter().map(|f| f.1.display().to_string()).collect()
+}
+
 /// Documents and pictures open. Anything that could run is only shown in its folder.
-fn harmless(path: &Path) -> bool {
+pub fn harmless(path: &Path) -> bool {
     const KINDS: [&str; 32] = [
         "pdf", "txt", "md", "csv", "doc", "docx", "ppt", "pptx", "xls", "xlsx", "odt", "rtf", "epub", "png", "jpg", "jpeg", "gif", "webp",
         "bmp", "heic", "mp4", "mov", "mkv", "webm", "avi", "mp3", "wav", "m4a", "flac", "ogg", "opus", "zip",
@@ -429,9 +467,22 @@ fn marked() -> Option<String> {
     said("wl-paste", &["--primary", "--no-newline", "--type", "text"]).map(|t| t.chars().take(20_000).collect())
 }
 
+pub const TERMINALS: [&str; 9] = ["foot", "konsole", "terminal", "kitty", "alacritty", "wezterm", "ghostty", "ptyxis", "xterm"];
+
+/// The same, but what was copied before is still there afterwards.
+pub fn put_back(text: &str) -> bool {
+    let before = copied();
+    let done = put(text);
+    if let Some(before) = before {
+        // The app has to fetch it first.
+        std::thread::sleep(Duration::from_millis(500));
+        copy(&before);
+    }
+    done
+}
+
 /// Types something into the app in front, by pasting it.
 pub fn put(text: &str) -> bool {
-    const TERMINALS: [&str; 9] = ["foot", "konsole", "terminal", "kitty", "alacritty", "wezterm", "ghostty", "ptyxis", "xterm"];
     let all: Value = said("lwk", &["windows"]).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     let front = all.as_array().into_iter().flatten().find(|w| w["front"] == true).and_then(|w| w["app"].as_str()).map(str::to_lowercase);
     let Some(app) = front else {

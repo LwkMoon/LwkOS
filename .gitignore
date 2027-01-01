@@ -7,3 +7,4 @@
 /settings/target/
 /ask/target/
 /files/target/
+__pycache__/

@@ -34,6 +34,11 @@ type Waiting = HashMap<u64, Sender<Option<bool>>>;
 /// Cards that nobody has answered yet.
 static DESK: LazyLock<Mutex<Waiting>> = LazyLock::new(Mutex::default);
 
+/// Does another Claude Code wait for a yes?
+pub fn asking() -> bool {
+    !desk().is_empty()
+}
+
 fn desk() -> MutexGuard<'static, Waiting> {
     DESK.lock().unwrap_or_else(PoisonError::into_inner)
 }

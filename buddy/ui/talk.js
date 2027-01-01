@@ -21,7 +21,7 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
   const stamp = () => `${today()} ${new Date().toTimeString().slice(0, 5)}`;
 
   const free = () => settings.mind === 'free';
-  const brain = () => (free() ? { model: 'free', access: 'none' } : { model: settings.brain, access: settings.access });
+  const brain = () => (free() ? { model: 'free', access: settings.freeAccess ?? 'none' } : { model: settings.brain, access: settings.access });
 
   const talk = {
     open: false,
@@ -118,7 +118,12 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
     /** `shown` can carry a hint for the text box, and a picture you just showed him: { hint, block }. */
     async start(shown = null, quietly = false) {
       pending = shown?.block ? shown : null;
-      if (talk.open) return quietly ? null : input.focus();
+      if (talk.open) {
+        if (quietly) return;
+        // While he used an app, the keys went there.
+        if (!focused) await invoke('take_focus', { on: true });
+        return input.focus();
+      }
       talk.open = true;
       buddy.openChat();
       relayout();
@@ -358,6 +363,14 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
     if (!handed) tagged(touched ? { ...reply, trip: null } : reply);
     told();
     if (reply.action) setTimeout(() => act(reply.action), 500 + reply.text.length * 18);
+  });
+
+  // Somebody took the mouse while he was using it.
+  listen('grabbed', () => {
+    if (!waiting) return;
+    talk.interrupt();
+    buddy.feel(FACES.surprised, 4);
+    speech.say(line('grabbed'), talk.open);
   });
 
   form.addEventListener('submit', (e) => {
