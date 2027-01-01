@@ -485,7 +485,7 @@ function lastSeen() {
 /** Asks once whether you want to be shown around, after you two met and when nothing is going on. */
 let guided = performance.now();
 function guide() {
-  if (!settings.met || settings.tourAsked === tour.offer() || meet.on || tour.on || buddy.quiet || hands.busy || talk.open || menu.screen || speech.active || buddy.state !== 'idle' || performance.now() - guided < 20_000) return;
+  if (!settings.met || settings.tourAsked === tour.offer() || meet.on || tour.on || buddy.quiet || hands.busy || sidekick.asking || talk.open || menu.screen || speech.active || buddy.state !== 'idle' || performance.now() - guided < 20_000) return;
   const ask = tour.offer();
   settings.tourAsked = ask;
   if (ask) hands.show({ pose: { lid: 0.02, mouth: 'cat', tilt: 0.06 }, text: line(ask), done: () => tour.start(ask === 'tourNew' ? 'new' : 'quick') });
@@ -494,7 +494,7 @@ function guide() {
 /** Once a day, when you are there for the first time and he had a moment to look out of the window. */
 function morning() {
   if (settings.brief === false || !settings.met || !isDue(settings.briefed) || performance.now() < 45_000 || buddy.world.idle_ms > 20_000) return;
-  if (meet.on || tour.on || buddy.quiet || buddy.guard || hands.busy || talk.open || menu.screen || speech.active || buddy.state !== 'idle') return;
+  if (meet.on || tour.on || buddy.quiet || buddy.guard || hands.busy || sidekick.asking || talk.open || menu.screen || speech.active || buddy.state !== 'idle') return;
   settings.briefed = new Date().toLocaleDateString('en-CA');
   hands.show({ pose: { eyes: 'happy', mouth: 'cat', lhx: -20, lhy: -46 }, text: today() });
 }
