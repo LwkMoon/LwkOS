@@ -41,11 +41,7 @@ pub fn state() -> Value {
         "doing": job.next(),
         "part": job.next().and_then(|p| p.parse::<u8>().ok()),
         // Hours between two copies, or 0 when only you start them.
-        "every": if run(Command::new("systemctl").args(["--user", "is-enabled", "lwk-backup.timer"])).is_ok() {
-            read(folder("XDG_CONFIG_HOME", ".config").join("backup-every")).parse::<u32>().unwrap_or(24)
-        } else {
-            0
-        },
+        "every": read(folder("XDG_CONFIG_HOME", ".config").join("backup-every")).parse::<u32>().unwrap_or(24),
     })
 }
 
