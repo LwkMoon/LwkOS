@@ -69,13 +69,6 @@ pub struct Plan {
     pub name: String,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum No {
-    /// LibreOffice has to be fetched first.
-    Office,
-    Why(String),
-}
-
 macro_rules! all {
     ($($a:expr),* $(,)?) => { vec![$(OsString::from($a)),*] };
 }
@@ -102,8 +95,8 @@ fn cut(wish: &Wish) -> Vec<OsString> {
 }
 
 /// What the files become. `temp` is an empty folder of its own. Only "one" and the archives take more than one.
-pub fn plan(files: &[PathBuf], goal: &str, wish: &Wish, temp: &Path) -> Result<Plan, No> {
-    let first = files.first().ok_or(No::Why("There is no file.".into()))?;
+pub fn plan(files: &[PathBuf], goal: &str, wish: &Wish, temp: &Path) -> Result<Plan, String> {
+    let first = files.first().ok_or("There is no file.")?;
     let name = first.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let stem = stem(&name);
     let (is, from) = (kind(&name), ending(&name));
@@ -195,8 +188,8 @@ fn office_to(way: &str, temp: &Path, file: &Path) -> Step {
     step("soffice", all![place, "--headless", "--norestore", "--convert-to", way, "--outdir", temp.join("made"), file])
 }
 
-fn no(from: &str, goal: &str) -> Result<Plan, No> {
-    Err(No::Why(format!("Nobody knows how to make {goal} out of {from}.")))
+fn no(from: &str, goal: &str) -> Result<Plan, String> {
+    Err(format!("Nobody knows how to make {goal} out of {from}."))
 }
 
 /// The name without its ending, and without both of "moon.tar.gz".
@@ -205,7 +198,7 @@ pub fn stem(name: &str) -> String {
     bare.strip_suffix(".tar").filter(|b| !b.is_empty()).unwrap_or(bare).to_string()
 }
 
-fn pack(files: &[PathBuf], goal: &str, temp: &Path, stem: &str) -> Result<Plan, No> {
+fn pack(files: &[PathBuf], goal: &str, temp: &Path, stem: &str) -> Result<Plan, String> {
     let out = temp.join(format!("out.{goal}"));
     let name = if files.len() == 1 { format!("{stem}.{goal}") } else { format!("{stem} and {} more.{goal}", files.len() - 1) };
     // An archive is opened first: nobody wants a zip with one rar in it.
@@ -238,7 +231,7 @@ fn pack(files: &[PathBuf], goal: &str, temp: &Path, stem: &str) -> Result<Plan, 
     Ok(Plan { steps, made: out, name })
 }
 
-fn picture(file: &Path, goal: &str, wish: &Wish, temp: &Path, stem: &str, from: &str) -> Result<Plan, No> {
+fn picture(file: &Path, goal: &str, wish: &Wish, temp: &Path, stem: &str, from: &str) -> Result<Plan, String> {
     let end = match goal {
         "small" => "jpg",
         // It stays what it was. What phones make is the kind this is about.
@@ -362,7 +355,7 @@ fn ffmpeg(file: &Path, before: &[OsString], after: Vec<OsString>, out: PathBuf) 
     step("ffmpeg", a)
 }
 
-fn video(file: &Path, goal: &str, wish: &Wish, temp: &Path, stem: &str, from: &str) -> Result<Plan, No> {
+fn video(file: &Path, goal: &str, wish: &Wish, temp: &Path, stem: &str, from: &str) -> Result<Plan, String> {
     let (sound_only, end) = match goal {
         "mp3" | "m4a" | "wav" | "flac" => return sound(file, goal, wish, temp, stem, from),
         "small" | "hevc" | "av1" => (false, "mp4"),
@@ -488,7 +481,7 @@ fn video(file: &Path, goal: &str, wish: &Wish, temp: &Path, stem: &str, from: &s
     Ok(Plan { steps: vec![ffmpeg(file, &before, a, out.clone())], made: out, name })
 }
 
-fn sound(file: &Path, goal: &str, wish: &Wish, temp: &Path, stem: &str, from: &str) -> Result<Plan, No> {
+fn sound(file: &Path, goal: &str, wish: &Wish, temp: &Path, stem: &str, from: &str) -> Result<Plan, String> {
     let end = match goal {
         "loud" | "clean" if ["mp3", "m4a", "flac", "opus", "ogg", "wav"].contains(&from) => from,
         "loud" | "clean" => "m4a",
@@ -540,7 +533,7 @@ mod tests {
     use super::*;
     use crate::kinds::goals;
 
-    fn of(file: &str, goal: &str, wish: &Wish) -> Result<Plan, No> {
+    fn of(file: &str, goal: &str, wish: &Wish) -> Result<Plan, String> {
         plan(&[PathBuf::from(format!("/d/{file}"))], goal, wish, Path::new("/t"))
     }
     fn text(p: &Plan) -> String {
@@ -561,7 +554,7 @@ mod tests {
                 assert!(p.made.starts_with("/t") && !p.steps.is_empty() && p.name.starts_with('a'), "{file} {goal} {p:?}");
             }
         }
-        assert!(matches!(of("a.xyz", "mp3", &Wish::default()), Err(No::Why(_))));
+        assert!(matches!(of("a.xyz", "mp3", &Wish::default()), Err(_)));
     }
 
     #[test]

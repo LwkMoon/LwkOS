@@ -1,7 +1,7 @@
 //! Does what the plan says: next to the old file, without ever touching it.
 
 use crate::kinds::{self, Kind, kind};
-use crate::plan::{self, No, Plan, Step, Wish, stem};
+use crate::plan::{self, Plan, Step, Wish, stem};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
@@ -191,10 +191,7 @@ fn turn(job: &Job) -> Result<PathBuf, String> {
     }
     let home = if job.wish.folder.is_absolute() { job.wish.folder.clone() } else { first.parent().unwrap_or(Path::new("/")).to_path_buf() };
     let temp = Temp::new(&home, job.id)?;
-    let plan = plan::plan(&job.files, &job.goal, &job.wish, &temp.0).map_err(|no| match no {
-        No::Office => "It needs LibreOffice, which is not here yet.".to_string(),
-        No::Why(why) => why,
-    })?;
+    let plan = plan::plan(&job.files, &job.goal, &job.wish, &temp.0)?;
     if plan::office(&plan) && !office() {
         return Err("It needs LibreOffice, which is not here yet.".into());
     }
