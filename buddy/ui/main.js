@@ -18,7 +18,7 @@ import { createSkills } from './skills.js';
 import { createStudy } from './study.js';
 import { createNews } from './news.js';
 import { createMeet } from './meet.js';
-import { createTour } from './tour.js';
+import { createTour, find } from './tour.js';
 import { createCheckup } from './checkup.js';
 import { createShortcuts } from './shortcuts.js';
 import { createTranslate } from './translate.js';
@@ -266,7 +266,7 @@ const news = createNews({
 });
 
 const meet = createMeet({ buddy, speech, talk, settings, menu: () => menu, save: () => { lastMenu = ''; syncMenu(); } });
-const tour = createTour({ buddy, speech, talk, settings, menu: () => menu, save: () => { lastMenu = ''; syncMenu(); } });
+const tour = createTour({ buddy, speech, talk, settings, menu: () => menu, save: () => { lastMenu = ''; syncMenu(); }, guide: () => invoke('guide').catch(console.error) });
 const shortcuts = createShortcuts({ buddy, speech, talk, menu: () => menu, hands: () => hands, skills: () => skills, names: NAMES });
 const translate = createTranslate({ buddy, speech, talk, settings, menu: () => menu, save: () => { lastMenu = ''; syncMenu(); } });
 const checkup = createCheckup({ buddy, speech, talk, settings, menu: () => menu, hands: () => hands });
@@ -310,6 +310,8 @@ function choose(payload) {
     effects.add('poof');
     fit();
   } else if (kind === 'brain') { settings.brain = value; if (talk.mind !== 'claude') talk.use('claude'); }
+  else if (kind === 'guide') invoke('guide').catch(console.error);
+  else if (payload === 'mind:local') talk.pick('local');
   else if (kind === 'free' || payload === 'mind:free') talk.pickFree();
   else if (kind === 'claude' || payload === 'mind:claude') talk.pickClaude();
   else if (kind === 'unfree') talk.dropFree();
@@ -333,6 +335,12 @@ function choose(payload) {
   }
   syncMenu();
 }
+/** You read these in the guide. */
+function see(ids) {
+  const seen = (settings.tour ??= { seen: [] }).seen;
+  for (const id of ids ?? []) if (find(id) && !seen.includes(id)) seen.push(id);
+}
+listen('seen', ({ payload }) => { see(payload); syncMenu(); });
 listen('menu', ({ payload }) => { menu.close(true); choose(payload); });
 
 const menu = createMenu({ buddy, state: menuState, choose, relayout: fit, about: () => soul.about(), feet: () => feet, extras: { ...errands.pages, ...aloud.pages, ...skills.pages, ...study.pages, ...news.pages, ...week.pages, ...tell.pages, ...talk.pages, ...tour.pages, ...checkup.pages, ...shortcuts.pages, ...translate.pages, opened: () => { skills.opened(); menu.refresh(); } } });
@@ -543,9 +551,21 @@ async function start() {
   const main = buddy.world.monitors.find((m) => m.full.x === 0 && m.full.y === 0) ?? buddy.world.monitors[0];
   buddy.x = main.work.x + main.work.w * (0.55 + Math.random() * 0.25);
   buddy.y = main.full.y + (TALL + 4) * buddy.k;
+  // The first time there is a whole welcome, with him in it. He himself walks in after it.
+  const hello = settings.met ? null : await invoke('hello').catch((e) => { console.error(e); return null; });
+  if (hello && !hello.skipped) {
+    settings.met = true;
+    see(hello.seen);
+    settings.tourAsked = tour.offer();
+    invoke('save_settings', { settings });
+  }
   if (!settings.met) meet.start();
   fit();
   await invoke('ready');
+  if (hello?.brain) {
+    settings.askedBrain = true;
+    setTimeout(() => choose(`mind:${hello.brain}`), 2600);
+  } else if (hello && !hello.skipped) setTimeout(() => { speech.say(line('meet_done')); speech.slow = true; }, 2600);
   sidekick.start();
   hands.start();
   soul.start();
@@ -563,7 +583,7 @@ async function start() {
     hands.show({ pose: { lid: 0.02, mouth: 'wobble', tilt: -0.08 }, text: `${line('noBrainYet')}\n(poke me to see how)`, done: () => talk.offer() });
   }, 40_000));
   watchDesktop();
-  if (!meet.on) setTimeout(() => { if (!buddy.quiet && !talk.open && !speech.active) speech.say(line(greeting(sense.hour))); }, 1500);
+  if (!meet.on && !(hello && !hello.skipped)) setTimeout(() => { if (!buddy.quiet && !talk.open && !speech.active) speech.say(line(greeting(sense.hour))); }, 1500);
   live();
 }
 

@@ -28,6 +28,8 @@ pub fn call(name: &str, args: &Value) -> Answer {
         "save_settings" => return keep("settings", &args["settings"]),
         "store_load" => stored(text("name")).and_then(load).unwrap_or(Value::Null),
         "store_save" => return keep(stored(text("name")).ok_or("unknown store")?, &args["value"]),
+        "hello" => return crate::hello::show("hello"),
+        "guide" => return crate::hello::show("guide"),
         "version" => json!(env!("CARGO_PKG_VERSION")),
         "health" => health(),
         "volume" => json!(volume()),

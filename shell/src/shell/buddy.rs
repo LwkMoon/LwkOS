@@ -114,7 +114,23 @@ impl Shell {
             here(Rect::new((w as f32 - size.0) / 2.0, 0.0, size.0, size.1), 0.0)
         });
         let top = if self.settings.top_bar { top::HEIGHT as i32 } else { 0 };
-        let now = serde_json::json!({ "screen": [x, y, w, h], "top": top, "dock": dock, "notch": notch }).to_string();
+        // What is open, for the guide: it notices when you did what it asked for.
+        let open = match &self.popup {
+            _ if self.pick.is_some() => Some("shot"),
+            Some(p) => Some(match p.kind {
+                Kind::Launcher => "launcher",
+                Kind::Moon => "moon",
+                Kind::Center | Kind::Nets | Kind::Things => "center",
+                _ => "menu",
+            }),
+            None => None,
+        };
+        let up = self.sunk.to == 0.0;
+        let now = serde_json::json!({
+            "screen": [x, y, w, h], "top": top, "dock": dock, "notch": notch,
+            "open": open, "desk": self.desk, "wide": self.aside, "up": up,
+        });
+        let now = now.to_string();
         if now == self.buddy.told {
             return;
         }

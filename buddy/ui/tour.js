@@ -170,7 +170,7 @@ export function answer(text) {
 }
 
 /** The others are functions, because they are all made at the same time. */
-export function createTour({ buddy, speech, talk, settings, menu, save }) {
+export function createTour({ buddy, speech, talk, settings, menu, save, guide = () => {} }) {
   let stops = [], at = -1, words = '', from = null, clock = Date.now(), since = 0, sent = false;
   const seen = () => (settings.tour ??= { seen: [] }).seen;
 
@@ -236,7 +236,7 @@ export function createTour({ buddy, speech, talk, settings, menu, save }) {
 
     /** Typed or said to him. */
     local(text) {
-      if (/^(?:please )?(?:show me around|give me (?:a|the) tour|start the tour|(?:a |the )?tour)(?: please)?[.!?]*$/i.test(text.trim())) { setTimeout(() => tour.start('all'), 60); return line('tourGo'); }
+      if (/^(?:please )?(?:show me around|give me (?:a|the) tour|start the tour|(?:a |the )?tour)(?: please)?[.!?]*$/i.test(text.trim())) { setTimeout(guide, 60); return line('tourGo'); }
       const s = answer(text);
       return s && s.say.replace(/\npoke me.*$/, '');
     },
@@ -271,6 +271,7 @@ export function createTour({ buddy, speech, talk, settings, menu, save }) {
         const left = tour.fresh, all = STOPS.length;
         return ['Show me around', [
           tour.on ? group(row('bye', 'Stop the tour', act('tour:stop'))) : null,
+          group(row('book', 'The guide', act('guide'), { side: 'with a search' })),
           group(
             row('go', 'The quick tour', act('tour:quick'), { side: `${route('quick').length} stops` }),
             row('book', 'Everything', act('tour:all'), { side: `${all} stops` }),

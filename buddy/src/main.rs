@@ -10,6 +10,7 @@ mod ears;
 mod fingers;
 mod gemini;
 mod hands;
+mod hello;
 mod load;
 mod mail;
 mod mouth;
@@ -56,7 +57,7 @@ macro_rules! page {
 }
 
 /// He carries his page with him.
-static PAGE: [(&str, &[u8]); 49] = page![
+static PAGE: [(&str, &[u8]); 53] = page![
     "aloud.js",
     "apps.js",
     "brain.js",
@@ -73,7 +74,11 @@ static PAGE: [(&str, &[u8]); 49] = page![
     "fx.js",
     "games.js",
     "gif.js",
+    "guide.js",
     "hands.js",
+    "hello.css",
+    "hello.html",
+    "hello.js",
     "host.js",
     "index.html",
     "life.js",
@@ -139,6 +144,9 @@ fn main() {
     let word = std::env::args().skip(1).collect::<Vec<_>>().join(" ");
     if word.starts_with("hook") {
         return work::hook(word == "hook ask");
+    }
+    if hello::is(&word) {
+        return hello::run(&word);
     }
     if word == "mcp" {
         return reach::mcp();
@@ -219,6 +227,8 @@ fn hear(word: &str) {
         }
         // Another app hands him a file, as if you had dropped it on him.
         word if word.starts_with("take /") => tell("drag-drop", &json!({ "paths": [&word[5..]] })),
+        // You read on in the guide, which is a program of its own.
+        word if word.starts_with("seen ") => tell("seen", &json!(word[5..].split(',').collect::<Vec<_>>())),
         word => tell("menu", &json!(word)),
     }
 }
@@ -292,7 +302,7 @@ fn serve(request: &URISchemeRequest) {
 
 /// His menu and his bubble are in the color that was picked. He himself stays as he is.
 fn worn(name: &str, bytes: &'static [u8]) -> glib::Bytes {
-    let accent = tint::chosen().filter(|_| ["menu.css", "index.html"].contains(&name));
+    let accent = tint::chosen().filter(|_| ["menu.css", "index.html", "hello.css"].contains(&name));
     match (accent, std::str::from_utf8(bytes)) {
         (Some(accent), Ok(text)) => glib::Bytes::from_owned(tint::dress(text, accent).into_bytes()),
         _ => glib::Bytes::from_static(bytes),
