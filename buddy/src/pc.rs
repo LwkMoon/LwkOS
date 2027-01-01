@@ -354,7 +354,8 @@ pub fn listed(path: PathBuf) -> Value {
 
 /// The same by words, as plain paths.
 pub fn find(words: &str) -> Vec<String> {
-    let words = words.to_lowercase().split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_string());
+    let low = words.to_lowercase();
+    let words = low.split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_string());
     let want = Wanted { words: words.filter(|w| !w.is_empty()).collect(), ..Wanted::default() };
     if want.words.is_empty() {
         return Vec::new();

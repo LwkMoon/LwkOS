@@ -136,7 +136,7 @@ impl Ear {
                 continue;
             }
             for window in self.children(&app) {
-                if self.state(&window) >> ACTIVE & 1 == 1 {
+                if (self.state(&window) >> ACTIVE) & 1 == 1 {
                     return Some(window);
                 }
                 if second.is_none() && !title.is_empty() && self.name(&window) == tidy(title, 120) {
@@ -155,7 +155,7 @@ fn tidy(text: &str, most: usize) -> String {
 }
 
 fn has(state: u64, bit: u32) -> bool {
-    state >> bit & 1 == 1
+    (state >> bit) & 1 == 1
 }
 
 struct Walk<'a> {
@@ -291,7 +291,7 @@ mod tests {
 
     #[test]
     fn reads_the_bits() {
-        let state = 1 << SHOWING | 1 << CHECKED;
+        let state = (1 << SHOWING) | (1 << CHECKED);
         assert!(has(state, SHOWING) && has(state, CHECKED) && !has(state, ACTIVE));
     }
 
