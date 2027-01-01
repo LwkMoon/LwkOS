@@ -6,6 +6,8 @@ use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::thread;
+use std::time::Duration;
 
 struct Afar {
     name: &'static str,
@@ -235,18 +237,19 @@ pub fn get(id: &str, tell: &dyn Fn(f64, Option<u32>) -> bool) -> Result<(), Stri
         }
         fs::rename(&part, &file).map_err(|e| e.to_string())?;
     }
-    open(Command::new("lwkask").arg("open").arg(&file), tell)?;
-    if entries().join(a.entry).is_file() { Ok(()) } else { Err("It was not installed.".into()) }
+    let there = || entries().join(a.entry).is_file();
+    open(Command::new("lwkask").arg("open").arg(&file), tell, &there)?;
+    if there() { Ok(()) } else { Err("It was not installed.".into()) }
 }
 
 /// Takes it off again, in the way of Windows or Android.
 pub fn remove(id: &str, tell: &dyn Fn(f64, Option<u32>) -> bool) -> Result<(), String> {
     let a = find(id).ok_or("no such app")?;
     if windows(a) {
-        open(Command::new("lwkask").arg("remove"), tell)?;
+        open(Command::new("lwkask").arg("remove"), tell, &|| false)?;
     } else {
         let app = a.entry.trim_start_matches("waydroid.").trim_end_matches(".desktop");
-        open(Command::new("waydroid").args(["app", "remove", app]), tell)?;
+        open(Command::new("waydroid").args(["app", "remove", app]), tell, &|| false)?;
         let _ = fs::remove_file(entries().join(a.entry));
     }
     if entries().join(a.entry).is_file() {
@@ -256,12 +259,20 @@ pub fn remove(id: &str, tell: &dyn Fn(f64, Option<u32>) -> bool) -> Result<(), S
     }
 }
 
-fn open(c: &mut Command, tell: &dyn Fn(f64, Option<u32>) -> bool) -> Result<(), String> {
+/// Waits for its end, or until it is `there`: some installers start what they installed.
+fn open(c: &mut Command, tell: &dyn Fn(f64, Option<u32>) -> bool, there: &dyn Fn() -> bool) -> Result<(), String> {
+    let had = there();
     let mut child = c.stdin(Stdio::null()).stdout(Stdio::null()).spawn().map_err(|e| e.to_string())?;
     tell(99.0, Some(child.id()));
-    let end = child.wait().map(drop).map_err(|e| e.to_string());
+    while child.try_wait().map_err(|e| e.to_string())?.is_none() {
+        if !had && there() {
+            thread::spawn(move || child.wait());
+            break;
+        }
+        thread::sleep(Duration::from_millis(500));
+    }
     tell(99.0, None);
-    end
+    Ok(())
 }
 
 #[cfg(test)]

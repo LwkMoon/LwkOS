@@ -460,6 +460,13 @@ pub fn to_phone(files: Vec<PathBuf>) {
     super::apps::start(Command::new("lwk").args(["phone", "send"]).args(files));
 }
 
+/// Whether the desktop opens a ring for files that are dragged with Ctrl. It does, unless it was switched off.
+pub fn ring() -> bool {
+    let dir = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));
+    let said = dir.and_then(|d| std::fs::read_to_string(d.join("lwkos/settings.json")).ok()).unwrap_or_default();
+    Path::new("/usr/bin/lwkturn").exists() && !said.split_whitespace().collect::<String>().contains("\"ring\":false")
+}
+
 pub fn can_send() -> bool {
     Path::new("/usr/libexec/lwk-near").exists()
 }

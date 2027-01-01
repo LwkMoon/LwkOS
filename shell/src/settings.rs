@@ -1041,7 +1041,9 @@ pub fn command(args: &[String]) -> i32 {
             };
         }
         // Files that become other files, papers and games.
-        [app @ ("turn" | "paper" | "play"), ref what @ ..] => {
+        // "play" is the key that plays your music.
+        [app @ ("turn" | "paper" | "games"), ref what @ ..] => {
+            let app = if app == "games" { "play" } else { app };
             return i32::from(!apps::run(Command::new(format!("lwk{app}")).args(what)));
         }
         ["settings", ref what @ ..] => {

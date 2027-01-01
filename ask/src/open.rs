@@ -187,17 +187,30 @@ pub fn trust(file: &Path) {
 fn wine(file: &Path) -> ! {
     let folder = file.parent().unwrap_or(Path::new("/"));
     let own = format!("--filesystem={}", folder.display());
-    let mut c = flatpak(&["run", "--user", &own, WINE]);
+    let mut c = flatpak(&["run", "--user", &own, "--command=sh", WINE, "-c", STAY, "sh"]);
     if file.extension().is_some_and(|e| e.eq_ignore_ascii_case("msi")) {
         c.args(["msiexec", "/i"]);
     } else {
         c.args(["start", "/wait", "/unix"]);
     }
     // Wine talks a lot about what it does not know. Nobody reads that.
-    let end = c.arg(file).env("WINEDEBUG", "-all").status();
+    let end = c.arg(file).env("WINEDEBUG", "-all").spawn().and_then(|mut c| {
+        // What was installed is in the launcher as soon as Wine knows it, also if the program goes on.
+        loop {
+            if let Some(end) = c.try_wait()? {
+                return Ok(end);
+            }
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            shortcuts();
+        }
+    });
     shortcuts();
     exit(if end.is_ok_and(|e| e.success()) { 0 } else { 3 })
 }
+
+/// An installer is often gone before Wine has written down what is new, or it starts the program at
+/// its end. All of that would go with the box, so the box stays until nobody is left in it.
+const STAY: &str = "wine \"$@\"; end=$?; wineserver -w; exit $end";
 
 /// The list of Windows's own programs, where they are taken off again.
 pub fn remove() -> ! {

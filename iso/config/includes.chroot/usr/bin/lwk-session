@@ -7,6 +7,8 @@ export XCURSOR_THEME=breeze_cursors XCURSOR_SIZE=24
 # Apps from LwkStore are found like all others.
 export XDG_DATA_DIRS="$HOME/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 mkdir -p "$XDG_CONFIG_HOME/lwkos"
+# The window manager already wakes some helpers, and those want to know which desktop this is.
+dbus-update-activation-environment --systemd XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_DATA_DIRS || true
 xdg-user-dirs-update || true
 # The shortcuts are only read from the home folder, never from /etc.
 [ -e "$XDG_CONFIG_HOME/kglobalshortcutsrc" ] || cp /usr/share/lwkos/kglobalshortcutsrc "$XDG_CONFIG_HOME/"

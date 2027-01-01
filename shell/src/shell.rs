@@ -906,7 +906,8 @@ impl Shell {
         if let Some(app) = self.shelf.apps.iter().find(|a| a.id == key) {
             return app.name.clone();
         }
-        // "org.kde.kate" is better known as Kate.
+        // "org.kde.kate" is better known as Kate, and "winword.exe" as Winword.
+        let key = key.strip_suffix(".exe").unwrap_or(key);
         let short = key.rsplit('.').next().unwrap_or(key);
         short.chars().take(1).flat_map(char::to_uppercase).chain(short.chars().skip(1)).collect()
     }

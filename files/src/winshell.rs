@@ -60,6 +60,10 @@ pub fn has_phone() -> bool {
 
 pub fn to_phone(_files: Vec<PathBuf>) {}
 
+pub fn ring() -> bool {
+    false
+}
+
 pub fn can_send() -> bool {
     false
 }

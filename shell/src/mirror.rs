@@ -3,7 +3,7 @@
 
 use crate::settings;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -171,9 +171,21 @@ fn words(w: &Wire, wish: &Wish) -> Vec<String> {
 pub fn open(serial: Option<&str>, wish: &Wish, say: impl Fn(&str)) -> Result<(), String> {
     let wire = find(serial, &say)?;
     let log = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from).join("lwk-phone.log");
-    let out = fs::File::create(&log).map_err(|e| e.to_string())?;
+    match show(&words(&wire, wish), &log) {
+        // Some phones cannot send their sound, and then all of it ends. The picture works without.
+        Err(_) if wish.sound && fs::read_to_string(&log).is_ok_and(|l| l.contains("audio")) => {
+            let mut quiet = words(&wire, wish);
+            quiet.push("--no-audio".into());
+            show(&quiet, &log)
+        }
+        end => end,
+    }
+}
+
+fn show(words: &[String], log: &Path) -> Result<(), String> {
+    let out = fs::File::create(log).map_err(|e| e.to_string())?;
     let mut child = Command::new("scrcpy")
-        .args(words(&wire, wish))
+        .args(words)
         // So it is a window of the desktop, with the name and the icon of LwkOS.
         .envs([("SDL_VIDEODRIVER", "wayland"), ("SDL_VIDEO_WAYLAND_WMCLASS", "lwkphone")])
         .stdin(Stdio::null())
@@ -185,7 +197,7 @@ pub fn open(serial: Option<&str>, wish: &Wish, say: impl Fn(&str)) -> Result<(),
     for _ in 0..25 {
         sleep(Duration::from_millis(200));
         match child.try_wait() {
-            Ok(Some(end)) if !end.success() => return Err(why(&fs::read_to_string(&log).unwrap_or_default())),
+            Ok(Some(end)) if !end.success() => return Err(why(&fs::read_to_string(log).unwrap_or_default())),
             Ok(Some(_)) => return Ok(()),
             _ => {}
         }

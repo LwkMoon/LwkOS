@@ -3513,7 +3513,8 @@ impl App {
         }
         let inside = ui.ctx().content_rect().shrink(2.0);
         let outside = ui.input(|i| {
-            i.pointer.primary_down() && i.pointer.hover_pos().is_none_or(|p| !inside.contains(p))
+            // With Ctrl, LwkOS opens its ring at the cursor. It can only do that for a drag that it knows of.
+            i.pointer.primary_down() && (i.pointer.hover_pos().is_none_or(|p| !inside.contains(p)) || (i.modifiers.ctrl && winshell::ring()))
         });
         if !outside {
             return;

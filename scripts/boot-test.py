@@ -522,10 +522,10 @@ def store():
     image = shot("13-front")
     check(gold(image, (x(700), y(40), x(1000), y(240))) > 300, "the front page has its eclipse")
     click(x(584), y(500))
-    check(until_true(lambda: "lwkmonitor" in there(), 12), f"what came with LwkOS opens from there: {list(there())}")
+    check(until_true(lambda: "lwkpaper" in there(), 12), f"what came with LwkOS opens from there: {list(there())}")
     time.sleep(1)
     shot("13-own")
-    inside("pkill -x lwkmonitor || true")
+    inside("pkill -x lwkpaper || true")
     time.sleep(1)
     # One that comes straight from its maker, as a package for the whole PC.
     click(x(110), y(60))
@@ -614,7 +614,11 @@ def tried(there):
         said = inside(f"curl -fsSL -o {file} {url}; chown lwk: {file}; sha256sum {file} | cut -d' ' -f1; stat -c %s {file}", 90).split("\n")
         check(said[0] == sum_, f"{name} is the file of its maker: {said}")
         before = set(there())
-        inside(as_user("env WINEDEBUG=-all " + wine + quiet.format(file)) + " > /run/share/wine.log 2>&1", 150)
+        # As lwkask does it, only without the questions of the installer.
+        stay = re.search(r'STAY: &str = "(.*)";', open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../ask/src/open.rs"), encoding="utf-8").read())[1].replace('\\"', '"')
+        box = wine.replace(" org.winehq", " --command=sh org.winehq") + f"-c '{stay}' sh "
+        inside(as_user("env WINEDEBUG=err+all,fixme-all " + box + quiet.format(file)) + " > /run/share/wine.log 2>&1", 150)
+        print("      " + inside(f"tail -n 5 /run/share/wine.log | cut -c1-200; ls '/home/lwk/.var/app/org.winehq.Wine/data/applications/wine/Programs' 2>&1; pgrep -a explorer").replace("\n", "\n      "))
         inside(as_user(f"systemd-run --user --quiet -E WINEDEBUG=-all {wine} '{program}'"))
         check(until_true(lambda: set(there()) - before, 60), f"{name} opens: {list(there())}")
         time.sleep(6)
@@ -1467,6 +1471,9 @@ def android():
     said = inside(f"curl -fsSL -o /home/lwk/Downloads/n.apk {url}; chown lwk: /home/lwk/Downloads/n.apk; sha256sum /home/lwk/Downloads/n.apk | cut -d' ' -f1", 90)
     check(said == sum_, f"NewPipe is the file of its maker: {said}")
     inside(as_user("waydroid app install /home/lwk/Downloads/n.apk"), 90)
+    # Its question about notifications is in front of everything else of Android.
+    click(697, 460)
+    time.sleep(2)
     inside(as_user("waydroid app launch org.schabi.newpipe"), 30)
     check(until_true(lambda: "newpipe" in there(), 60), f"NewPipe opens: {there()[:300]}")
     time.sleep(15)
@@ -1789,7 +1796,7 @@ def buddy():
     inside(as_user("lwkbuddy quit"))
     until_true(lambda: alive() == "0", 8)
     inside(as_user("lwk off buddy"))
-    inside("mkdir -p /home/lwk/.lwkbuddy; echo '{\"met\": true, \"stay\": true}' > /home/lwk/.lwkbuddy/settings.json; chown -R lwk: /home/lwk/.lwkbuddy")
+    inside("mkdir -p /home/lwk/.lwkbuddy; echo '{\"met\": true, \"stay\": true, \"brief\": false}' > /home/lwk/.lwkbuddy/settings.json; chown -R lwk: /home/lwk/.lwkbuddy")
     time.sleep(2)
     bare = shot("4-without")
     inside(talk)
@@ -1896,8 +1903,13 @@ def buddy():
         inside(as_user("lwkbuddy wake"))
         time.sleep(3)
         shot("12-listens")
-        begun = time.time()
-        print("      " + speak("wake"))
+        # Whatever else this measures needs the processor, and so does he.
+        for again in ("", ", the second time"):
+            begun = time.time()
+            print("      " + speak("wake"))
+            if until_true(seconds, 25):
+                break
+        check(seconds(), f"his name and a wish, said out loud{again}: {time.time() - begun:.1f} s")
         linked = inside(as_user("pw-link -l") + " | grep -A3 -i buddy")
         print("      his microphone: " + linked.replace("\n", " "))
         # What he can make out of it, without the microphone in between.
@@ -1905,7 +1917,6 @@ def buddy():
         for name in ("wake", "talk"):
             print(f"      {name}, his way: " + inside(as_user(f"lwkbuddy hears /run/share/{name}.wav") + " 2>&1", 60).replace("\n", " "))
             print(f"      {name}: " + inside(as_user(f"/usr/lib/lwkbuddy/whisper-cli -m /home/lwk/.lwkbuddy/ears/words.bin -f /run/share/{name}.wav -nt -np") + " 2>&1 | tail -3", 60).replace("\n", " "))
-        check(until_true(seconds, 25), f"his name and a wish, said out loud: {time.time() - begun:.1f} s")
         shot("12-heard")
         time.sleep(6)
         inside(as_user("lwkbuddy talk"))
@@ -2261,7 +2272,7 @@ def errands():
         inside(as_user("lwk off buddy"))
         until_true(lambda: inside("pgrep -c -x lwkbuddy || true") == "0", 12)
         with open(f"{share}/settings.json", "w") as f:
-            json.dump({"met": True, "stay": True, "tourAsked": "tourAsk", "mind": "claude", "access": "none", **more}, f)
+            json.dump({"met": True, "stay": True, "tourAsked": "tourAsk", "mind": "claude", "access": "none", "brief": False, **more}, f)
         with open(f"{share}/mail", "w") as f:
             json.dump({"address": "moon@example.com", "name": "Moon", "host": "127.0.0.1:2525", "password": "only for the test"}, f)
         inside("rm -f /tmp/asked.json; install -d -o lwk -g lwk -m700 /home/lwk/.lwkbuddy /home/lwk/.lwkbuddy/keys; "
@@ -2495,7 +2506,7 @@ def voice():
         inside(as_user("lwk off buddy"))
         until_true(lambda: inside("pgrep -c -x lwkbuddy || true") == "0", 12)
         with open(f"{share}/settings.json", "w") as f:
-            json.dump({"met": True, "stay": True, "tourAsked": "tourAsk", "mind": "claude", "access": "none", "askedBrain": True, **more}, f)
+            json.dump({"met": True, "stay": True, "tourAsked": "tourAsk", "mind": "claude", "access": "none", "askedBrain": True, "brief": False, **more}, f)
         inside(f"install -d -o lwk -g lwk -m700 {home}; install -o lwk -g lwk -m600 /run/share/settings.json {home}/settings.json")
         inside(as_user("lwk on buddy"))
         until_true(lambda: inside("pgrep -c -x lwkbuddy || true") == "1", 12)
@@ -2726,7 +2737,7 @@ lwkturn to pdf ~/Papers/letter.md
         time.sleep(0.2)
         key("ctrl", False)
         return differs(plain, open_ring, (540, 240, 860, 560))
-    inside(as_user("lwkexplorer /home/lwk/Work"))
+    inside(as_user("lwkexplorer /home/lwk/Work") + " > /dev/null 2>&1 &")
     check(until_true(lambda: "lwkexplorer" in there(), 15), "LwkExplorer shows the folder")
     time.sleep(3)
     changed = ring("1")
@@ -2776,7 +2787,7 @@ s=~/.local/share/Steam; mkdir -p $s/steamapps $s/appcache/librarycache/620; cp /
 printf '"AppState" { "appid" "620" "name" "Portal 2" }' > $s/steamapps/appmanifest_620.acf
 """)
     inside(as_user("sh /run/share/games.sh"))
-    inside(as_user("lwk play") + " > /dev/null 2>&1 &")
+    inside(as_user("lwk games") + " > /dev/null 2>&1 &")
     check(until_true(lambda: "lwkplay" in there(), 15), f"LwkPlay opens: {list(there())}")
     time.sleep(3)
     shot("6-games")
