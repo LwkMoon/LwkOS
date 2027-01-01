@@ -4,6 +4,7 @@ export const PICKS = [
   ['Play', ['com.valvesoftware.Steam', 'org.prismlauncher.PrismLauncher', 'com.heroicgameslauncher.hgl', 'net.lutris.Lutris', 'org.vinegarhq.Sober', 'com.usebottles.bottles']],
   ['Talk', ['org.telegram.desktop', 'org.signal.Signal', 'us.zoom.Zoom', 'com.slack.Slack', 'com.rtosta.zapzap', 'org.mozilla.Thunderbird']],
   ['Make', ['com.obsproject.Studio', 'org.kde.kdenlive', 'org.blender.Blender', 'org.gimp.GIMP', 'org.kde.krita', 'org.inkscape.Inkscape', 'org.audacityteam.Audacity', 'org.godotengine.Godot']],
+  ['Write software', ['lwk.maker.build-essential', 'com.jetbrains.IntelliJ-IDEA-Community', 'com.google.AndroidStudio', 'io.github.shiftey.Desktop', 'com.getpostman.Postman', 'org.sqlitebrowser.sqlitebrowser']],
   ['Study and work', ['org.libreoffice.LibreOffice', 'org.onlyoffice.desktopeditors', 'md.obsidian.Obsidian', 'net.ankiweb.Anki', 'org.kde.okular', 'com.bitwarden.desktop']],
 ];
 export const LIKED = PICKS.flatMap((p) => p[1]);

@@ -21,8 +21,10 @@ struct Maker {
 }
 
 const BEFORE: &str = "lwk.maker.";
+/// Many packages at once. This one says whether they are there.
+const TOOLS: &str = "build-essential";
 
-const ALL: [Maker; 3] = [
+const ALL: [Maker; 4] = [
     Maker {
         name: "opera-gx-stable",
         called: "Opera GX",
@@ -63,6 +65,21 @@ const ALL: [Maker; 3] = [
         run: "code",
         like: &["com.visualstudio.code"],
     },
+    Maker {
+        name: TOOLS,
+        called: "Developer tools",
+        by: "Debian",
+        summary: "Everything to write software, at once",
+        about: &[
+            "Git and GitHub's gh, C and C++ with CMake and a debugger, Rust through rustup, Node with npm, and Python with pip, venv and pipx. Open shows a terminal.",
+            "It takes about 1.5 GB. Removing it keeps Git, and what Rust keeps in your own folder.",
+        ],
+        kinds: &["Development"],
+        words: &["git", "github", "rust", "cargo", "node", "npm", "python", "pip", "compiler", "gcc", "c++", "programming", "terminal"],
+        site: "https://www.debian.org",
+        run: "foot",
+        like: &[],
+    },
 ];
 
 /// The package behind an id of ours.
@@ -94,7 +111,7 @@ pub fn apps() -> impl Iterator<Item = App> {
         name: m.called.into(),
         summary: m.summary.into(),
         maker: m.by.into(),
-        license: "LicenseRef-proprietary".into(),
+        license: if m.name == TOOLS { "GPL-3.0-or-later" } else { "LicenseRef-proprietary" }.into(),
         words: words(m.words),
         kinds: words(m.kinds),
         about: m.about.iter().map(|a| (false, a.to_string())).collect(),
@@ -118,8 +135,9 @@ fn read(said: &str) -> Vec<Value> {
         let mut part = line.split('\t');
         let (name, state, version) = (part.next()?, part.next()?, part.next()?);
         let size = part.next()?.parse::<f64>().unwrap_or(0.0) * 1024.0 / 1e6;
+        let size = if name == TOOLS { String::new() } else { format!("{size:.1} MB") };
         let maker = ALL.iter().find(|m| m.name == name).filter(|_| state == "installed")?;
-        Some(json!({ "id": format!("{BEFORE}{name}"), "name": maker.called, "version": version, "size": format!("{size:.1} MB") }))
+        Some(json!({ "id": format!("{BEFORE}{name}"), "name": maker.called, "version": version, "size": size }))
     };
     said.lines().filter_map(row).collect()
 }
@@ -132,7 +150,7 @@ mod tests {
     fn only_the_known_ones() {
         assert_eq!(package("lwk.maker.code"), Some("code"));
         assert!(package("lwk.maker.bash").is_none() && package("code").is_none() && command("lwk.maker.x;y").is_none());
-        assert_eq!(apps().count(), 3);
+        assert_eq!(apps().count(), 4);
         assert!(apps().all(|a| crate::work::is_id(&a.id)));
         // The script that runs as root knows the same ones.
         let script = include_str!("../data/lwk-maker");

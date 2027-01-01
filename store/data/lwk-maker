@@ -1,15 +1,32 @@
 #!/bin/sh
 # Apps that come straight from the ones who make them, and not from Flathub.
-# LwkStore calls this through pkexec, so it only knows these three, their own
+# LwkStore calls this through pkexec, so it only knows these, their own
 # sources and their own keys. Anything else is refused.
 #
-# lwk-maker get|remove claude-desktop|code|opera-gx-stable
+# lwk-maker get|remove claude-desktop|code|opera-gx-stable|build-essential
 set -eu
 export LC_ALL=C.UTF-8 PATH=/usr/sbin:/usr/bin:/sbin:/bin DEBIAN_FRONTEND=noninteractive
 umask 022
 [ "$#" -eq 2 ] || exit 2
 
 case $2 in
+    build-essential)
+        # What is needed to write software, all at once and from Debian itself.
+        set -- "$1" git gh build-essential cmake pkg-config gdb rustup nodejs npm python3-venv python3-pip pipx
+        what=$1
+        shift
+        if [ "$what" = remove ]; then
+            # Git is used by other things as well, and so are the parts of Python.
+            exec apt-get -y -q -o APT::Status-Fd=1 remove gh build-essential cmake gdb rustup nodejs npm pipx
+        fi
+        [ "$what" = get ] || exit 2
+        apt-get -qq -o APT::Update::Error-Mode=any update
+        apt-get -y -q --no-install-recommends -o APT::Status-Fd=1 install "$@"
+        # Rust itself belongs to the one who asked. Without internet it says later what to type.
+        who=$(id -nu "${PKEXEC_UID:?}")
+        [ "$who" = root ] || runuser -l "$who" -c 'rustup default stable' >&2 || true
+        exit 0
+        ;;
     claude-desktop)
         key=https://downloads.claude.ai/claude-desktop/key.asc
         print=31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE
