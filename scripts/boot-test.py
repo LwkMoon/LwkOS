@@ -7,7 +7,7 @@ boot-test.py <iso> bios|uefi|direct|screens <folder>
 drive. It fails if the bar never shows up or the screen ignores clicks.
 "screens" is a computer with a TV beside it.
 """
-import base64, json, math, os, re, shutil, socket, struct, subprocess, sys, time, wave
+import base64, json, math, os, re, shutil, socket, struct, subprocess, sys, tarfile, time, urllib.request, wave
 from PIL import Image, ImageChops
 
 iso, mode, out = sys.argv[1:4]
@@ -73,14 +73,35 @@ if INNER:
         lessons = ("Hey buddy, what are you doing right now?", "Open Spotify, and turn the volume down to thirty.", "Yes, send it. No, wait, please don't send it yet.",
                    "Remind me tomorrow morning to call my best friend.", "The moon is up, and I am still awake again.")
         for name, words in (("wake", "Hey buddy. Turn on seconds."), ("talk", "Open terminal."), ("other", "The weather is nice today, and I like my bike."),
-                            *([(f"lesson{i}", words) for i, words in enumerate(lessons)] + [("yes", "Yes, do it."), ("no", "No, don't do it."), ("urdu", "آواز تھوڑی کم کرو، اور کروم کھولو")] if mode == "voice" else [])):
-            subprocess.check_call(["espeak-ng", "-v", "ur" if name == "urdu" else "en-us", "-s", "145", "-w", f"{share}/{name}.wav", words])
+                            *([(f"lesson{i}", words) for i, words in enumerate(lessons)] + [("yes", "Yes, do it."), ("no", "No, don't do it.")] if mode == "voice" else [])):
+            subprocess.check_call(["espeak-ng", "-v", "en-us", "-s", "145", "-w", f"{share}/{name}.wav", words])
             # It starts to play a moment before it reaches the microphone, and the first word must not be lost.
             with wave.open(f"{share}/{name}.wav") as said:
                 how, sound = said.getparams(), said.readframes(said.getnframes())
             with wave.open(f"{share}/{name}.wav", "wb") as said:
                 said.setparams(how)
                 said.writeframes(bytes(how.framerate * 2) + sound)
+    if mode == "voice":
+        # The robot above talks no Urdu that anybody would understand, so this is a person. From
+        # the FLEURS recordings (CC BY 4.0). They come as one large pack, and only its start is read.
+        at = "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ur_pk/"
+        with urllib.request.urlopen(at + "test.tsv", timeout=60) as f:
+            lines = {row[1]: row[2] for row in (line.split("\t") for line in f.read().decode().splitlines())}
+        with urllib.request.urlopen(at + "audio/test.tar.gz", timeout=60) as f, tarfile.open(fileobj=f, mode="r|gz") as pack:
+            for one in pack:
+                name = os.path.basename(one.name)
+                if name not in lines or not 3 < one.size / 64000 < 12 and not 3 < one.size / 32000 < 12:
+                    continue
+                raw = pack.extractfile(one).read()
+                begin, form, bits = raw.index(b"data") + 8, int.from_bytes(raw[20:22], "little"), int.from_bytes(raw[34:36], "little")
+                real = bits == 32 or form == 3
+                sound = [v[0] for v in struct.iter_unpack("<f" if real else "<h", raw[begin:begin + (len(raw) - begin) // (bits // 8) * (bits // 8)])]
+                top = max(map(abs, sound))
+                with wave.open(f"{share}/urdu.wav", "wb") as said:
+                    said.setparams((1, 2, 16000, 0, "NONE", ""))
+                    said.writeframes(bytes(16000) + b"".join(struct.pack("<h", int(v / top * 16000)) for v in sound) + bytes(16000))
+                print(f"      in Urdu somebody says: {lines[name]}")
+                break
     Image.radial_gradient("L").resize((300, 300)).convert("RGB").save(f"{share}/cover.png")
     swipe = os.path.join(os.path.dirname(os.path.abspath(__file__)), "swipe.c")
     subprocess.run(["gcc", "-O1", "-static", "-o", f"{share}/swipe", swipe], check=True)
@@ -2423,7 +2444,7 @@ def voice():
     # Urdu, in the letters people text with. English still is English.
     inside(as_user("lwkbuddy urdu"))
     check(until_true(lambda: size("ears/urdu.tzf") not in ("", "0"), 90), "his Urdu ears arrive")
-    for name, good in (("urdu", r"kam kar"), ("wake", r"second")):
+    for name, good in (("urdu", r"\b(hai|hain|ke|ki|ka|mein|se|ko|aur)\b.*\b(hai|hain|ke|ki|ka|mein|se|ko|aur|ne|ye|wo)\b"), ("wake", r"second")):
         said = re.search(r'quick again: Some\("(.*)"\) in (\d+) ms', inside(as_user(f"lwkbuddy hears /run/share/{name}.wav") + " 2>&1", 60))
         print(f"      {name}: {said and said[0]}")
         check(bool(said) and said[1].isascii() and bool(re.search(good, said[1].lower())), f"he understands {name} while both are on")

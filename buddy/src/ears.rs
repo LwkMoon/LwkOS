@@ -333,12 +333,15 @@ fn answers(text: &str) -> Option<bool> {
         "ruk jao",
         "never mind",
     ];
-    if yes.contains(&text) {
-        Some(true)
-    } else if no.contains(&text) {
-        Some(false)
-    } else {
-        None
+    // "No, don't do it" is two of them in a row, as long as both mean the same.
+    let twice = |all: &[&str]| {
+        all.contains(&text)
+            || all.iter().any(|a| text.strip_prefix(a).is_some_and(|rest| rest.starts_with(' ') && all.contains(&rest.trim())))
+    };
+    match (twice(&yes), twice(&no)) {
+        (true, false) => Some(true),
+        (false, true) => Some(false),
+        _ => None,
     }
 }
 

@@ -391,10 +391,16 @@ fn call(id: u64, name: &str, args: &Value) {
                 if on {
                     reach::remember();
                 }
-                glib::idle_add_once(move || keyboard(on, round, move || answer(id, &Ok(Value::Null))));
-                if !on {
-                    reach::give_back(|| ROUND.load(Ordering::Relaxed) == round);
+                let done = move || answer(id, &Ok(Value::Null));
+                if on {
+                    glib::idle_add_once(move || keyboard(true, round, done));
+                    return;
                 }
+                glib::idle_add_once(move || keyboard(false, round, || {}));
+                // Whoever goes on to something else waits until your window has it back. On another
+                // desktop, this would bring you home in the middle of his work.
+                reach::give_back(|| ROUND.load(Ordering::Relaxed) == round);
+                glib::idle_add_once(done);
             });
         }
         "goodnight" => {
