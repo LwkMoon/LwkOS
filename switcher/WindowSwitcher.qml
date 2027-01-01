@@ -65,7 +65,8 @@ KWin.TabBoxSwitcher {
         /// The one that is chosen.
         readonly property Item chosen: tiles.count > 0 ? tiles.itemAt(tabBox.currentIndex) : null
 
-        visible: tabBox.visible
+        // Without any window there is nothing to pick.
+        visible: tabBox.visible && tiles.count > 0
         flags: Qt.FramelessWindowHint | Qt.BypassWindowManagerHint
         color: "transparent"
         width: Math.round(Math.max(260, count * (side + gap) - gap + 36) + 2 * glow)

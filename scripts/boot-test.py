@@ -192,6 +192,13 @@ def chord(*names):
     qmp("send-key", keys=[{"type": "qcode", "data": n} for n in names])
     time.sleep(1.2)
 
+def key(name, down):
+    """Holds a key, or lets it go."""
+    qmp("input-send-event", events=[{"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": name}}}])
+
+def blue(image, box):
+    return sum(1 for r, g, b in image.crop(box).getdata() if b > 190 and r < 170 and b - r > 60)
+
 def gold(image, box):
     return sum(1 for r, g, b in image.crop(box).getdata() if r > 190 and 110 < g < 225 and b < 160 and r - b > 70)
 
@@ -504,6 +511,14 @@ def store():
     check(until_true(lambda: any("opera" in w.lower() for w in there()), 60), f"and opens: {list(there())}")
     time.sleep(12)
     shot("18-opera-open")
+    # The same icons in the style of LwkOS, in the dock and in the launcher.
+    inside(as_user("lwk icons theme"))
+    time.sleep(3)
+    keys("meta_l")
+    time.sleep(2)
+    shot("19-icons-theme")
+    keys("esc")
+    inside(as_user("lwk icons original"))
     print("      " + inside("ps -eo rss,pcpu,args --sort=-rss | head -6 | cut -c1-150").replace("\n", "\n      "))
     check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
 
@@ -597,8 +612,6 @@ say over
 
 def looks():
     """Colors, icons, and a wallpaper that lives."""
-    def blue(image, box):
-        return sum(1 for r, g, b in image.crop(box).getdata() if b > 190 and r < 170 and b - r > 60)
     def busy(seconds=8):
         """How much of one processor the desktop takes."""
         ticks = lambda: int(inside("awk '{print $14 + $15 + $16 + $17}' /proc/$(pgrep -x lwkshell)/stat") or 0)
@@ -679,9 +692,18 @@ def looks():
     shot("11-settings")
     vault()
     drive()
+    # Nothing is open now, so the switcher has nothing to show. Then there are two.
+    key("meta_l", True)
+    keys("tab")
+    time.sleep(1)
+    shot("11-nothing-to-switch")
+    key("meta_l", False)
+    inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot") + " > /dev/null 2>&1 &")
+    time.sleep(2)
+    inside(as_user("systemd-run --user --quiet lwksettings look"))
+    time.sleep(5)
     for name, chord_keys in (("12-switcher", ["meta_l", "tab"]), ("13-glance", ["ctrl", "up"])):
         if name == "12-switcher":
-            key = lambda k, down: qmp("input-send-event", events=[{"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": k}}}])
             key("meta_l", True)
             key("tab", True)
             key("tab", False)
@@ -789,7 +811,7 @@ def vault():
     inside("loginctl unlock-sessions")
     time.sleep(2)
     image = shot("vault-6-locked")
-    check("lwkvault" in there() and gold(image, (at["x"], at["y"], at["x"] + at["width"], at["y"] + at["height"])) > 3000, "it locks itself together with the screen")
+    check("lwkvault" in there() and blue(image, (at["x"], at["y"], at["x"] + at["width"], at["y"] + at["height"])) > 3000, "it locks itself together with the screen")
     inside("pkill -x lwkvault")
     print("      " + inside("journalctl -b --no-pager | grep -i vault | tail -8").replace("\n", "\n      "))
 

@@ -332,8 +332,9 @@ const again = () => el('button', { cls: 'act', 'data-key': 'restart', onclick: (
 
 // While something is installed, the page follows it.
 setInterval(async () => {
-  const name = ['updates', 'backups', 'drive'].find((n) => n === place);
-  if (!name || search.value || !known[name] || !$('ask').hidden) return;
+  // Found through the search, it is asked for as well.
+  const name = ['updates', 'backups', 'drive'].find((n) => (search.value ? known[n]?.doing || known[n]?.signing || (n === 'drive' && known[n]) : n === place));
+  if (!name || !known[name] || !$('ask').hidden) return;
   const now = await invoke(name).catch(() => null);
   if (now && JSON.stringify(now) !== JSON.stringify(known[name])) { known[name] = now; draw(); }
 }, 1200);
