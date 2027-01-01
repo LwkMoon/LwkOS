@@ -26,6 +26,8 @@ lwkstore
 lwksettings
 lwkvault
 lwkget
+lwkturn
+lwkpaper
 lwkexplorer
 lwkask
 kwin-wayland

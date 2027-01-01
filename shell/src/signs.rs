@@ -120,6 +120,30 @@ pub fn fetch(c: &mut Canvas, r: Rect, ink: Color) {
     c.line(&[at(-9.0, 10.0), at(9.0, 10.0)], 2.2 * u, ink);
 }
 
+/// Two arrows that run after each other, for LwkTurn.
+pub fn turn(c: &mut Canvas, r: Rect, ink: Color) {
+    let u = r.w / 40.0;
+    for side in [1.0, -1.0] {
+        let at = |dx: f32, dy: f32| (r.cx() + dx * side * u, r.cy() + dy * side * u);
+        let bow: Vec<(f32, f32)> =
+            (0..=12).map(|i| (195.0 + i as f32 * 11.5_f32).to_radians()).map(|a| at(9.5 * a.cos(), 9.5 * a.sin())).collect();
+        c.line(&bow, 2.2 * u, ink);
+        c.line(&[at(9.6, -10.5), at(9.2, -4.2), at(3.0, -4.6)], 2.2 * u, ink);
+    }
+}
+
+/// A sheet with a signature on it, for LwkPaper.
+pub fn paper(c: &mut Canvas, r: Rect, ink: Color, pen: Color) {
+    let u = r.w / 40.0;
+    let at = |dx: f32, dy: f32| (r.cx() + dx * u, r.cy() + dy * u);
+    c.line(
+        &[at(2.0, -11.5), at(-8.5, -11.5), at(-8.5, 11.5), at(8.5, 11.5), at(8.5, -5.0), at(2.0, -11.5), at(2.0, -5.0), at(8.5, -5.0)],
+        2.2 * u,
+        ink,
+    );
+    c.line(&[at(-4.5, 5.5), at(-2.6, 1.0), at(-0.8, 0.2), at(-0.6, 4.6), at(1.4, 2.4), at(2.0, 4.8), at(4.5, 4.4)], 1.9 * u, pen);
+}
+
 /// What LwkExplorer looks like: a fast folder.
 pub fn files(c: &mut Canvas, r: Rect, ink: Color) {
     let u = r.w / 40.0;

@@ -29,6 +29,7 @@ export const NAMES = {
   wave: ['moving bars', 'music bars', 'wave'],
   covers: ['album covers', 'covers'],
   clipboard: ['clipboard history', 'clipboard'],
+  ring: ['converter ring', 'file ring', 'ring for files'],
   files: ['shelf', 'file shelf', 'shelf for files'],
   today: ['weather and builds', 'weather in the notch', 'builds in the notch'],
   fahrenheit: ['fahrenheit'],
@@ -75,6 +76,8 @@ export function deskWant(t) {
   }
   if (/^(?:open |show )?(?:the )?(?:lwk|app) ?store$/.test(t)) return act('done', 'store', '');
   if ((m = t.match(/^(?:install|download) (?:the )?(?:app )?(.{2,40}?)(?: app| for me)?$/)) && !/\b(?:file|video|song|movie|update|updates)\b/.test(m[1])) return act('store', 'store', m[1]);
+  if (/^(?:open |show )(?:me )?(?:the |my |a )?(?:lwk ?turn|(?:file )?converter)$|^(?:convert|turn) (?:a|some|my) (?:file|files|picture|pictures|video|song)(?: into something else)?$/.test(t)) return act('done', 'turn');
+  if (/^(?:open |show )(?:me )?(?:the |my |a )?(?:lwk ?paper|pdf (?:editor|reader))$|^(?:edit|sign|fill in|fill out|merge|split|open) (?:a|my|some|this) pdfs?$/.test(t)) return act('done', 'paper');
   if (/^(?:open |show )(?:me )?(?:the |my )?(?:lwk ?get|downloader|download manager)$/.test(t)) return act('done', 'get');
   if (/^lock(?: (?:the |my |this )?(?:pc|computer|laptop|screen))?$/.test(t)) return act('done', 'lock');
   if (/^(?:turn on |start )?(?:the )?(?:battery saver|power saver|power saving|low power)(?: mode)?(?: on)?$|^save (?:my |the )?(?:battery|power)$/.test(t)) return act('powerQuiet', 'power', 'quiet');

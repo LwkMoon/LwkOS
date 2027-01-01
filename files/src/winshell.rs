@@ -47,6 +47,19 @@ pub fn place_name(_dir: &Path) -> Option<String> {
     None
 }
 
+/// These two are only in LwkOS.
+pub fn can_turn() -> bool {
+    false
+}
+
+pub fn turn(_files: Vec<PathBuf>) {}
+
+pub fn has_phone() -> bool {
+    false
+}
+
+pub fn to_phone(_files: Vec<PathBuf>) {}
+
 /// Windows has its own way for this.
 pub fn has_older(_path: &Path) -> bool {
     false

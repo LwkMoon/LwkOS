@@ -575,6 +575,14 @@ impl App {
             acts.push(Act::Extract(path.clone()));
             ui.close();
         }
+        if !e.is_dir && winshell::can_turn() && menu_item(ui, glyph::REFRESH, "Turn into...", "") {
+            winshell::turn(t.paths_for(idx));
+            ui.close();
+        }
+        if !e.is_dir && winshell::has_phone() && menu_item(ui, glyph::MOVE, "Send to phone", "") {
+            winshell::to_phone(t.paths_for(idx));
+            ui.close();
+        }
         if !multi && menu_item(ui, glyph::RENAME, "Rename", "F2") {
             acts.push(Act::StartRename(idx));
             ui.close();

@@ -68,6 +68,7 @@ export const PLACES = [
       on('snap', 'Half of the screen at a side, all of it at the top.'),
       on('corners', 'Left shows all windows, right those of one app.'),
       on('stage', 'One app in the middle, the others small on the left.'),
+      on('ring', 'Hold Control while you drag files: a ring opens at the cursor, and you let go on what they should be.'),
       on('pip', 'Picture in picture stays over everything.'),
       on('again', 'The ones that were open when the PC turned off.'),
     ]],

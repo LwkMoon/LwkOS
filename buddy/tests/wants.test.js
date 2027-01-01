@@ -109,6 +109,12 @@ test('downloads what you give him', () => {
   for (const t of ['save that', 'get it', 'what is https://a.de', 'download discord']) assert.notEqual(words(t)?.[0], 'get', t);
 });
 
+test('papers and files that become others', () => {
+  const words = (t) => want(t, NOW)?.words;
+  for (const t of ['open lwkturn', 'open the converter', 'convert a file', 'turn my picture into something else']) assert.deepEqual(words(t), ['turn'], t);
+  for (const t of ['open lwkpaper', 'open the pdf editor', 'sign a pdf', 'edit my pdf', 'merge some pdfs']) assert.deepEqual(words(t), ['paper'], t);
+});
+
 test('the phone, the way people say it', () => {
   const words = (t) => want(t, NOW)?.words?.join(' ');
   for (const t of ['ring my phone', 'find my phone', 'where is my phone?', 'Make my phone ring.']) assert.equal(words(t), 'phone ring', t);

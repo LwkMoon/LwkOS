@@ -1026,6 +1026,10 @@ pub fn command(args: &[String]) -> i32 {
                 l => i32::from(!apps::run(Command::new("lwkget").args(l.split(' ').filter(|w| !w.is_empty())))),
             };
         }
+        // Files that become other files, and papers.
+        [app @ ("turn" | "paper"), ref what @ ..] => {
+            return i32::from(!apps::run(Command::new(if app == "turn" { "lwkturn" } else { "lwkpaper" }).args(what)));
+        }
         ["settings", ref what @ ..] => {
             return i32::from(!apps::run(Command::new("lwksettings").arg(what.join(" "))));
         }

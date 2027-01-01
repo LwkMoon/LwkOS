@@ -129,7 +129,7 @@ fn updates() -> Result<Value, String> {
 /// What comes with LwkOS and is on the front page too.
 fn own(id: &str) -> Option<&'static str> {
     let name = id.strip_prefix("lwk.own.")?;
-    ["lwkget", "lwkvault", "lwkmonitor", "lwkexplorer", "lwksettings"].into_iter().find(|o| *o == name)
+    ["lwkget", "lwkpaper", "lwkturn", "lwkvault", "lwkmonitor", "lwkexplorer", "lwksettings"].into_iter().find(|o| *o == name)
 }
 
 fn call(name: &str, args: &Value) -> Result<Value, String> {

@@ -442,6 +442,24 @@ pub fn same_volume(a: &Path, b: &Path) -> bool {
 /// There is only one file manager here.
 pub fn show_in_explorer(_path: &Path) {}
 
+/// LwkTurn makes other files out of them.
+pub fn can_turn() -> bool {
+    Path::new("/usr/bin/lwkturn").exists()
+}
+
+pub fn turn(files: Vec<PathBuf>) {
+    super::apps::start(Command::new("lwkturn").args(files));
+}
+
+/// A phone that was linked at some time.
+pub fn has_phone() -> bool {
+    std::fs::read_to_string(home().join(".config/kdeconnect/trusted_devices")).is_ok_and(|t| t.contains('['))
+}
+
+pub fn to_phone(files: Vec<PathBuf>) {
+    super::apps::start(Command::new("lwk").args(["phone", "send"]).args(files));
+}
+
 /// LwkOS keeps how your files were, every few hours, if the disk can do that.
 pub fn has_older(path: &Path) -> bool {
     path.strip_prefix("/home").is_ok_and(|rest| rest.components().nth(1).is_some())

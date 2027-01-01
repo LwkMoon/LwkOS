@@ -46,6 +46,6 @@ update-initramfs -u -k all
 sed -i -E 's/^#?(CriticalPowerAction)=.*/\1=PowerOff/; s/^#?(PercentageAction)=.*/\1=2.0/' /etc/UPower/UPower.conf
 grep -q '^CriticalPowerAction=PowerOff' /etc/UPower/UPower.conf
 systemctl enable lwk-update.timer lwk-started.service lwk-history.timer lwk-charge.service
-systemctl --global enable lwk-news.path lwk-backup.timer
+systemctl --global enable lwk-news.path lwk-backup.timer lwk-turn-watch.service
 systemctl enable greetd.service keyd.service lwk-keys.socket nftables.service
 systemctl set-default graphical.target
