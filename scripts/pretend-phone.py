@@ -12,6 +12,10 @@ import json, os, pathlib, socket, ssl, sys, threading, time
 home = pathlib.Path(sys.argv[1])
 ME = "1b2c3d4e5f60718293a4b5c6d7e8f901"
 PORT = 1750
+# KDE Connect does not listen to 127.0.0.1, so it calls from the address in the network.
+with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+    s.connect(("10.255.255.255", 1))
+    HERE = s.getsockname()[0]
 
 def packet(kind, body, **more):
     return (json.dumps({"id": int(time.time() * 1000), "type": kind, "body": body, **more}) + "\n").encode()
@@ -40,7 +44,7 @@ def secure(server):
 def take(port, size, name):
     """The PC offers a file there."""
     got = b""
-    with secure(False).wrap_socket(socket.create_connection(("127.0.0.1", port), 10)) as s:
+    with secure(False).wrap_socket(socket.create_connection((HERE, port), 10)) as s:
         while len(got) < size and (part := s.recv(65536)):
             got += part
     (home / "got").mkdir(exist_ok=True)
@@ -99,8 +103,9 @@ def talk(plain):
 door = socket.create_server(("", PORT))
 door.settimeout(3)
 shout = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+shout.bind((HERE, 0))
 while True:
-    shout.sendto(identity(), ("127.0.0.1", 1716))
+    shout.sendto(identity(), (HERE, 1716))
     try:
         plain, _ = door.accept()
     except TimeoutError:
