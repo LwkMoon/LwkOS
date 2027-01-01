@@ -2,11 +2,16 @@
 //! turns what you say into words on this PC. The sound only is in the memory for
 //! that moment. It is never on a disk and never leaves the computer.
 //!
+//! He starts to work out what you said at the first short pause. If you go on, he
+//! starts over, and if that was all, he already knows.
+//!
 //! For the words that wake him he has to listen all the time. So that is off
 //! until you want it, can rest on battery, and the gold light in the menu bar
 //! shows it. Only when somebody speaks does he try to understand anything.
 
+use crate::load::Thing;
 use crate::pc::{self, folder, said};
+use crate::{mouth, who};
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{Read, Write};
@@ -19,9 +24,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const PROGRAM: &str = "/usr/lib/lwkbuddy/whisper-cli";
-const URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin";
-const SIZE: u64 = 59_721_011;
-const SHA: &str = "4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f";
+const WORDS: Thing = Thing {
+    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin",
+    size: 59_721_011,
+    sha: "4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f",
+};
 /// The kind of thing people say to him, so it picks "disk" over "disc".
 const HINT: &str = "What is eating my disk? Skip this song, volume to 30. Open Chrome.";
 
@@ -38,12 +45,20 @@ static HELD: AtomicBool = AtomicBool::new(false);
 static ALONE: AtomicBool = AtomicBool::new(false);
 /// What you say is typed into the app in front.
 static TYPES: AtomicBool = AtomicBool::new(false);
+/// He learns how your voice sounds.
+static LEARNS: AtomicBool = AtomicBool::new(false);
+/// He was called, so nobody had to touch the PC. Then the voice has to be yours.
+static CALLED: AtomicBool = AtomicBool::new(false);
+/// A question is open, and you may say yes or no to it.
+static ANSWERS: AtomicU64 = AtomicU64::new(0);
 /// It was not meant for him. Forget it.
 static NEVER: AtomicBool = AtomicBool::new(false);
 static LEVEL: AtomicU32 = AtomicU32::new(0);
 
 fn heard(kind: &str, text: &str) {
-    crate::tell_later("heard", json!({ "kind": kind, "text": text }));
+    // A lesson is read from his menu, and nobody waits for an answer.
+    let who = if LEARNS.load(Relaxed) { "lesson" } else { "heard" };
+    crate::tell_later(who, json!({ "kind": kind, "text": text }));
 }
 
 fn model() -> PathBuf {
@@ -51,7 +66,7 @@ fn model() -> PathBuf {
 }
 
 pub fn ready() -> bool {
-    Path::new(PROGRAM).is_file() && fs::metadata(model()).is_ok_and(|m| m.len() == SIZE)
+    Path::new(PROGRAM).is_file() && WORDS.there(&model())
 }
 
 pub fn level() -> f32 {
@@ -65,27 +80,51 @@ pub fn close(forget: bool) {
 
 /// Starts at once. Called again, it ends.
 pub fn open(alone: bool, types: bool) {
+    begin(alone, types, false, false);
+}
+
+/// One sentence, so that he gets to know your voice.
+pub fn learn() {
+    begin(true, false, true, false);
+}
+
+fn begin(alone: bool, types: bool, learns: bool, called: bool) {
     if HELD.swap(true, Relaxed) {
         return close(false);
     }
-    if !ready() {
+    if !ready() && !learns {
         HELD.store(false, Relaxed);
         return heard("deaf", "");
     }
     ALONE.store(alone, Relaxed);
     TYPES.store(types, Relaxed);
+    LEARNS.store(learns, Relaxed);
+    CALLED.store(called, Relaxed);
     NEVER.store(false, Relaxed);
-    crate::tell_later("hold", json!(true));
+    mouth::shut();
+    if !learns {
+        crate::tell_later("hold", json!(true));
+    }
     thread::spawn(|| {
         // Reads the model once while you are still talking, so a slow disk costs no time afterwards.
         thread::spawn(|| fs::File::open(model()).and_then(|mut f| std::io::copy(&mut f, &mut std::io::sink())));
         let tape = record();
         HELD.store(false, Relaxed);
         LEVEL.store(0, Relaxed);
-        crate::tell_later("hold", json!(false));
+        if !LEARNS.load(Relaxed) {
+            crate::tell_later("hold", json!(false));
+        }
         match tape {
             _ if NEVER.load(Relaxed) => heard("never", ""),
-            Some(tape) if has_voice(&tape) => match understand(&louder(&tape), HINT) {
+            None => heard("nomic", ""),
+            Some((tape, _)) if !has_voice(&tape) => heard("silence", ""),
+            Some((tape, _)) if LEARNS.load(Relaxed) => {
+                let mine = trim(&tape);
+                let well = if mine.len() < 32_000 { Err("short") } else { who::learn(mine) };
+                heard("learned", &well.map_or_else(str::to_string, |n| n.to_string()));
+            }
+            Some((tape, _)) if CALLED.load(Relaxed) && who::you(trim(&tape)) == Some(false) => heard("never", ""),
+            Some((tape, early)) => match early.or_else(|| understand(&louder(&tape), HINT)) {
                 Some(text) if text.is_empty() => heard("silence", ""),
                 Some(text) if TYPES.load(Relaxed) => {
                     crate::tell_later("typed", json!(pc::put(&text)));
@@ -93,8 +132,208 @@ pub fn open(alone: bool, types: bool) {
                 Some(text) => heard("words", &text),
                 None => heard("deaf", ""),
             },
-            Some(_) => heard("silence", ""),
-            None => heard("nomic", ""),
+        }
+    });
+}
+
+/// What was said so far, worked out while he still listens.
+#[derive(Default)]
+struct Early(Option<thread::JoinHandle<Option<String>>>);
+
+impl Early {
+    fn begin(&mut self, tape: &[u8], hint: &str) {
+        if self.0.is_none() {
+            let (tape, hint) = (louder(tape), hint.to_string());
+            self.0 = Some(thread::spawn(move || understand(&tape, &hint)));
+        }
+    }
+
+    fn ready(&self) -> bool {
+        self.0.as_ref().is_some_and(thread::JoinHandle::is_finished)
+    }
+
+    fn take(&mut self) -> Option<String> {
+        self.0.take()?.join().ok()?
+    }
+}
+
+/// A short wish that can't go on. Then there is nothing to wait for.
+fn whole(text: &str) -> bool {
+    let text = plain(text);
+    let words: Vec<&str> = text.split(' ').collect();
+    let (Some(first), Some(last)) = (words.first(), words.last()) else { return false };
+    let begins = [
+        "open",
+        "close",
+        "start",
+        "play",
+        "pause",
+        "skip",
+        "next",
+        "previous",
+        "stop",
+        "mute",
+        "unmute",
+        "volume",
+        "louder",
+        "quieter",
+        "brighter",
+        "darker",
+        "brightness",
+        "turn",
+        "lock",
+        "screenshot",
+        "take",
+        "yes",
+        "no",
+        "cancel",
+        "send",
+        "show",
+        "hide",
+    ];
+    let goes_on = [
+        "open",
+        "close",
+        "start",
+        "turn",
+        "volume",
+        "brightness",
+        "on",
+        "off",
+        "the",
+        "a",
+        "my",
+        "to",
+        "and",
+        "in",
+        "with",
+        "for",
+        "take",
+        "show",
+        "hide",
+        "at",
+        "of",
+    ];
+    let alone = ["turn on", "turn off", "volume to", "play the"];
+    // "turn it off" is whole, "turn off" is not.
+    let open = goes_on.contains(last) && !(words.len() > 2 && matches!(*last, "on" | "off"));
+    words.len() <= 6 && begins.contains(first) && !open && !alone.contains(&text.as_str())
+}
+
+/// Without the silence before and after.
+fn trim(sound: &[u8]) -> &[u8] {
+    const PART: usize = 960;
+    let parts: Vec<f32> = sound.chunks_exact(PART).map(volume).collect();
+    let mut sorted = parts.clone();
+    sorted.sort_by(f32::total_cmp);
+    let Some(floor) = sorted.get(sorted.len() / 5) else { return sound };
+    let line = (floor * 2.5).max(QUIET);
+    let (Some(a), Some(b)) = (parts.iter().position(|v| *v > line), parts.iter().rposition(|v| *v > line)) else { return sound };
+    &sound[a.saturating_sub(2) * PART..((b + 3) * PART).min(sound.len())]
+}
+
+// ---- Yes and no ------------------------------------------------------------------
+
+/// What an answer to a question means. Anything else is no answer.
+fn answers(text: &str) -> Option<bool> {
+    let text = plain(text);
+    let text = text.strip_suffix(" please").unwrap_or(&text);
+    let yes = [
+        "yes",
+        "yeah",
+        "yep",
+        "yup",
+        "sure",
+        "yes send it",
+        "yes do it",
+        "send it",
+        "do it",
+        "go ahead",
+        "yes go ahead",
+        "okay send it",
+        "ok send it",
+        "okay do it",
+        "ok do it",
+        "yes yes",
+        "yeah send it",
+        "yeah do it",
+        "yes sure",
+        "yes you can",
+        "haan",
+        "han",
+    ];
+    let no = [
+        "no",
+        "nope",
+        "nah",
+        "no no",
+        "don t",
+        "no don t",
+        "don t send it",
+        "don t do it",
+        "no don t send it",
+        "stop",
+        "cancel",
+        "cancel it",
+        "no thanks",
+        "no thank you",
+        "no stop",
+        "leave it",
+        "nahi",
+        "never mind",
+    ];
+    if yes.contains(&text) {
+        Some(true)
+    } else if no.contains(&text) {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// Listens for a yes or a no for as long as the question is open. Only a voice he knows counts.
+pub fn answer(on: bool) {
+    let round = if on && ready() && who::knows() { crate::brain::number() } else { 0 };
+    ANSWERS.store(round, Relaxed);
+    if round == 0 {
+        return;
+    }
+    thread::spawn(move || {
+        let still = || ANSWERS.load(Relaxed) == round;
+        let until = Instant::now() + Duration::from_secs(120);
+        while still() && Instant::now() < until {
+            let Some(mut mic) = Mic::new() else { break };
+            let (mut patience, mut tape, mut quiet, mut spoke) = (Patience::default(), Vec::new(), 0, 0);
+            while still() && Instant::now() < until && !HELD.load(Relaxed) {
+                let Some(bit) = mic.bit() else { break };
+                // What he says himself is no answer.
+                if mouth::talking() {
+                    (tape, quiet, spoke) = (Vec::new(), 0, 0);
+                    continue;
+                }
+                let voice = patience.voice(&bit);
+                tape.extend_from_slice(&bit);
+                (spoke, quiet) = if voice { (spoke + 1, 0) } else { (spoke, quiet + 1) };
+                if spoke == 0 {
+                    let from = tape.len().saturating_sub(BIT * 4);
+                    tape.drain(..from);
+                } else if quiet >= 4 {
+                    let said = std::mem::take(&mut tape);
+                    let long = std::mem::take(&mut spoke);
+                    // Answers are short.
+                    if !(2..=30).contains(&long) {
+                        continue;
+                    }
+                    let Some(text) = understand(&louder(&said), "Yes. No. Yes, send it. No, don't. Yes, do it.") else { continue };
+                    if text.is_empty() || !still() || !who::surely(trim(&said)) {
+                        continue;
+                    }
+                    let what = answers(&text);
+                    crate::tell_later("answer", json!({ "yes": what, "text": text }));
+                }
+            }
+            drop(mic);
+            thread::sleep(Duration::from_millis(300));
         }
     });
 }
@@ -129,26 +368,49 @@ impl Mic {
     }
 }
 
-/// `None`: there is no microphone.
-fn record() -> Option<Vec<u8>> {
+/// What was said, and the words if he knows them already. `None`: there is no microphone.
+fn record() -> Option<(Vec<u8>, Option<String>)> {
     // Without a microphone PipeWire waits for one, and it would never end.
     if said("wpctl", &["inspect", "@DEFAULT_AUDIO_SOURCE@"]).is_none_or(|t| t.trim().is_empty()) {
         return None;
     }
     let (mut mic, start, mut tape, mut patience, mut more) = (Mic::new()?, Instant::now(), Vec::new(), Patience::default(), 3);
+    let (mut early, mut known) = (Early::default(), None);
     // People let go a moment before they finish the last word.
     while more > 0 {
         let bit = mic.bit()?;
         LEVEL.store((volume(&bit) / 32768.0 * 6.0).min(1.0).to_bits(), Relaxed);
         tape.extend_from_slice(&bit);
-        if ALONE.load(Relaxed) && patience.over(&bit) {
-            break;
+        if ALONE.load(Relaxed) {
+            let over = patience.over(&bit);
+            if patience.spoke && !LEARNS.load(Relaxed) {
+                match patience.quiet {
+                    0 => early = Early::default(),
+                    4 => early.begin(&tape, HINT),
+                    _ => {}
+                }
+                // "Skip this song" is all there is to it. Writing down for you is different: people think in between.
+                if patience.quiet >= 4 && !TYPES.load(Relaxed) && early.ready() {
+                    let text = early.take();
+                    if text.as_deref().is_some_and(whole) {
+                        return Some((tape, text));
+                    }
+                    known = text;
+                }
+            }
+            if patience.quiet == 0 {
+                known = None;
+            }
+            if over {
+                let text = known.or_else(|| early.take());
+                return Some((tape, text));
+            }
         }
         if !HELD.load(Relaxed) || start.elapsed() > LONGEST {
             more -= 1;
         }
     }
-    Some(tape)
+    Some((tape, None))
 }
 
 /// Knows when you have finished talking.
@@ -188,7 +450,7 @@ impl Patience {
         }
         self.spoke |= voice;
         self.quiet = if voice { 0 } else { self.quiet + 1 };
-        self.quiet >= if self.spoke { 13 } else { 60 }
+        self.quiet >= if self.spoke { 11 } else { 60 }
     }
 }
 
@@ -448,11 +710,11 @@ fn watch(round: u64, wake: &Wake) {
     let on = || ROUND.load(Relaxed) == round;
     while on() {
         // While he takes something down, or on battery, the microphone is closed.
-        if HELD.load(Relaxed) || !(wake.battery || plugged()) {
+        if HELD.load(Relaxed) || ANSWERS.load(Relaxed) != 0 || !(wake.battery || plugged()) {
             thread::sleep(Duration::from_millis(500));
             continue;
         }
-        follow(&wake.words, || on() && !HELD.load(Relaxed));
+        follow(&wake.words, || on() && !HELD.load(Relaxed) && ANSWERS.load(Relaxed) == 0);
         thread::sleep(Duration::from_millis(300));
     }
 }
@@ -462,13 +724,19 @@ fn follow(words: &str, on: impl Fn() -> bool) {
     let Some(mut mic) = Mic::new() else { return thread::sleep(Duration::from_secs(5)) };
     let (mut patience, mut tape, mut quiet, mut spoke, mut count) = (Patience::default(), Vec::new(), 0, 0, 0u32);
     let hint = format!("{words}, what is playing? {words}. {HINT}");
+    let mut early = Early::default();
     while on() {
         let Some(bit) = mic.bit() else { return };
+        // He does not listen to himself.
+        if mouth::talking() {
+            (tape, quiet, spoke, early) = (Vec::new(), 0, 0, Early::default());
+            continue;
+        }
         let voice = patience.voice(&bit);
         tape.extend_from_slice(&bit);
         count += 1;
         if voice {
-            (spoke, quiet) = (spoke + 1, 0);
+            (spoke, quiet, early) = (spoke + 1, 0, Early::default());
         } else {
             quiet += 1;
         }
@@ -482,22 +750,55 @@ fn follow(words: &str, on: impl Fn() -> bool) {
             }
             continue;
         }
-        let long = tape.len() / BIT;
-        if quiet < 8 && long < 120 {
+        let (long, few) = (tape.len() / BIT, spoke < 3);
+        if quiet < 4 && long < 120 {
             continue;
         }
         // Who talks for twelve seconds without a break is talking to somebody else.
-        let sentence = std::mem::take(&mut tape);
-        let few = std::mem::take(&mut spoke) < 3;
-        quiet = 0;
-        if few || long >= 120 || !has_voice(&sentence) {
+        if few || long >= 120 || !has_voice(&tape) {
+            if quiet >= 8 || long >= 120 {
+                (tape, quiet, spoke, early) = (Vec::new(), 0, 0, Early::default());
+            }
             continue;
         }
-        let Some(rest) = understand(&louder(&sentence), &hint).and_then(|t| called(&t, words)) else { continue };
+        early.begin(&tape, &hint);
+        if !early.ready() {
+            continue;
+        }
+        let rest = early.take().and_then(|t| called(&t, words));
+        // Not for him, or not all of it yet: then he waits whether more comes.
+        let Some(rest) = rest else {
+            (tape, quiet, spoke) = (Vec::new(), 0, 0);
+            continue;
+        };
+        if !rest.is_empty() && quiet < 8 && !whole(&rest) {
+            // He knows the words already. Silence for a moment longer, and they count.
+            let mut more = Vec::new();
+            let mut went_on = false;
+            for _ in quiet..8 {
+                let Some(bit) = mic.bit() else { return };
+                went_on |= patience.voice(&bit);
+                more.extend_from_slice(&bit);
+                if went_on {
+                    break;
+                }
+            }
+            tape.extend(more);
+            if went_on {
+                (quiet, spoke) = (0, spoke + 1);
+                continue;
+            }
+        }
+        let mine = who::you(trim(&tape)) != Some(false);
+        (tape, quiet, spoke) = (Vec::new(), 0, 0);
+        if !mine {
+            crate::tell_later("stranger", Value::Null);
+            continue;
+        }
         if rest.is_empty() {
             drop(mic);
             crate::tell_later("called", json!(""));
-            return open(true, false);
+            return begin(true, false, false, true);
         }
         crate::tell_later("called", json!(rest));
     }
@@ -507,50 +808,10 @@ fn follow(words: &str, on: impl Fn() -> bool) {
 
 /// Downloads it once, when it is asked for, and checks it.
 pub fn get() -> Result<Value, String> {
-    static BUSY: AtomicBool = AtomicBool::new(false);
-    if ready() {
-        return Ok(Value::Null);
-    }
     if !Path::new(PROGRAM).is_file() {
         return Err("the listening program is missing".into());
     }
-    if BUSY.swap(true, Relaxed) {
-        return Err("busy".into());
-    }
-    let done = fetch();
-    BUSY.store(false, Relaxed);
-    done.map(|()| Value::Null)
-}
-
-fn fetch() -> Result<(), String> {
-    let (to, part) = (model(), model().with_extension("part"));
-    fs::create_dir_all(to.parent().ok_or("no folder")?).map_err(|e| e.to_string())?;
-    let mut curl = Command::new("curl")
-        .args(["-fsSL", "--proto", "=https", "--connect-timeout", "20", "--speed-limit", "1000", "--speed-time", "60"])
-        .args(["--max-filesize", &SIZE.to_string(), "-o"])
-        .arg(&part)
-        .args(["--url", URL])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    let fine = loop {
-        match curl.try_wait() {
-            Ok(Some(s)) => break s.success(),
-            Ok(None) => {
-                let got = fs::metadata(&part).map_or(0, |m| m.len());
-                crate::tell_later("ears", json!((got * 100 / SIZE).min(99)));
-                thread::sleep(Duration::from_millis(400));
-            }
-            Err(_) => break false,
-        }
-    };
-    let right = fine && said("sha256sum", &[&part.display().to_string()]).is_some_and(|t| t.starts_with(SHA));
-    if !right {
-        let _ = fs::remove_file(&part);
-        return Err(if fine { "the file is not the one i expected" } else { "download failed" }.into());
-    }
-    fs::rename(&part, &to).map_err(|e| e.to_string())
+    WORDS.fetch(&model(), |p| crate::tell_later("ears", json!(p))).map(|()| Value::Null)
 }
 
 #[cfg(test)]
@@ -605,12 +866,46 @@ mod tests {
             let all: Vec<u8> = parts.iter().flat_map(|(loud, n)| hiss(*loud, *n)).collect();
             all.chunks(BIT).position(|s| p.over(s)).map(|t| t + 1)
         };
-        assert_eq!(play(&[(50, 10), (4000, 20), (50, 30)]), Some(43));
+        assert_eq!(play(&[(50, 10), (4000, 20), (50, 30)]), Some(41));
         assert_eq!(play(&[(50, 100)]), Some(61));
         // A microphone that sends nothing while nobody speaks. The first word counts.
-        assert_eq!(play(&[(0, 12), (4000, 20), (0, 30)]), Some(45));
+        assert_eq!(play(&[(0, 12), (4000, 20), (0, 30)]), Some(43));
         // A pause for breath is not the end.
         assert_eq!(play(&[(50, 5), (4000, 10), (50, 9), (4000, 10), (50, 5)]), None);
+    }
+
+    #[test]
+    fn a_short_wish_needs_no_pause() {
+        for s in ["Skip this song.", "Open Spotify.", "Turn the lights off.", "Volume to 30.", "Yes.", "Take a screenshot"] {
+            assert!(whole(s), "{s}");
+        }
+        for s in [
+            "Open",
+            "Turn on",
+            "Turn off the",
+            "Volume to",
+            "What is eating my disk?",
+            "Send Ali a message that I will be there at nine",
+            "Open the",
+            "and",
+        ] {
+            assert!(!whole(s), "{s}");
+        }
+    }
+
+    #[test]
+    fn yes_is_yes_and_no_is_no() {
+        assert!(["Yes.", "Yes, send it!", "Yeah", "Do it, please.", "Go ahead"].iter().all(|s| answers(s) == Some(true)));
+        assert!(["No.", "No, don't.", "Cancel it", "Stop", "Don't send it."].iter().all(|s| answers(s) == Some(false)));
+        assert!(["", "Yes and then he said no", "I know", "Yesterday", "No, send it to Ali instead"].iter().all(|s| answers(s).is_none()));
+    }
+
+    #[test]
+    fn cuts_the_silence_off() {
+        let all = [hiss(50, 10), hiss(4000, 10), hiss(50, 20)].concat();
+        let cut = trim(&all).len() / BIT;
+        assert!((10..=13).contains(&cut), "{cut}");
+        assert!(trim(&[]).is_empty());
     }
 
     #[test]

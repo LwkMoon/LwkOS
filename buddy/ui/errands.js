@@ -19,7 +19,7 @@ const SCREEN = (q) => `(the picture is their whole screen right now. they asked 
 
 /** How you wrote these before there were more of them. */
 export function settle(settings) {
-  for (const k of ['access', 'freeAccess']) if (['ask', 'full'].includes(settings[k])) settings[k] = 'use';
+  for (const k of ['access', 'freeAccess', 'ownAccess']) if (['ask', 'full'].includes(settings[k])) settings[k] = 'use';
   if (!['each', 'while', 'never'].includes(settings.asks)) settings.asks = 'while';
   if (![1, 5, 15, 30].includes(settings.minutes)) settings.minutes = 5;
   for (const k of ['keepOut', 'careful']) settings[k] = (Array.isArray(settings[k]) ? settings[k] : []).filter((w) => typeof w === 'string' && w.trim());
@@ -30,7 +30,7 @@ export function settle(settings) {
 export const level = (access, asks) => (access === 'use' ? (asks === 'never' ? 'full' : 'ask') : access === 'look' ? 'look' : 'none');
 
 /** `menu` is a function, because they are all made at the same time. */
-export function createErrands({ buddy, speech, talk, settings, menu, save }) {
+export function createErrands({ buddy, speech, talk, settings, menu, save, aloud }) {
   let busyWith = false, people = new People(null), draft = null, busy = false, box = null, wish = null, holding = null, freeTill = 0, problem = '', signing = '';
   const say = (key, fill = {}) => { speech.say(line(key, Math.random, fill), talk.open); speech.slow = true; };
   const mayUse = () => talk.access === 'ask' || talk.access === 'full';
@@ -110,7 +110,7 @@ export function createErrands({ buddy, speech, talk, settings, menu, save }) {
     pages: {
       peek: (_, __, { el, note, menu: m, group, row }) => ['Look at the screen?', [
         note('To answer that he has to see your screen. He takes one picture, and only when you ask about something on it.'),
-        note(talk.free ? 'It goes to Google. On a free key people at Google may look at it, so close what is private first.' : 'It goes to Claude, the way your messages do.'),
+        note({ free: 'It goes to Google. On a free key people at Google may look at it, so close what is private first.', own: 'It goes to the brain you set up yourself.', local: 'His small brain on this PC can\'t see pictures, so this needs another one.' }[talk.mind] ?? 'It goes to Claude, the way your messages do.'),
         el('button', { className: 'next', textContent: 'Yes, when I ask', onclick: () => { settings.peek = true; save(); m.close(); const w = wish; wish = null; if (w?.errand) begin(w.errand, w.text); else if (w) errands.peek(w.text); } }),
         group(row('back', w_no(), () => { settings.peek = false; save(); m.close(); const w = wish; wish = null; if (w?.errand) begin(w.errand, w.text); else say('peekOff'); })),
         note('He never looks while LwkVault is open. You can change this in Habits and settings, What he may do.')]],
@@ -226,6 +226,12 @@ export function createErrands({ buddy, speech, talk, settings, menu, save }) {
     speech.clear();
     buddy.feel(FACES.proud, 4);
     menu().open('draft');
+    const here = () => !!menu().screen && menu().page === 'draft' && !busy;
+    aloud().expect('draft', () => !!menu().screen && menu().page === 'draft', (yes, words) => {
+      if (!here()) return;
+      if (yes) go(true); else if (yes === false) menu().close(); else if (/^(?:make it|shorter|longer|friendlier|add|change)\b/i.test(words)) rewrite(words);
+    });
+    aloud().say(line(aloud().canAnswer ? 'askDraft' : 'draftHere'));
   }
 
   async function rewrite(how) {
@@ -285,7 +291,7 @@ export function createErrands({ buddy, speech, talk, settings, menu, save }) {
     if (!yes && !(await invoke('rules_free'))) return false;
     talk.end();
     menu().open('holding');
-    const off = await new Promise((done) => { const t = setTimeout(() => done(false), HOLD * 1000); holding = () => { clearTimeout(t); done(true); }; });
+    const off = await new Promise((done) => { const t = setTimeout(() => done(false), HOLD * 1000); holding = () => { clearTimeout(t); done(true); }; aloud().expect('holding', () => !!holding, (yes) => { if (yes === false) holding?.(); }); });
     holding = null;
     if (off) { say('errStopped'); menu().open('draft'); return true; }
     menu().close();

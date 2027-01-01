@@ -3,7 +3,7 @@
 //! just shown.
 
 use crate::apps::{self, App};
-use crate::{brain, checkup, disk, ears, hands, mail, parse, work};
+use crate::{brain, checkup, disk, ears, hands, mail, mouth, parse, who, work};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
@@ -64,6 +64,43 @@ pub fn call(name: &str, args: &Value) -> Answer {
         }
         "ears_close" => {
             ears::close(args["forget"].as_bool().unwrap_or(false));
+            Value::Null
+        }
+        "ears_learn" => {
+            ears::learn();
+            Value::Null
+        }
+        "ears_answer" => {
+            ears::answer(args["on"].as_bool().unwrap_or(false));
+            Value::Null
+        }
+        "who_state" => who::state(),
+        "who_get" => return who::get().map(|()| Value::Null),
+        "who_only" => {
+            who::only(args["on"].as_bool().unwrap_or(true));
+            Value::Null
+        }
+        "who_begin" => {
+            who::begin();
+            Value::Null
+        }
+        "who_forget" => {
+            who::forget();
+            Value::Null
+        }
+        "voice_state" => mouth::state(),
+        "voice_get" => return mouth::get(text("which")).map(|()| Value::Null),
+        "voice_forget" => {
+            mouth::forget(text("which"));
+            Value::Null
+        }
+        "voice_warm" => {
+            mouth::warm(args);
+            Value::Null
+        }
+        "voice_say" => json!(mouth::say(args)),
+        "voice_stop" => {
+            mouth::shut();
             Value::Null
         }
         "ears_level" => json!(ears::level()),
@@ -134,7 +171,7 @@ pub fn call(name: &str, args: &Value) -> Answer {
         "trip_start" | "trip_stop" | "translate" | "think" | "dream" | "study_make" | "memory_tidy" | "memory_add" => {
             return brain::call(name, args);
         }
-        name if name.starts_with("mind_") || name.starts_with("free_") => return brain::call(name, args),
+        name if ["mind_", "free_", "other_", "local_"].iter().any(|s| name.starts_with(s)) => return brain::call(name, args),
         name => return Err(format!("{name}: not on LwkOS yet")),
     })
 }

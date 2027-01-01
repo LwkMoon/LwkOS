@@ -10,7 +10,7 @@ import { Work, plain, took } from './work.js';
 const NOTE = { prop: 'note', eyes: 'happy', mouth: 'cat', blush: 0.9, lhx: -14, rhx: 14, lhy: -34, rhy: -34, glow: 1 };
 
 /** `hands` is a function, because the two of them are made at the same time. */
-export function createSidekick({ buddy, speech, talk, relayout, save, hands, settings }) {
+export function createSidekick({ buddy, speech, talk, relayout, save, hands, settings, aloud }) {
   const work = new Work();
   const card = document.querySelector('#ask');
   const [who, detail] = ['#who', 'pre'].map((q) => card.querySelector(q));
@@ -96,12 +96,17 @@ export function createSidekick({ buddy, speech, talk, relayout, save, hands, set
     const next = work.asks[0] ?? null;
     if (next?.id === showing) return;
     showing = next?.id ?? null;
+    aloud().enough('card');
+    // What can't be undone needs your hand.
+    const say = !!next && !next.grave && aloud().canAnswer;
+    if (say) aloud().expect('card', () => showing === next.id, (yes) => { if (yes !== null && showing === next.id) answer(yes); });
+    if (next) aloud().say(line(say ? 'askSay' : 'askClick'));
     if (up) { up = false; if (!next) invoke('card', {}); }
     if (!next || settings.notch === false) return hold(next);
     // The notch is always in the same place, wherever he is. Without one he holds it up himself.
     up = true;
     hold(null);
-    invoke('card', { id: next.id, title: title(next), text: next.detail, later: !next.mine }).catch(() => false).then((there) => {
+    invoke('card', { id: next.id, title: title(next), text: next.detail, later: !next.mine, say }).catch(() => false).then((there) => {
       if (showing !== next.id) return;
       if (there) return buddy.feel(FACES.surprised, 2);
       up = false;
@@ -152,7 +157,7 @@ export function createSidekick({ buddy, speech, talk, relayout, save, hands, set
 
   listen('work', ({ payload }) => { const r = work.hear(payload); refresh(); react(r); });
   // His own brain, when you let him do things here but want to be asked.
-  listen('permit', ({ payload: p }) => { work.asks.push({ id: `mine-${p.id}`, mine: true, tool: p.tool, detail: plain(p.detail), session: 'lwk', project: 'lwk' }); refresh(); });
+  listen('permit', ({ payload: p }) => { work.asks.push({ id: `mine-${p.id}`, mine: true, grave: !!p.grave, tool: p.tool, detail: plain(p.detail), session: 'lwk', project: 'lwk' }); refresh(); });
   listen('permit-gone', ({ payload }) => { work.answered(`mine-${payload}`); refresh(); });
   listen('work-answered', ({ payload }) => { work.answered(payload); refresh(); });
 

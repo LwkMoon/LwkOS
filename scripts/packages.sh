@@ -40,7 +40,7 @@ if [ -n "$deps" ]; then
         build-essential cmake extra-cmake-modules kwin-dev libdrm-dev libepoxy-dev libkdecorations3-dev \
         libwayland-dev ninja-build pkg-config qt6-base-private-dev >/dev/null
     [ -z "$buddy" ] || apt-get install -y -qq --no-install-recommends \
-        build-essential cargo cmake git libgtk-layer-shell-dev libwebkit2gtk-4.1-dev ninja-build nodejs pkg-config rust-clippy rustc >/dev/null
+        build-essential cargo cmake git libgtk-layer-shell-dev libonnxruntime-dev libwebkit2gtk-4.1-dev ninja-build nodejs pkg-config rust-clippy rustc >/dev/null
     [ -z "$monitor$store$settings" ] || apt-get install -y -qq --no-install-recommends \
         build-essential cargo libwebkit2gtk-4.1-dev nodejs pkg-config rust-clippy rustc >/dev/null
     # The vault is tested with the real KeePassXC.
@@ -142,19 +142,42 @@ if [ -n "$buddy" ]; then
     mkdir -p "$ears"
     cp out/whisper/build/bin/whisper-cli "$ears/"
     find out/whisper/build \( -name 'libwhisper.so*' -o -name 'libggml.so*' -o -name 'libggml-base.so*' -o -name 'libggml-cpu*.so' \) ! -type l -exec cp {} "$ears/" \;
+    # The small brain that works without the internet: llama.cpp 1.3.0, exactly this one. It has a
+    # folder of its own, because its libraries have the same names as those of his ears.
+    git init -q out/llama
+    git -C out/llama fetch -q --depth 1 https://github.com/ggml-org/llama.cpp f1abd29bce8675f9c57a8d970e8a520b37f87b2a
+    git -C out/llama checkout -q FETCH_HEAD
+    cmake -S out/llama -B out/llama/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
+        -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_OPENMP=OFF \
+        -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_UI=OFF \
+        -DLLAMA_BUILD_WEBUI=OFF -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON -DCMAKE_INSTALL_RPATH='$ORIGIN' >/dev/null
+    cmake --build out/llama/build --target llama-server ggml-cpu 2>&1 | tail -3
+    cmake --build out/llama/build 2>&1 | tail -1
+    small=$ears/small
+    mkdir -p "$small"
+    cp out/llama/build/bin/llama-server "$small/"
+    find out/llama/build/bin -name 'lib*.so*' ! -type l -exec cp {} "$small/" \;
+    install -Dm644 out/llama/LICENSE out/pack/lwkbuddy/usr/share/doc/lwkbuddy/llama.LICENSE
+    # His voice, and how he tells yours from others.
+    # shellcheck disable=SC2046
+    g++ -O2 -std=c++20 -Wall -Wextra buddy/voice/voice.cpp -o "$ears/lwk-voice" $(pkg-config --cflags --libs libonnxruntime)
+    onnx=$(dpkg -S "$(readlink -f "$(ldd "$ears/lwk-voice" | awk '/onnxruntime/ {print $3}')")" | cut -d: -f1)
     # The programs look for the short names.
-    for lib in "$ears"/lib*.so.*; do
+    for lib in "$ears"/lib*.so.* "$small"/lib*.so.*; do
         name=$(objdump -p "$lib" | awk '/SONAME/ {print $2}')
-        [ "$(basename "$lib")" = "$name" ] || mv "$lib" "$ears/$name"
+        [ "$(basename "$lib")" = "$name" ] || mv "$lib" "$(dirname "$lib")/$name"
     done
-    strip --strip-unneeded "$ears"/*
+    find "$ears" -type f -exec strip --strip-unneeded {} +
     install -Dm644 out/whisper/LICENSE out/pack/lwkbuddy/usr/share/doc/lwkbuddy/whisper.LICENSE
     ls -l "$ears"
     ldd "$ears/whisper-cli" | grep -v 'not found' | grep -c "$ears"
     "$ears/whisper-cli" --help 2>&1 | grep -m2 -E 'usage|audio-ctx'
+    du -sh "$small"
+    ! ldd "$small/llama-server" | grep 'not found'
+    "$small/llama-server" --help 2>&1 | grep -m3 -E -- '--no-slots|--reasoning-budget |--jinja'
     # KWin only lets him look at the screen because this file asks for it.
     install -Dm644 buddy/data/lwkbuddy.desktop out/pack/lwkbuddy/usr/share/applications/lwkbuddy.desktop
-    pack lwkbuddy x11 "at-spi2-core, libc6, libstdc++6, network-manager, libwebkit2gtk-4.1-0, libgtk-3-0t64, libgtk-layer-shell0, fonts-ibm-plex, fonts-noto-color-emoji, curl, foot, gstreamer1.0-plugins-good, libglib2.0-bin, lwkglass, lwkshell, pipewire-bin, unzip, wireplumber, wl-clipboard, xdg-utils" "Lwk, the buddy who lives on the desktop" LICENSE
+    pack lwkbuddy x11 "at-spi2-core, espeak-ng, $onnx, libc6, libstdc++6, network-manager, libwebkit2gtk-4.1-0, libgtk-3-0t64, libgtk-layer-shell0, fonts-ibm-plex, fonts-noto-color-emoji, curl, foot, gstreamer1.0-plugins-good, libglib2.0-bin, lwkglass, lwkshell, pipewire-bin, unzip, wireplumber, wl-clipboard, xdg-utils" "Lwk, the buddy who lives on the desktop" LICENSE
 fi
 if [ -n "$monitor" ]; then
     (

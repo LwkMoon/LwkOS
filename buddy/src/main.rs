@@ -10,12 +10,16 @@ mod ears;
 mod fingers;
 mod gemini;
 mod hands;
+mod load;
 mod mail;
+mod mouth;
 mod names;
+mod others;
 mod parse;
 mod pc;
 mod reach;
 mod senses;
+mod who;
 mod work;
 
 #[path = "../../shell/src/tint.rs"]
@@ -51,7 +55,8 @@ macro_rules! page {
 }
 
 /// He carries his page with him.
-static PAGE: [(&str, &[u8]); 47] = page![
+static PAGE: [(&str, &[u8]); 48] = page![
+    "aloud.js",
     "apps.js",
     "brain.js",
     "brief.js",
@@ -138,6 +143,9 @@ fn main() {
     }
     if let Some(file) = word.strip_prefix("hears ") {
         return ears::hears(file);
+    }
+    if let Some((file, text)) = word.strip_prefix("says ").and_then(|w| w.split_once(' ')) {
+        return mouth::says(text, file);
     }
     // He is here already: tell him, and leave.
     if let Ok(mut there) = UnixStream::connect(socket()) {
@@ -375,8 +383,19 @@ fn call(id: u64, name: &str, args: &Value) {
         }
         "take_focus" => {
             let on = args["on"].as_bool().unwrap_or(false);
-            with(|b| b.window.set_keyboard_mode(if on { KeyboardMode::Exclusive } else { KeyboardMode::None }));
-            answer(id, &Ok(Value::Null));
+            thread::spawn(move || {
+                // The window you were in gets the keyboard back afterwards.
+                if on {
+                    reach::remember();
+                }
+                glib::idle_add_once(move || {
+                    with(|b| b.window.set_keyboard_mode(if on { KeyboardMode::Exclusive } else { KeyboardMode::None }));
+                    answer(id, &Ok(Value::Null));
+                });
+                if !on {
+                    reach::give_back();
+                }
+            });
         }
         "goodnight" => {
             goodnight();

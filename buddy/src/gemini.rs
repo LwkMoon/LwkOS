@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -53,7 +53,7 @@ fn safe() -> PathBuf {
 }
 
 /// A key goes into a header, so it may not carry anything that would start a new one.
-fn plain(key: &str) -> bool {
+pub fn plain(key: &str) -> bool {
     key.len() > 20 && key.len() < 300 && key.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
 }
 
@@ -77,12 +77,16 @@ pub fn take(key: &str) -> Result<(), String> {
     if code != 200 {
         return Err(trouble(code, &text).into());
     }
-    let path = safe();
+    lock_away(&safe(), key)
+}
+
+/// Into a file that only this user can read.
+pub fn lock_away(path: &Path, secret: &str) -> Result<(), String> {
     let room = path.parent().ok_or("no folder")?;
     fs::DirBuilder::new().recursive(true).mode(0o700).create(room).map_err(|e| e.to_string())?;
-    let _ = fs::remove_file(&path);
-    let file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path);
-    file.and_then(|mut f| f.write_all(key.as_bytes())).map_err(|e| e.to_string())
+    let _ = fs::remove_file(path);
+    let file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path);
+    file.and_then(|mut f| f.write_all(secret.as_bytes())).map_err(|e| e.to_string())
 }
 
 // ---- Talking to them -----------------------------------------------------------
@@ -116,10 +120,10 @@ fn fetch(what: &str, key: &str) -> Result<(u16, String), String> {
 }
 
 /// What he is about to send, in a file only for as long as sending takes.
-struct Letter(PathBuf);
+pub struct Letter(pub PathBuf);
 
 impl Letter {
-    fn write(body: &Value) -> Result<Self, String> {
+    pub fn write(body: &Value) -> Result<Self, String> {
         let letter = Self(folder().join("mind").join(format!("letter-{}-{}.json", std::process::id(), number())));
         crate::pc::write_whole(&letter.0, body.to_string().as_bytes())?;
         Ok(letter)
@@ -334,11 +338,11 @@ impl Question {
     }
 }
 
-fn hold(held: &Mutex<Option<Child>>) -> MutexGuard<'_, Option<Child>> {
+pub fn hold(held: &Mutex<Option<Child>>) -> MutexGuard<'_, Option<Child>> {
     held.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn stop(held: &Mutex<Option<Child>>) {
+pub fn stop(held: &Mutex<Option<Child>>) {
     if let Some(mut child) = hold(held).take() {
         let _ = child.kill();
         let _ = child.wait();

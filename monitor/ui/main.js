@@ -83,7 +83,9 @@ function tiles() {
     const t = LOOKS[b.dataset.id];
     b.classList.toggle('on', b.dataset.id === settings.look);
     b.setAttribute('aria-pressed', b.dataset.id === settings.look);
-    b.querySelector('b').textContent = t.says(look);
+    // The same words stay as they are: a press gets lost when what is under it is made anew.
+    const says = b.querySelector('b'), now = t.says(look);
+    if (!says.firstChild) says.textContent = now; else if (says.firstChild.data !== now) says.firstChild.data = now;
     draw(b.querySelector('canvas'), past[b.dataset.id], { most: t.most(look, past[b.dataset.id]), count: PAST, small: true });
   }
   const t = LOOKS[settings.look], lines = past[settings.look];

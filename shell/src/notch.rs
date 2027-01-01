@@ -100,6 +100,8 @@ pub struct Ask {
     from: usize,
     /// Somebody else can ask in their own way instead.
     pub later: bool,
+    /// A yes or no out loud counts too.
+    pub say: bool,
     pub since: Instant,
 }
 
@@ -110,7 +112,7 @@ const STEP: f32 = 17.0;
 impl Ask {
     pub fn new(font: &Type, id: &str, title: &str, text: &str, later: bool) -> Self {
         let lines = broken(font, text.trim(), 12.5, WIDE - 2.0 * PAD - 24.0);
-        Self { id: id.into(), title: title.into(), lines, from: 0, later, since: Instant::now() }
+        Self { id: id.into(), title: title.into(), lines, from: 0, later, say: false, since: Instant::now() }
     }
     fn size(&self) -> (f32, f32) {
         let box_ = if self.lines.is_empty() { 0.0 } else { self.lines.len().min(ASKED) as f32 * STEP + 22.0 };
@@ -726,6 +728,8 @@ impl Notch {
             c.text_mid(shown.font, "Ask me there", pill.cx(), y, 12.5, ink);
         } else if below > 0 {
             c.text(shown.font, "Scroll to read all of it", r.x + PAD, y, 12.0, rgb(DIM, 1.0));
+        } else if a.say {
+            c.text(shown.font, "You can also just say it", r.x + PAD, y, 12.0, rgb(DIM, 1.0));
         }
     }
 

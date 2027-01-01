@@ -46,7 +46,7 @@ export class Work {
       case 'PermissionRequest':
         if (!s) this.sessions.set(n.session, { id: n.session, project, folder: n.folder ?? '', since: now, seen: now });
         if (!n.ask) return { type: 'question', project };
-        this.asks.push({ ...n.ask, detail: plain(n.ask.detail), session: n.session, project });
+        this.asks.push({ ...n.ask, grave: n.ask.tool === 'Bash', detail: plain(n.ask.detail), session: n.session, project });
         return { type: 'ask' };
       case 'Notification':
         return ['agent_needs_input', 'elicitation_dialog', 'elicitation_url_dialog'].includes(n.kind) ? { type: 'question', project } : null;

@@ -1,10 +1,11 @@
 //! What he thinks with. He can switch between his brains at any time, and
 //! what he remembers belongs to him and not to any of them.
 //!
-//! Now there are two: Claude Code with a plan of your own (claude.rs), and
-//! Gemini with a free key of your own (gemini.rs). The page calls the second
-//! one "free".
+//! Claude Code with a plan of your own (claude.rs), Gemini with a free key of
+//! your own (gemini.rs, the page calls it "free"), and the ones in others.rs: a
+//! small one on this PC, and any other one you have the address of.
 
+use crate::others::{self, Kind};
 use crate::pc::{folder, open, write_whole};
 use crate::reach::{self, Access};
 use crate::{claude, gemini};
@@ -17,6 +18,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 const PERSONA: &str = include_str!("persona.md");
+/// Who he is in few words, for a brain that reads slowly.
+const SMALL: &str = include_str!("small.md");
 const DREAM: &str = include_str!("dream.md");
 const STUDY: &str = include_str!("study.md");
 /// Past exchanges he is reminded of when he wakes up.
@@ -27,24 +30,39 @@ const TIDY_FROM: usize = 25;
 pub fn call(name: &str, args: &Value) -> Result<Value, String> {
     let text = |name: &str| args[name].as_str().unwrap_or_default();
     let extras = || args["extras"].as_array().cloned().unwrap_or_default();
-    let free = text("model") == "free";
+    let (free, other) = (text("model") == "free", Kind::of(text("model")));
     let nothing = |r: Result<(), String>| r.map(|()| Value::Null);
     Ok(match name {
-        "mind_brains" => json!({ "claude": claude::find().is_some(), "free": gemini::key().is_some() }),
+        "mind_brains" => json!({
+            "claude": claude::find().is_some(), "free": gemini::key().is_some(), "own": Kind::Own.ready(), "local": Kind::Local.ready()
+        }),
+        "mind_status" if other.is_some() => json!(if other.is_some_and(Kind::ready) { "ready" } else { "missing" }),
         "mind_status" if free => json!(if gemini::key().is_some() { "ready" } else { "missing" }),
         "mind_status" => json!(claude::status()),
+        // Without a way out there is no need to wait for an answer that can't come.
+        "mind_send" if other != Some(Kind::Local) && Kind::Local.ready() && !others::online() => return Err("offline".into()),
+        "mind_send" if other.is_some() => {
+            json!(others::send(other.ok_or("missing")?, text("text"), &extras(), Access::from(text("access")))?)
+        }
         "mind_send" if free => json!(gemini::send(text("text"), &extras(), Access::from(text("access")))?),
         "mind_send" => json!(claude::send(text("text"), extras(), text("model"), text("access"))?),
+        "mind_online" => json!(others::online()),
         "mind_wake" if free => Value::Null,
+        "mind_wake" if other.is_some() => {
+            others::wake(other.ok_or("missing")?);
+            Value::Null
+        }
         "mind_wake" => return nothing(claude::wake(text("model"), text("access"))),
         "mind_stop" => {
             reach::stop();
+            others::hush();
             gemini::hush();
             claude::hush();
             Value::Null
         }
         "mind_reset" => {
             reach::stop();
+            others::reset();
             gemini::reset();
             claude::reset();
             Value::Null
@@ -69,6 +87,18 @@ pub fn call(name: &str, args: &Value) -> Result<Value, String> {
             Value::Null
         }
         "free_left" => Value::Null,
+        "other_take" => return nothing(others::take(args)),
+        "other_forget" => {
+            others::forget();
+            Value::Null
+        }
+        "local_state" => others::state(),
+        "local_get" => return nothing(others::get(text("which"))),
+        "local_use" => return nothing(others::choose(text("which"))),
+        "local_drop" => {
+            others::drop_one(text("which"));
+            Value::Null
+        }
         "trip_start" => json!(claude::trip(text("question"), text("model"), args["capped"] != false)?),
         "trip_stop" => {
             claude::no_trip();
@@ -105,11 +135,24 @@ pub fn tell(run: u64, kind: &str, text: &str) {
 
 /// One quiet thought, with no tools and no conversation around it.
 fn think(name: &str, system: &str, text: &str, extras: Vec<Value>, model: &str, clever: bool, most: Duration) -> Result<String, String> {
-    if model == "free" {
-        gemini::think(system, text, &extras, clever, most)
-    } else {
-        claude::think(name, system, text, extras, model, most)
+    match Kind::of(model) {
+        Some(kind) => others::think(kind, system, text, &extras, most),
+        None if model == "free" => gemini::think(system, text, &extras, clever, most),
+        None => claude::think(name, system, text, extras, model, most),
     }
+}
+
+/// Who he is for the small brain on this PC, with a little of what he knows.
+pub fn small() -> String {
+    let (memory, chat) = (known(&memory(), 900), chats(3, 160));
+    let mut p = SMALL.to_string();
+    if !memory.trim().is_empty() {
+        p += &format!("\nWhat you remember about them:\n{memory}\n");
+    }
+    if !chat.is_empty() {
+        p += &format!("\nWhat you two said last:\n{chat}");
+    }
+    p
 }
 
 pub fn clip(s: &str, max: usize) -> &str {

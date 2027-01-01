@@ -194,8 +194,8 @@ impl Shell {
     pub(super) fn hear_ask(&mut self, told: &str) {
         let v: serde_json::Value = serde_json::from_str(told).unwrap_or_default();
         let text = |k: &str| v[k].as_str().unwrap_or("");
-        self.notch.ask =
-            (!text("id").is_empty()).then(|| Ask::new(&self.font, text("id"), text("title"), text("text"), v["later"] == true));
+        self.notch.ask = (!text("id").is_empty())
+            .then(|| Ask { say: v["say"] == true, ..Ask::new(&self.font, text("id"), text("title"), text("text"), v["later"] == true) });
         if matches!(self.notch.pop, Some(Pop::Ask(_))) {
             self.notch.pop = None;
         }

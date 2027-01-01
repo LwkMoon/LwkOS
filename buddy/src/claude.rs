@@ -363,7 +363,7 @@ fn wish(id: u64, v: &Value) {
     } else if !whole {
         reply(r, &w, false, "Too long to show them on a card. Do it in smaller steps.");
     } else {
-        crate::tell_later("permit", json!({ "id": w.id, "tool": tool, "detail": detail }));
+        crate::tell_later("permit", json!({ "id": w.id, "tool": tool, "detail": detail, "grave": tool == "Bash" }));
         r.wishes.push(w);
     }
 }

@@ -7,6 +7,7 @@ import { Effects } from './fx.js';
 import { greeting, line } from './lines.js';
 import { change, picture, rest } from './pace.js';
 import { Speech } from './speech.js';
+import { createAloud } from './aloud.js';
 import { createTalk } from './talk.js';
 import { createSidekick } from './sidekick.js';
 import { createHands } from './hands.js';
@@ -40,8 +41,8 @@ const form = document.querySelector('#chat');
 
 const buddy = new Buddy();
 const effects = new Effects();
-const settings = { outfit: 'special', size: 'medium', stay: false, quiet: false, met: false, mind: 'claude', brain: 'sonnet', dailyLimit: 100, day: '', count: 0,
-  access: 'none', freeAccess: 'none', wake: false, wakeWords: 'hey buddy', wakeBattery: false, into: 'English', second: 'Urdu', pet: 'none', music: true, songs: true, mumble: false, city: null, diskTold: 0,
+const settings = { outfit: 'special', size: 'medium', stay: false, quiet: false, met: false, mind: 'claude', offline: true, brain: 'sonnet', dailyLimit: 100, day: '', count: 0,
+  access: 'none', freeAccess: 'none', ownAccess: 'none', wake: false, wakeWords: 'hey buddy', wakeBattery: false, into: 'English', second: 'Urdu', pet: 'none', music: true, songs: true, mumble: false, speak: false, speakAll: false, voice: 'ljspeech', pitch: 1.17, soft: true, loud: 0.7, onlyMe: true, sayYes: true, city: null, diskTold: 0,
   copies: false, updates: true, quizDay: '', morning: '', evening: '',
   peek: null, asks: 'while', minutes: 5, keepOut: [], careful: [], capped: true, second: true, notch: true,
   distractions: ['youtube', 'netflix', 'tiktok', 'instagram', 'facebook', 'x', 'twitter', 'reddit', 'twitch', 'prime video', 'disney+', 'steam'] };
@@ -51,7 +52,10 @@ const tint = [...OUTFITS.special.glow];
 
 // ---- Speech ---------------------------------------------------------------
 
-const speech = new Speech(bubble, (letter) => { if (settings.mumble && !buddy.quiet) mumble(letter); });
+let aloud = null;
+const speech = new Speech(bubble, (letter) => { if (settings.mumble && !settings.speak && !buddy.quiet) mumble(letter); }, {
+  say: (t) => aloud?.say(t), stream: (t) => aloud?.stream(t), finish: (t) => aloud?.finish(t), hush: () => aloud?.hush(),
+});
 
 function react(event) {
   if (event.type === 'fx') effects.add(event.name);
@@ -200,8 +204,10 @@ function wear(outfit) {
   fit();
 }
 
+aloud = createAloud({ buddy, speech, settings, talk: () => talk, menu: () => menu, save: () => { lastMenu = ''; syncMenu(); } });
+
 const talk = createTalk({
-  buddy, speech, settings,
+  buddy, speech, settings, aloud: () => aloud,
   relayout: fit,
   act: (name) => {
     const outfit = name === 'starry' ? 'stars' : name;
@@ -222,7 +228,7 @@ const talk = createTalk({
 });
 
 const sidekick = createSidekick({
-  buddy, speech, talk, settings,
+  buddy, speech, talk, settings, aloud: () => aloud,
   relayout: fit,
   save: () => { lastMenu = ''; syncMenu(); },
   hands: () => hands,
@@ -266,7 +272,7 @@ const translate = createTranslate({ buddy, speech, talk, settings, menu: () => m
 const checkup = createCheckup({ buddy, speech, talk, settings, menu: () => menu, hands: () => hands });
 const today = () => brief({ ...soul.outside, health: soul.health, reminders: hands.reminders });
 const week = createWeek({ buddy, speech, talk, settings, menu: () => menu, soul: () => soul, hands: () => hands, skills: () => skills });
-const errands = createErrands({ buddy, speech, talk, settings, menu: () => menu, save: () => { lastMenu = ''; syncMenu(); } });
+const errands = createErrands({ buddy, speech, talk, settings, aloud: () => aloud, menu: () => menu, save: () => { lastMenu = ''; syncMenu(); } });
 listen('free', ({ payload }) => errands.free(payload));
 const tell = createTell({ speech, talk, menu: () => menu });
 
@@ -275,7 +281,7 @@ const menuState = () => ({
     asleep: buddy.state === 'sleep', home: buddy.state === 'home', stay: buddy.stay,
     drive: buddy.drive, quiet: buddy.quiet, outfit: settings.outfit, pet: settings.pet, size: settings.size,
     talking: talk.open, ...talk.menu(), brain: settings.brain, watching: sidekick.watching,
-    ...hands.menu(), ...soul.menu(), ...skills.menu(), ...study.menu(), ...news.menu(), ...errands.menu(), fresh: tour.fresh, brief: settings.brief !== false, shortcuts: shortcuts.count,
+    ...hands.menu(), ...soul.menu(), ...skills.menu(), ...aloud.menu(), ...study.menu(), ...news.menu(), ...errands.menu(), fresh: tour.fresh, brief: settings.brief !== false, shortcuts: shortcuts.count,
 });
 
 function syncMenu() {
@@ -295,7 +301,7 @@ function syncMenu() {
 function choose(payload) {
   wake();
   const at = payload.indexOf(':'), kind = at < 0 ? payload : payload.slice(0, at), value = payload.slice(at + 1);
-  if (errands.chose(kind, value) || hands.chose(kind, value) || soul.chose(kind, value) || skills.chose(kind, value) || study.chose(kind) || news.chose(kind) || meet.chose(kind) || tour.chose(kind, value) || checkup.chose(kind) || shortcuts.chose(kind, value) || translate.chose(kind, value) || week.chose(kind) || tell.chose(kind)) return;
+  if (aloud.chose(kind, value) || errands.chose(kind, value) || hands.chose(kind, value) || soul.chose(kind, value) || skills.chose(kind, value) || study.chose(kind) || news.chose(kind) || meet.chose(kind) || tour.chose(kind, value) || checkup.chose(kind) || shortcuts.chose(kind, value) || translate.chose(kind, value) || week.chose(kind) || tell.chose(kind)) return;
   if (kind === 'outfit') {
     wear(value);
     react({ type: 'say', key: value, force: true });
@@ -303,10 +309,13 @@ function choose(payload) {
     settings.size = value;
     effects.add('poof');
     fit();
-  } else if (kind === 'brain') { settings.brain = value; if (talk.free) talk.use('claude'); }
+  } else if (kind === 'brain') { settings.brain = value; if (talk.mind !== 'claude') talk.use('claude'); }
   else if (kind === 'free' || payload === 'mind:free') talk.pickFree();
   else if (kind === 'claude' || payload === 'mind:claude') talk.pickClaude();
   else if (kind === 'unfree') talk.dropFree();
+  else if (kind === 'other') talk.pick(value);
+  else if (kind === 'unother') talk.drop();
+  else if (kind === 'offline') settings.offline = settings.offline === false;
   else if (kind === 'open') menu.open(value);
   else if (kind === 'brief') settings.brief = settings.brief === false;
   else if (kind === 'desk') invoke('desk', { words: value.split(' ') });
@@ -325,7 +334,7 @@ function choose(payload) {
 }
 listen('menu', ({ payload }) => { menu.close(true); choose(payload); });
 
-const menu = createMenu({ buddy, state: menuState, choose, relayout: fit, about: () => soul.about(), feet: () => feet, extras: { ...errands.pages, ...skills.pages, ...study.pages, ...news.pages, ...week.pages, ...tell.pages, ...talk.pages, ...tour.pages, ...checkup.pages, ...shortcuts.pages, ...translate.pages, opened: () => { skills.opened(); menu.refresh(); } } });
+const menu = createMenu({ buddy, state: menuState, choose, relayout: fit, about: () => soul.about(), feet: () => feet, extras: { ...errands.pages, ...aloud.pages, ...skills.pages, ...study.pages, ...news.pages, ...week.pages, ...tell.pages, ...talk.pages, ...tour.pages, ...checkup.pages, ...shortcuts.pages, ...translate.pages, opened: () => { skills.opened(); menu.refresh(); } } });
 
 // ---- Input ----------------------------------------------------------------
 
@@ -359,6 +368,8 @@ function draw(dt) {
   const theme = OUTFITS[settings.outfit], glow = MOODS[buddy.mood] ?? theme.glow;
   tint.forEach((c, i) => { tint[i] = c + (glow[i] - c) * (1 - Math.exp(-6 * dt)); });
   const rgb = tint.map(Math.round), pose = buddy.look(), tag = hands.label();
+  // His mouth moves with his voice.
+  if (speech.aloud && ['smile', 'flat', 'cat', 'laugh', 'o', undefined].includes(pose.mouth)) pose.mouth = Math.floor(performance.now() / 130) % 2 ? 'o' : 'smile';
   const plant = sidekick.work.active.length < 3 ? soul.plant : null, helpers = !['home', 'held', 'air', 'away', 'hang'].includes(buddy.state);
   // Leaves, lights and stars drift on their own, but slowly.
   const pet = settings.pet !== 'none' && !sidekick.work.active.length && !['home', 'held', 'air', 'away', 'hang'].includes(buddy.state);
@@ -413,7 +424,7 @@ const woken = () => new Promise((r) => { wake = () => r(null); });
 function pause() {
   return rest(buddy, {
     near: Math.hypot(buddy.cursor.x - buddy.x, buddy.cursor.y - buddy.y + 70 * buddy.k) < 170 * buddy.k,
-    busy: effects.busy || speech.typing || !!hands.looking,
+    busy: effects.busy || speech.typing || speech.aloud || !!hands.looking,
     close: !!menu.screen || talk.open || !!sidekick.asking,
     still: performance.now() - movedAt,
   });
@@ -448,6 +459,7 @@ async function watchDesktop() {
     shortcuts.tick();
     syncMenu();
     tellNotch();
+    aloud.tick();
     // While nothing is going on there is little to look out for.
     await sleep(buddy.calm === 2 ? 800 : buddy.calm && !buddy.music && !buddy.emote && !speech.active && !talk.open && performance.now() - movedAt > 1000 ? 600 : 300);
   }
@@ -539,6 +551,7 @@ async function start() {
   skills.start();
   invoke('card', {}); invoke('notch_mind', { state: 'off' });
   errands.start().catch(console.error);
+  aloud.start().catch(console.error);
   study.start();
   news.start();
   shortcuts.start();

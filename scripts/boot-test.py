@@ -1968,6 +1968,8 @@ def errands():
     qmp("send-key", keys=[{"type": "qcode", "data": "ctrl"}, {"type": "qcode", "data": "s"}])
     time.sleep(2)
     shot("9-put-there")
+    front = lambda: [w["app"] for w in json.loads(inside(as_user("lwk windows")) or "[]") if w.get("front")]
+    check(until_true(lambda: any("mousepad" in a.lower() for a in front()), 10), f"and your window has the keyboard back: {front()}")
     check("it is fine by me" in inside("cat /home/lwk/note.txt"), f"his answer lands where you were: {inside('cat /home/lwk/note.txt')[:200]}")
 
     # A message, while something else is open: he does it on the other desktop.

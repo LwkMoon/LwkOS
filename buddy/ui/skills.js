@@ -33,7 +33,7 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
       await listenFor();
     },
 
-    menu() { return { songs: settings.songs !== false, sharp, access: (talk.free ? settings.freeAccess : settings.access) ?? 'none', free_brain: talk.free, wake: !!settings.wake, wakeWords: settings.wakeWords, wakeBattery: !!settings.wakeBattery, wakeWhy }; },
+    menu() { return { songs: settings.songs !== false, sharp, access: settings[talk.purse] ?? 'none', free_brain: talk.free, wake: !!settings.wake, wakeWords: settings.wakeWords, wakeBattery: !!settings.wakeBattery, wakeWhy }; },
 
     /** Talking to him without the key: he works out for himself when you are done if `alone`. */
     ear(alone = false) { invoke('ears_open', { alone }); },
@@ -48,7 +48,7 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
       else if (kind === 'wakebattery') { settings.wakeBattery = !settings.wakeBattery; listenFor(); }
       else if (kind === 'access') {
         // Each brain has its own, because they belong to different companies.
-        settings[talk.free ? 'freeAccess' : 'access'] = value;
+        settings[talk.purse] = value;
         // Taking it away counts from this second, also when he is in the middle of something.
         if (talk.waiting) talk.interrupt();
         invoke('mind_reset');
@@ -165,7 +165,7 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
           note(things.every((x) => x.earned) ? 'He has everything. Even the fish.' : `Next: ${things.filter((x) => !x.earned).slice(0, 2).map((x) => `${x.name.toLowerCase()} (${x.how})`).join(', ')}`)]];
       },
 
-      voice: (s, _, { el, note, group, row, act, menu: m }) => {
+      voice: (s, _, { el, note, group, row, act, turn, menu: m }) => {
         const box = el('input', { className: 'key', type: 'text', autocomplete: 'off', spellcheck: false, maxLength: 40, value: settings.wakeWords, placeholder: 'hey buddy' });
         box.setAttribute('aria-label', 'The words that wake him');
         const keep = () => { settings.wakeWords = box.value.trim().toLowerCase() || 'hey buddy'; save(); listenFor().then(() => { box.blur(); m.refresh(); }); };
@@ -174,9 +174,11 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
         const why = { short: 'That is too short. He would hear it everywhere. At least five letters.', common: 'People say that all day. Pick something only he is called.', risky: 'One short word is easy to mix up. Two words work better.' }[wakeWhy];
         return ['Talk out loud', sharp !== 'on' ? [
           note('He can understand what you say, on this PC, without the internet. For that he needs ears first: one download of 60 MB. It is not in LwkOS from the start, so that LwkOS stays small.'),
+          group(row('talk', 'His voice', turn('aloud'), { side: s.speak ? s.voiceName : 'off', more: true })),
           group(row('mic', sharp ? 'On their way...' : 'Get his ears', act('sharp', true), { side: sharp || '60 MB' }))] : [
           group(row('mic', 'Say something', act('listen'))),
           note('Or press Windows key, Shift and Space from anywhere.'),
+          group(row('heart', 'My voice', turn('mine'), { side: s.knowsMe ? 'he knows it' : 'not yet', more: true }), row('talk', 'His voice', turn('aloud'), { side: s.speak ? s.voiceName : 'off', more: true })),
           group(row('', 'Wake him by voice', act('wake', true), { on: settings.wake && !['short', 'common'].includes(wakeWhy) })),
           note('Pick any words you like:'),
           box,

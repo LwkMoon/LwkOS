@@ -432,14 +432,14 @@ pub fn asking() -> bool {
 }
 
 /// Holds up a card and waits for as long as it takes.
-fn ask(tool: &str, detail: &str) -> Result<(), String> {
+fn ask(tool: &str, detail: &str, grave: bool) -> Result<(), String> {
     if detail.chars().count() > 1500 {
         return Err("Too long to show them on a card. Do it in smaller steps.".into());
     }
     let (send, wait) = mpsc::channel();
     let id = crate::brain::number();
     hold(&WISHES).push((id, send));
-    crate::tell_later("permit", json!({ "id": id, "tool": tool, "detail": detail }));
+    crate::tell_later("permit", json!({ "id": id, "tool": tool, "detail": detail, "grave": grave }));
     let yes = wait.recv();
     hold(&NOW).moved = Some(Instant::now());
     match yes {
@@ -563,7 +563,26 @@ fn front() -> Front {
 
 /// For the page: which window you were in when you asked.
 pub fn in_front() -> Value {
-    windows().into_iter().find(|w| w["front"] == true).unwrap_or(Value::Null)
+    windows().into_iter().find(|w| w["front"] == true).or_else(|| hold(&BEFORE).clone()).unwrap_or(Value::Null)
+}
+
+/// The window you were in before he took the keyboard, because then none is in front.
+static BEFORE: Mutex<Option<Value>> = Mutex::new(None);
+
+pub fn remember() {
+    if let Some(w) = windows().into_iter().find(|w| w["front"] == true) {
+        *hold(&BEFORE) = Some(w);
+    }
+}
+
+/// The desktop does not do this by itself. If you clicked on something else meanwhile, that counts.
+pub fn give_back() {
+    let Some(was) = hold(&BEFORE).take() else { return };
+    thread::sleep(Duration::from_millis(150));
+    let all = windows();
+    if !all.iter().any(|w| w["front"] == true) && all.iter().any(|w| w["id"] == was["id"] && w["hidden"] != true) {
+        pc::said("lwk", &["front", was["id"].as_str().unwrap_or("")]);
+    }
 }
 
 const VAULT: &str =
@@ -731,7 +750,7 @@ fn attempt(name: &str, args: &Value, files: bool, what: &mut String) -> Result<V
             (Weight::Light, _) => "\n\nA yes counts for the apps he uses in this answer. Before something is sent he asks again.".into(),
             _ => String::new(),
         };
-        ask(if tool.kind == Kind::Change { "your files" } else { "your apps" }, &format!("{detail}{more}"))?;
+        ask(if tool.kind == Kind::Change { "your files" } else { "your apps" }, &format!("{detail}{more}"), weight == Weight::Grave)?;
         let mut now = hold(&NOW);
         if now.turn.is_none() {
             return Err(STOPPED.into());

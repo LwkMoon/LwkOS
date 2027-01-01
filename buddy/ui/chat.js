@@ -48,10 +48,39 @@ export function read(raw) {
   return { text, mood, action, facts, gone, reminders, trip, focus, pc, show, quiz, write, screen };
 }
 
+const ASKS = {
+  skip: /\b(?:next|skip|another)\b/, pause: /\b(?:pause|stop|quiet|silence)\b/, play: /\b(?:play|music|song|resume)\b/,
+  volume: /\d|loud|quiet|volume|sound|mute/, brighter: /bright|light|dark|screen/, darker: /bright|light|dark|dim|screen/, screenshot: /screen|shot|picture|capture/,
+};
+const QUESTION = /^(?:what|why|who|whose|how|explain|when|which|is|are|does|do you|tell me)\b/;
+
+/**
+ * The small brain likes to do things nobody asked for. Here only those stay that you really
+ * spoke of.
+ */
+export function grounded(reply, asked) {
+  const you = asked.toLowerCase(), mine = (you.match(/[a-z0-9]{3,}/g) ?? []).filter((w) => !['the', 'and', 'for', 'you', 'please', 'turn', 'open'].includes(w));
+  const spoken = (what) => (what.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []).some((w) => mine.some((m) => m === w || (Math.min(m.length, w.length) > 3 && (m.startsWith(w.slice(0, 5)) || w.startsWith(m.slice(0, 5))))));
+  let pc = reply.pc;
+  if (pc) {
+    const [, verb, what = ''] = pc.toLowerCase().match(/^(turn on|turn off|\S+)\s*(.*)$/) ?? [];
+    if (/^(?:play|pause|skip)$/.test(verb) && /\b(?:next|skip)\b/.test(you)) pc = 'skip';
+    else if (ASKS[verb] ? !ASKS[verb].test(you) : !spoken(what) || (verb !== 'find' && QUESTION.test(you))) pc = null;
+  }
+  return {
+    ...reply, pc,
+    facts: QUESTION.test(you) ? [] : reply.facts.filter(spoken),
+    reminders: /remind|forget|alarm|wake|later|\bin \S+ (?:min|hour)/.test(you) ? reply.reminders : [],
+    focus: /focus|study|timer|minute|hour|work|concentrate/.test(you) ? reply.focus : 0,
+    write: /write|send|tell|text|mail|message|post|reply|answer|\bdm\b/.test(you) ? reply.write : null,
+  };
+}
+
 /** What went wrong, in his words. */
 export function trouble(message) {
   const m = message.toLowerCase();
   if (m.startsWith('free:')) return { out: 'freeOut', odd: 'freeOdd', place: 'freePlace', used: 'freeUsed', busy: 'freeBusy', refused: 'freeRefused', heavy: 'freeHeavy' }[m.slice(5)] ?? 'brainFog';
+  if (m.startsWith('other:')) return { out: 'otherOut', odd: 'otherOdd', gone: 'otherGone', used: 'otherUsed', busy: 'otherBusy', heavy: 'otherHeavy', eyes: 'otherEyes', small: 'otherSmall', address: 'otherAddress', name: 'otherName' }[m.slice(6)] ?? 'brainFog';
   if (/log ?in|logged|auth|oauth|credential|401/.test(m)) return 'signedOut';
   if (m === 'missing') return 'missing';
   if (m === 'stuck') return 'stuckBrain';

@@ -194,18 +194,26 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
         row('', 'Watch my Claude Code', act('watch', true), { on: s.watching })),
       group(row('mic', 'Talk out loud', turn('voice'), { side: s.sharp === 'on' ? (s.wake ? `"${s.wakeWords}"` : 'ready') : s.sharp || 'off', more: true })),
       choice('Size', 'size', s.size, [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']]),
-      group(row('spark', 'His brain', turn('mind'), { side: s.free ? 'Gemini' : 'Claude Code', more: true })),
-      s.free ? null : choice('Mode', 'brain', s.brain, [['haiku', 'Quick'], ['sonnet', 'Smart'], ['opus', 'Deep']]),
+      group(row('spark', 'His brain', turn('mind'), { side: s.lone ? 'no internet' : s.mindName, more: true })),
+      s.mind !== 'claude' ? null : choice('Mode', 'brain', s.brain, [['haiku', 'Quick'], ['sonnet', 'Smart'], ['opus', 'Deep']]),
       group(row('look', 'What he may do', turn('rules'), { side: { none: 'off', look: 'look', use: 'use my apps' }[s.access], more: true })),
       note(s.sky), group(row('book', 'Open his memory', act('memory')), row('look', 'What he did on your PC', act('handslog')), row('come', 'Meet him again', act('meet'))),
       group(row('', 'Tell me about new versions', act('updates', true), { on: s.updates }), row('card', `Version ${s.version}`, act('version'), { side: 'look now' }))]],
-    mind: (s) => ['His brain', [
-      note('He needs one to chat. Reminders, music, files, games and everything else work without. You can switch whenever you like: he stays the same and remembers the same things.'),
-      s.freeKey ? group(row('spark', 'Gemini', act('free'), { side: s.free ? 'in use' : 'use it' })) : el('button', { className: 'next', textContent: 'Use Gemini, for free', onclick: turn('key') }),
-      note('Needs a free key from Google. On the free plan Google may read what you send and learn from it, so don\'t tell him secrets.'),
-      group(row('talk', 'My Claude Code', act('claude'), { side: !s.claude ? 'not here yet' : s.free ? 'use it' : s.signedOut ? 'sign in' : 'in use' })),
-      note(s.claude ? 'The smartest one. Only this one can go on research trips and run commands for you. It uses your own Claude plan.' : 'The smartest one. It needs a paid Claude plan. He can get it for you: a window opens and shows every step.'),
-      s.freeKey && group(row('bye', 'Forget my Gemini key', act('unfree')))]],
+    mind: (s) => {
+      const side = (id) => (s.mind === id ? (s.signedOut ? (id === 'claude' ? 'sign in' : 'set it up') : 'in use') : s.has[id] ? 'use it' : 'set it up');
+      const one = (icon, name, id, kind, page) => (s.has[id] || !page ? row(icon, name, act(kind), { side: side(id) }) : row(icon, name, turn(page), { side: 'set it up', more: true }));
+      return ['His brain', [
+        note('He needs one to chat. Reminders, music, files, games and everything else work without. You can switch whenever you like: he stays the same.'),
+        group(one('talk', 'My Claude Code', 'claude', 'claude')),
+        note(s.claude ? 'The smartest one. Only this one can look things up on the web and run commands for you. It uses your own Claude plan.' : 'The smartest one. It needs a paid Claude plan. He can get it for you: a window opens and shows every step.'),
+        group(one('spark', 'Gemini', 'free', 'free', 'key')),
+        note('Free, with a key from Google. On the free plan Google may read what you send and learn from it, so don\'t tell him secrets.'),
+        group(row('nap', 'Without the internet', turn('local'), { side: s.small ? `${s.small.percent}%` : side('local'), more: true })),
+        note('A small brain on this PC. Private, free, slower, and it takes over when the internet is gone.'),
+        group(one('gear', 'Another one', 'own', 'other:own', 'own')),
+        note('For a key or a server of your own: OpenRouter, Groq, OpenAI, Ollama and the like.'),
+        s.freeKey || s.has.own ? group(s.freeKey && row('bye', 'Forget my Gemini key', act('unfree')), s.has.own && row('bye', 'Forget my own brain', act('unother'))) : null]];
+    },
     outfits: (s) => ['Outfits and pets', [el('div', { className: 'wardrobe' }, ...s.outfits.map(([id, label, earned]) => {
       const c = el('canvas', { width: 144, height: 144 }), g = c.getContext('2d');
       g.translate(72, 138); g.scale(0.84, 0.84);
