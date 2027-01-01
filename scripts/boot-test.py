@@ -13,7 +13,7 @@ from PIL import Image, ImageChops
 iso, mode, out = sys.argv[1:4]
 os.makedirs(out, exist_ok=True)
 # These boot without the start menu and can be asked from inside.
-INNER = mode in ("direct", "screens", "buddy", "voice", "hands", "errands", "phone", "monitor", "store", "files", "make", "android", "looks", "sleep", "repair", "install", "install-bios")
+INNER = mode in ("direct", "screens", "buddy", "voice", "hands", "errands", "phone", "monitor", "store", "files", "make", "light", "android", "looks", "sleep", "repair", "install", "install-bios")
 out = os.path.abspath(out)
 # The plain graphics card that can sleep only knows widths of whole eights.
 WIDTH, HEIGHT = 1360 if mode == "sleep" else 1366, 768
@@ -2658,6 +2658,24 @@ def voice():
     print("      " + inside("journalctl -b --no-pager | grep -iE 'lwkbuddy|lwk-voice|llama|killed|out of memory' | tail -25").replace("\n", "\n      "))
     check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c -E 'lwk|llama' || true") in ("0", ""), "nothing crashed")
 
+def light():
+    """What LwkOS costs when nobody does anything, and how fast its apps open. Live, so disk numbers mean little."""
+    shutil.copy(f"{os.path.dirname(os.path.abspath(__file__))}/light.py", share)
+    told = lambda what, wait: print("      " + inside(what, wait).replace("\n", "\n      "), flush=True)
+    time.sleep(45)
+    told("systemd-analyze 2>&1 | head -2; systemd-analyze blame --no-pager | head -12; systemctl list-units --type=service --state=running --no-legend --plain | awk '{print $1}' | tr '\\n' ' '; echo; "
+         + as_user("systemctl --user list-units --type=service --state=running --no-legend --plain") + " | awk '{print $1}' | tr '\\n' ' '", 30)
+    said = inside("python3 /run/share/light.py rest 30", 75)
+    print("      " + said.replace("\n", "\n      "), flush=True)
+    now = json.loads(said.split("\n")[-1])
+    check(now["memory_mb"] < 900, f"memory with the desktop, the buddy and nothing open: {now['memory_mb']} MB")
+    inside(as_user("lwk off buddy"))
+    time.sleep(8)
+    print("      without the buddy:")
+    told("python3 /run/share/light.py rest 20 | head -5", 60)
+    told(as_user("python3 /run/share/light.py apps foot lwkexplorer lwksettings lwkmonitor lwkstore lwkget lwkturn lwkpaper lwkplay lwkvault") + " 2>&1", 200)
+    check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
+
 def make():
     """Files that become others: the ring at the cursor, LwkTurn, LwkPaper and LwkGet."""
     def there():
@@ -2770,7 +2788,7 @@ printf '"AppState" { "appid" "620" "name" "Portal 2" }' > $s/steamapps/appmanife
     keys("esc")
     check(inside("coredumpctl list --no-pager 2> /dev/null | grep -ci lwk || true") in ("0", ""), "nothing crashed")
 
-if up and INNER and mode not in ("buddy", "hands", "errands", "voice"):
+if up and INNER and mode not in ("buddy", "hands", "errands", "voice", "light"):
     # He walks through every picture.
     inside(as_user("lwk off buddy"))
     time.sleep(3)
@@ -2802,6 +2820,8 @@ elif up and mode == "files":
     files()
 elif up and mode == "make":
     make()
+elif up and mode == "light":
+    light()
 elif up and mode == "android":
     android()
 elif up and mode.startswith("install"):
