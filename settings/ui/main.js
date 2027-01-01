@@ -140,7 +140,8 @@ const ROWS = {
     if (!it) return line({ label: 'Looking' });
     const facts = [['Computer', it.machine], ['Processor', it.processor && `${it.processor.replace(/\((R|TM)\)/g, '').replace(/ CPU| @.*/g, '')}, ${it.threads} threads`], ['Memory', room(it.memory, 1024)], ['Graphics', it.graphics?.join(', ')],
       ['Disk', it.stick ? 'Runs from a stick. What you change is gone after a restart' : `${room(it.free)} free of ${room(it.disk)}`], ['Kernel', it.kernel], ['Running for', it.on ? long(it.on) : '']];
-    return facts.filter((f) => f[1]).map(([name, text]) => el('div', { cls: 'line' }, el('div', {}, el('b', {}, name)), el('span', { cls: 'side told' }, text)));
+    return facts.filter((f) => f[1]).map(([name, text]) => el('div', { cls: 'line' }, el('div', {}, el('b', {}, name)), el('span', { cls: 'side told' }, text)))
+      .concat(it.stick ? line({ label: 'Install LwkOS', more: 'Puts it on a disk of this PC, so that everything stays. It asks before it touches anything.' }, el('button', { cls: 'act', 'data-key': 'install', onclick: () => invoke('open', { what: 'install' }).catch(say) }, 'Install')) : []);
   },
   reset: (row) => line(row, el('button', { cls: 'act', 'data-key': 'reset', onclick: () => ask('Start over?', 'The look, all switches, the apps in the dock and the wallpaper go back to how they were on the first day. The pictures you added stay in their folder.', 'Start over', () => lwk('reset')) }, 'Start over')),
 };

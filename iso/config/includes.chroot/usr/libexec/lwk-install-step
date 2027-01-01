@@ -1,0 +1,77 @@
+#!/bin/sh
+# Runs inside the new system while it is installed, twice:
+#   first <user>   before the packages of the stick go, and before GRUB
+#   last <user>    when GRUB is there
+set -u
+export DEBIAN_FRONTEND=noninteractive
+step=$1 user=$2
+efi=
+[ -d /sys/firmware/efi/efivars ] && efi=1
+
+case $step in
+first)
+    # Both kinds of GRUB cannot be there at once, so the right one waits as a package.
+    if [ -n "$efi" ]; then dpkg -i /usr/share/lwkos/boot/grub-efi-amd64_*.deb; else dpkg -i /usr/share/lwkos/boot/grub-pc_*.deb; fi
+    # Who is logged in after the start.
+    sed -i "s/^user = \"lwk\"/user = \"$user\"/" /etc/greetd/config.toml
+    # Nothing of the installer stays.
+    rm -f /usr/bin/lwk-install /usr/share/applications/lwk-install.desktop
+    # The keyboard of the whole system is also that of the desktop.
+    layout=$(. /etc/default/keyboard; echo "${XKBLAYOUT:-us}")
+    variant=$(. /etc/default/keyboard; echo "${XKBVARIANT:-}")
+    printf '[Layout]\nLayoutList=%s\nVariantList=%s\nUse=true\n' "$layout" "$variant" > /etc/xdg/kxkbrc
+    # Where updates come from.
+    rm -f /etc/apt/sources.list.d/*.sources
+    : > /etc/apt/sources.list
+    cat > /etc/apt/sources.list.d/debian.sources <<END
+Types: deb
+URIs: http://deb.debian.org/debian
+Suites: trixie trixie-updates
+Components: main contrib non-free-firmware
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+
+Types: deb
+URIs: http://security.debian.org/debian-security
+Suites: trixie-security
+Components: main contrib non-free-firmware
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+END
+    ;;
+last)
+    for line in 'GRUB_DISABLE_OS_PROBER=false' 'GRUB_THEME=/boot/grub/themes/lwk/theme.txt' 'GRUB_GFXMODE=auto' 'GRUB_TIMEOUT_STYLE=menu'; do
+        name=${line%%=*}
+        sed -i "/^#*$name=/d" /etc/default/grub
+        echo "$line" >> /etc/default/grub
+    done
+    mkdir -p /boot/grub/themes
+    cp -r /usr/share/grub/themes/lwk /boot/grub/themes/
+    if [ -n "$efi" ]; then
+        # Debian's signed GRUB looks in its own folder for where to go on.
+        here=/boot/efi/EFI
+        if [ -f "$here/LwkOS/grub.cfg" ] && [ ! -e "$here/debian/grub.cfg" ]; then
+            mkdir -p "$here/debian"
+            cp "$here/LwkOS/grub.cfg" "$here/debian/"
+        fi
+        # Some PCs forget what they should start. Then they look here. What Windows put there stays.
+        if ! find "$here" -maxdepth 2 -iname 'bootx64.efi' | grep -q .; then
+            mkdir -p "$here/BOOT"
+            if [ -f "$here/LwkOS/shimx64.efi" ]; then
+                cp "$here/LwkOS/shimx64.efi" "$here/BOOT/BOOTX64.EFI"
+                cp "$here/LwkOS/grubx64.efi" "$here/BOOT/"
+                [ -f "$here/LwkOS/mmx64.efi" ] && cp "$here/LwkOS/mmx64.efi" "$here/BOOT/"
+            else
+                cp "$here/LwkOS/grubx64.efi" "$here/BOOT/BOOTX64.EFI"
+            fi
+        fi
+    fi
+    plymouth-set-default-theme lwk
+    update-initramfs -u -k all
+    update-grub
+    # Alone on the disk there is nothing to pick, so it starts at once. Escape still opens the menu.
+    if ! grep -qi 'windows\|os-prober.*menuentry' /boot/grub/grub.cfg; then
+        sed -i 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=1/; s/^GRUB_TIMEOUT_STYLE=.*/GRUB_TIMEOUT_STYLE=hidden/' /etc/default/grub
+        update-grub
+    fi
+    ;;
+esac
+exit 0

@@ -14,7 +14,7 @@ export const CHAPTERS = [
   { id: 'hello', name: 'Hello', icon: 'heart', stops: [
     stop('welcome', null, 'this is lwkos. moon built it, and i came with it.\npoke me for the next thing. right click me to stop.', { quick: true }),
     stop('moon', 'left', 'the moon up there is for everything about the system: all the switches, restart and shut down.', { quick: true, about: ['moon', 'shut down', 'turn off the pc', 'restart', 'reboot', 'power off', 'log out'] }),
-    stop('stick', null, 'right now all of this runs from a usb stick. nothing gets installed, and what you change is gone after a restart. the installer comes later.', { about: ['install', 'usb', 'stick'] }),
+    stop('stick', null, 'from a usb stick, what you change is gone after a restart. to keep me, open "install lwkos" in the launcher. it asks before it touches a disk.', { about: ['install lwkos', 'installer', 'install', 'usb', 'stick'] }),
   ] },
   { id: 'dock', name: 'Dock and launcher', icon: 'open', stops: [
     stop('dock', 'dock', 'the dock. click an app to open it, click it again to put it away. the icons swell under the mouse, and the dot under one means it\'s open.', { quick: true, about: ['dock', 'open an app', 'swell', 'dots'], switches: ['swell', 'labels', 'dots'] }),
@@ -95,7 +95,7 @@ export const CHAPTERS = [
     stop('switches', 'left', 'almost everything i showed you can be turned off. click the moon, then switches for the quick ones, or settings for everything.', { quick: true, about: ['turn off', 'disable', 'switches', 'options'] }),
     stop('settings', 'dock', 'lwksettings has it all in one window, with a search. your own wallpaper, how the trackpad scrolls, more languages for the keyboard, when the night light comes, the time zone, and what is inside this pc.', { about: ['settings', 'preferences', 'control panel', 'trackpad speed', 'time zone', 'mouse speed', 'scroll the other way'] }),
     stop('languages', null, 'you can type in more than one language. add urdu or hindi in the settings, then control, windows key and k goes to the next one.', { about: ['keyboard language', 'layout', 'urdu', 'hindi', 'type in'], keys: ['Control + Windows + K'] }),
-    stop('missing', null, 'to be honest: there\'s no installer yet, and no windows or android apps. moon is on it. ask me again after an update.', { quick: true, about: ['exe', 'apk', 'android app', 'windows app', 'windows program', 'game'] }),
+    stop('missing', null, 'to be honest: no windows or android apps yet. moon is on it. ask me again after an update.', { quick: true, about: ['exe', 'apk', 'android app', 'windows app', 'windows program', 'game'] }),
     stop('done', null, 'that\'s all of it. "show me around" in my menu opens any part again. or just ask me how something works.', { quick: true }),
   ] },
 ];

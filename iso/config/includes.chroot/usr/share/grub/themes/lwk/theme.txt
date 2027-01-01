@@ -1,0 +1,37 @@
+# GRUB in the colors of LwkOS
+desktop-image: "background.png"
+desktop-color: "#0B0A09"
+title-text: ""
+terminal-font: "IBM Plex Sans Regular 14"
+terminal-left: "0"
+terminal-top: "0"
+terminal-width: "100%"
+terminal-height: "100%"
+
++ boot_menu {
+    left = 50%-260
+    width = 520
+    top = 46%
+    height = 36%
+    item_font = "IBM Plex Sans Medium 20"
+    item_color = "#9C9CA3"
+    selected_item_font = "IBM Plex Sans Medium 20"
+    selected_item_color = "#F4C877"
+    item_height = 34
+    item_padding = 10
+    item_spacing = 6
+    icon_width = 0
+    item_icon_space = 0
+    scrollbar = false
+}
+
++ label {
+    id = "__timeout__"
+    left = 0
+    width = 100%
+    top = 88%
+    align = "center"
+    font = "IBM Plex Sans Regular 14"
+    color = "#6B665E"
+    text = "Starts in %d seconds"
+}

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Install LwkOS
+GenericName=Installer
+Comment=Put LwkOS on a disk of this PC
+Exec=/usr/bin/lwk-install
+Icon=lwk-install
+Categories=System;
+Keywords=install;installer;setup;disk;dual boot;windows;
+StartupWMClass=calamares

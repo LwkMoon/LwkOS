@@ -89,6 +89,29 @@ exfatprogs
 ntfs-3g
 dosfstools
 
+# The moon while it starts
+plymouth
+
+# Putting LwkOS on a disk. Calamares reads the disks and asks the questions.
+calamares
+rsync
+squashfs-tools
+btrfs-progs
+e2fsprogs
+fdisk
+parted
+cryptsetup
+cryptsetup-initramfs
+console-setup
+kbd
+grub2-common
+grub-pc-bin
+grub-efi-amd64-bin
+grub-efi-amd64-signed
+shim-signed
+efibootmgr
+os-prober
+
 # Something to look at through the glass
 foot
 pciutils

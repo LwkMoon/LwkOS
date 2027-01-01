@@ -13,7 +13,7 @@ from PIL import Image, ImageChops
 iso, mode, out = sys.argv[1:4]
 os.makedirs(out, exist_ok=True)
 # These boot without the start menu and can be asked from inside.
-INNER = mode in ("direct", "screens", "buddy", "monitor", "store", "files")
+INNER = mode in ("direct", "screens", "buddy", "monitor", "store", "files", "install", "install-bios")
 out = os.path.abspath(out)
 WIDTH, HEIGHT = 1366, 768
 qmp_path = f"/tmp/lwk-{mode}.sock"
@@ -24,7 +24,7 @@ cmd = ["qemu-system-x86_64", "-machine", "q35", "-m", "10240" if mode == "store"
        "-serial", f"file:{serial}", "-qmp", f"unix:{qmp_path},server,nowait", "-nic", "user"]
 kvm = os.access("/dev/kvm", os.W_OK)
 cmd += ["-enable-kvm", "-cpu", "host"] if kvm else ["-cpu", "max"]
-if mode == "uefi":
+if mode in ("uefi", "install"):
     shutil.copy("/usr/share/OVMF/OVMF_VARS_4M.fd", "/tmp/vars.fd")
     cmd += ["-drive", "if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd",
             "-drive", "if=pflash,format=raw,file=/tmp/vars.fd"]
@@ -39,6 +39,10 @@ if INNER:
             "systemd.wants=lwktest.service boot=live components username=lwk user-fullname=Moon hostname=lwkos console=ttyS0 systemd.journald.forward_to_console=1"
             # Measures how smooth it is, and moves the dock around for that.
             + (" lwk.drive" if mode == "direct" else "")]
+if mode.startswith("install"):
+    with open("/tmp/disk.img", "wb") as disk:
+        disk.truncate(24 << 30)
+    cmd += ["-drive", "file=/tmp/disk.img,format=raw,if=virtio,cache=unsafe,discard=unmap"]
 cmd += ["-cdrom", iso]
 if mode == "screens":
     cmd += ["-device", "virtio-gpu-pci,id=tv,xres=1280,yres=720"]
@@ -61,7 +65,8 @@ if INNER:
     Image.radial_gradient("L").resize((300, 300)).convert("RGB").save(f"{share}/cover.png")
     swipe = os.path.join(os.path.dirname(os.path.abspath(__file__)), "swipe.c")
     subprocess.run(["gcc", "-O1", "-static", "-o", f"{share}/swipe", swipe], check=True)
-    with open(f"{share}/serve.sh", "w") as f:
+    def serve():
+      with open(f"{share}/serve.sh", "w") as f:
         f.write("""cd /run/share
 while :; do
     for f in do-*; do
@@ -73,23 +78,30 @@ while :; do
     sleep 0.2
 done
 """)
+    serve()
     unit = """[Service]
 ExecStart=/bin/sh -c 'mkdir -p /run/share; modprobe -a 9p 9pnet_virtio; mount -t 9p -o trans=virtio,version=9p2000.L,cache=none share /run/share && exec sh /run/share/serve.sh'
 """
     cmd += ["-virtfs", f"local,path={share},mount_tag=share,security_model=none",
-            "-smbios", "type=11,value=io.systemd.credential.binary:systemd.extra-unit.lwktest.service=" + base64.b64encode(unit.encode()).decode()]
+            "-smbios", "type=11,value=io.systemd.credential.binary:systemd.extra-unit.lwktest.service=" + base64.b64encode(unit.encode()).decode(),
+            # An installed system has no other way to hear that it is tested.
+            "-smbios", "type=11,value=io.systemd.credential.binary:systemd.unit-dropin.multi-user.target~lwktest=" + base64.b64encode(b"[Unit]\nWants=lwktest.service\n").decode()]
 print("kvm" if kvm else "no kvm, this will be slow", flush=True)
-vm = subprocess.Popen(cmd)
 
-sock = socket.socket(socket.AF_UNIX)
-for _ in range(50):
-    try:
-        sock.connect(qmp_path)
-        break
-    except OSError:
-        time.sleep(0.2)
-lines = sock.makefile("r")
-lines.readline()
+def start(how):
+    global vm, sock, lines
+    vm = subprocess.Popen(how)
+    sock = socket.socket(socket.AF_UNIX)
+    for _ in range(50):
+        try:
+            sock.connect(qmp_path)
+            break
+        except OSError:
+            time.sleep(0.2)
+    lines = sock.makefile("r")
+    lines.readline()
+
+start(cmd)
 
 def qmp(name, **args):
     sock.sendall(json.dumps({"execute": name, "arguments": args}).encode() + b"\n")
@@ -111,8 +123,13 @@ def inside(what, wait=30):
     until_true(lambda: os.path.exists(f"{share}/out-do-{asked}"), wait)
     return file_says(f"out-do-{asked}").strip()
 
+who = "lwk"
 def as_user(what):
-    return "runuser -u lwk -- env HOME=/home/lwk XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus " + what
+    return f"runuser -u {who} -- env HOME=/home/{who} XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus " + what
+
+def inside_soon(what):
+    """The same while it may still be starting."""
+    return inside(what, 3) or "0"
 
 def file_says(name):
     path = f"{share}/{name}"
@@ -532,6 +549,145 @@ udisksctl loop-setup -f /tmp/stick.img --no-user-interaction
     print("      " + inside("ps -o rss,pcpu,comm -C lwkexplorer; cat /run/files.log /home/lwk/.local/state/lwkexplorer/log.txt | tail -20").replace("\n", "\n      "))
     check(inside("coredumpctl list --no-pager 2> /dev/null | grep -ci lwk || true") in ("0", ""), "nothing crashed")
 
+def install():
+    """Puts LwkOS on an empty disk, starts from it, and logs in."""
+    global who
+    secret, moon = "goldmoon", mode == "install"
+    line = (0x6B, 0x58, 0x36)
+    def rings(image):
+        """The middle of every box and ring that can be ticked, from the top."""
+        px, found = image.load(), []
+        for y in range(60, HEIGHT - 40):
+            x = 0
+            while x < WIDTH - 20:
+                if all(abs(a - b) < 12 for a, b in zip(px[x, y], line)):
+                    if not any(abs(x - a) < 20 and abs(y - b) < 20 for a, b in found):
+                        found.append((x + 4, y + 8))
+                    x += 20
+                x += 1
+        return found
+    log = lambda n=12: inside(f"tail -n {n} /root/.cache/calamares/session.log | cut -c1-220").replace("\n", "\n      ")
+    step = [0]
+    def page(name):
+        step[0] += 1
+        time.sleep(1.5)
+        return shot(f"{step[0]:02}-{name}")
+    on = lambda: chord("alt", "n")
+    for name in ("day", "music", "battery", "buddy"):
+        inside(as_user(f"lwk off {name}"))
+    inside(as_user("env WAYLAND_DISPLAY=wayland-0 lwk-install") + " > /run/share/installer.log 2>&1 &")
+    there = lambda: inside(as_user("lwk windows"))
+    check(until_true(lambda: "calamares" in there().lower(), 40), f"the installer opens: {there()[:200]}")
+    time.sleep(5)
+    page("welcome")
+    print("      " + file_says("installer.log")[-1500:].replace("\n", "\n      "))
+    on(); page("place")
+    on(); page("keyboard")
+    on(); time.sleep(6)
+    first = page("disk")
+    print(f"      to tick: {rings(first)}")
+    spots = rings(first)
+    if spots:
+        click(*spots[0])
+    picked = page("erase")
+    print(f"      to tick: {rings(picked)}")
+    if moon:
+        boxes = [s for s in rings(picked) if not any(abs(s[0] - a) < 6 and abs(s[1] - b) < 6 for a, b in spots)]
+        if boxes:
+            click(*boxes[-1])
+            page("locked")
+            click(boxes[-1][0] + 260, boxes[-1][1])
+            write(secret)
+            keys("tab")
+            write(secret)
+        page("secret")
+    on(); page("user")
+    click(WIDTH // 2 + 60, 190)
+    write("moon")
+    page("name")
+    # His login and the name of the PC fill themselves in.
+    for _ in range(3):
+        keys("tab")
+    write(secret)
+    keys("tab")
+    write(secret)
+    page("password")
+    on(); page("summary")
+    chord("alt", "i"); page("sure")
+    chord("alt", "i")
+    time.sleep(20)
+    page("copying")
+    done = until_true(lambda: inside("grep -cE 'ERROR: Installation failed|JobQueue.*finished|All jobs done|setup done|Calamares will quit|viewstep finished|ViewModule \"finished' /root/.cache/calamares/session.log || true") not in ("0", ""), 30)
+    inside("sync")
+    for _ in range(60):
+        if "umount" in inside("pgrep -x unsquashfs; pgrep -x rsync; grep -a 'Starting job' /root/.cache/calamares/session.log | tail -1").lower():
+            break
+        time.sleep(10)
+    time.sleep(8)
+    page("finished")
+    print("      " + log(25))
+    print("      " + inside("grep -aE 'Starting job|ERROR|WARNING|lwk-install' /root/.cache/calamares/session.log | cut -c1-200 | tail -60").replace("\n", "\n      "))
+    print("      " + inside("lsblk -o NAME,SIZE,FSTYPE,LABEL,PARTLABEL; efibootmgr 2> /dev/null").replace("\n", "\n      "))
+    subprocess.run(["cp", serial, f"{out}/serial-install.log"])
+    inside("sync")
+    qmp("quit")
+    vm.wait(20)
+
+    # Now from the disk, and only from there.
+    how, skip = [], 0
+    for i, word in enumerate(cmd):
+        if skip:
+            skip -= 1
+        elif word in ("-kernel", "-initrd", "-append", "-cdrom"):
+            skip = 1
+        else:
+            how.append(word)
+    shutil.rmtree(share)
+    os.makedirs(share)
+    serve()
+    start(how)
+    qmp("qmp_capabilities")
+    begun, typed, seen = time.time(), 0, False
+    while time.time() - begun < (200 if kvm else 900):
+        time.sleep(2)
+        image = shot("50-start")
+        if image.size == (WIDTH, HEIGHT) and gold(image, BAR) > 150:
+            seen = True
+            break
+        field = gold(image, (image.width // 2 - 150, image.height // 2 + 100, image.width // 2 - 110, image.height // 2 + 190))
+        if moon and field > 60 and not typed:
+            shot("51-disk-password")
+            write(secret)
+            shot("52-typed")
+            keys("ret")
+            typed = time.time()
+        if not moon and not typed and time.time() - begun > 20 and "0" not in inside_soon("pgrep -c kscreenlocker"):
+            time.sleep(4)
+            shot("53-locked")
+            write(secret)
+            keys("ret")
+            typed = time.time()
+    check(bool(typed), "it asks for the password" + (" of the disk" if moon else " of the user"))
+    check(seen, f"LwkOS starts from the disk: {time.time() - begun:.0f} s")
+    who = "moon"
+    time.sleep(12)
+    shot("54-desktop")
+    inside(as_user("lwk off buddy"))
+    time.sleep(3)
+    shot("55-desktop")
+    tell = lambda what: print("      " + inside(what, 60).replace("\n", "\n      "))
+    tell("findmnt -rno TARGET,SOURCE,FSTYPE,OPTIONS / /home /boot /boot/efi /.snapshots | cut -c1-150; lsblk -o NAME,SIZE,FSTYPE,TYPE; cat /etc/crypttab | tail -2; df -h / | tail -1")
+    tell("hostname; cat /etc/greetd/config.toml | tail -4; id moon; timedatectl show -p Timezone; cat /etc/default/locale /etc/xdg/kxkbrc; cat /etc/default/grub | grep -v '^#'; grep -a menuentry /boot/grub/grub.cfg | cut -c1-120; efibootmgr; find /boot/efi -type f")
+    check(inside("findmnt -no FSTYPE /") == "btrfs", "the disk can take snapshots")
+    check(("crypt" in inside("lsblk -no TYPE")) == moon, "the disk is encrypted" if moon else "the disk is as asked")
+    check(inside("dpkg -l | grep -cE '^ii +(live-boot|live-config|calamares) ' || true") == "0", "nothing of the stick is left")
+    check(inside("ls /usr/bin/lwk-install /run/live 2> /dev/null") == "", "and it knows that it is not a stick any more")
+    check(inside("dpkg --audit") == "", "all packages are complete")
+    check(inside("apt-get update 2>&1 | grep -cE '^(W|E|Err)' || true", 90) == "0", "updates can be looked for")
+    tell("apt-get update 2>&1 | tail -5; apt-get -s upgrade | tail -4; systemctl --failed --no-legend; systemd-analyze")
+    check(inside("systemctl --failed --no-legend | grep -vc lwktest || true") == "0", "everything that should run runs")
+    check(inside("runuser -u moon -- sudo -n true 2>&1 | grep -c password") == "1", "being admin needs the password")
+
 def monitor():
     """LwkMonitor: opens, shows the truth, and ends what it is told to end."""
     def there():
@@ -885,6 +1041,8 @@ elif up and mode == "store":
     store()
 elif up and mode == "files":
     files()
+elif up and mode.startswith("install"):
+    install()
 elif up:
     if mode == "direct":
         moving = []

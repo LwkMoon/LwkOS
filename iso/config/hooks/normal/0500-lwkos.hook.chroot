@@ -17,5 +17,17 @@ echo LwkOS > /etc/issue.net
 echo lwkos > /etc/hostname
 # The dark look for other apps.
 glib-compile-schemas /usr/share/glib-2.0/schemas
+# The moon while it starts, and GRUB's own kind of fonts.
+plymouth-set-default-theme lwk
+plex=/usr/share/fonts/truetype/ibm-plex
+[ -d "$plex" ] || plex=$(dirname "$(find /usr/share/fonts -name 'IBMPlexSans-Medium.*' | head -1)")
+for font in Medium:20 Regular:14; do
+    grub-mkfont -s "${font#*:}" -o "/usr/share/grub/themes/lwk/plex-${font%:*}.pf2" "$plex"/IBMPlexSans-"${font%:*}".[ot]tf
+done
+# The installer puts the one that fits the PC on the disk, also without internet.
+mkdir -p /usr/share/lwkos/boot
+(cd /usr/share/lwkos/boot && apt-get download grub-pc grub-efi-amd64)
+ls -l /usr/share/lwkos/boot /usr/share/grub/themes/lwk
+update-initramfs -u -k all
 systemctl enable greetd.service keyd.service lwk-keys.socket nftables.service
 systemctl set-default graphical.target
