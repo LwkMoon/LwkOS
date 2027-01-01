@@ -165,7 +165,7 @@ function ways() {
       hand = id;
       for (const s of ['buttons_left', 'mac_keys']) invoke('lwk', { words: [id === 'mac' ? 'on' : 'off', s] });
       body.replaceChildren(...draw());
-    } }, el('div', { className: `pane ${id === 'win' ? 'right' : ''}` }, el('span', {}, el('i'), el('i'), el('i')), el('kbd', {}, key), el('kbd', {}, 'C')), el('b', {}, name), el('p', {}, text)));
+    } }, el('div', { className: `pane ${id === 'win' ? 'right' : ''}` }, el('span', {}, el('i'), el('i'), el('i')), el('div', {}, el('kbd', {}, key), el('kbd', {}, 'C'))), el('b', {}, name), el('p', {}, text)));
   const body = el('div', { className: 'ways', role: 'radiogroup' }, draw());
   page.pose = { mouth: 'smile', rhx: 46, rhy: -40 };
   page(2, el('h2', {}, 'How your ', el('b', {}, 'hands'), ' know it'), 'you can change this whenever you want, in lwksettings.', body, color, mind);
@@ -175,7 +175,7 @@ function mind() {
   const all = [['claude', 'Claude Code', 'the clever one. uses the plan you have with claude, and can look things up on the web.'], ['free', 'Gemini, free', 'costs nothing. you make a key at google, i show you where. it takes a minute.'],
     ['local', 'A small one on this PC', 'private, works without internet, slower and not as clever. it is downloaded once.'], [null, 'Later', 'i still open apps, find files, flip switches and keep you company.']];
   const draw = () => all.map(([id, name, text]) => el('button', { className: 'pick', role: 'radio', 'aria-checked': String(brain === id), onclick: () => { brain = id; body.replaceChildren(...draw()); } }, el('b', {}, name), el('p', {}, text)));
-  const body = el('div', { className: 'ways', role: 'radiogroup' }, draw());
+  const body = el('div', { className: 'ways low', role: 'radiogroup' }, draw());
   page.pose = { lookY: 0.2, tilt: -0.08, mouth: 'cat', rhx: 18, rhy: -50 };
   page(3, el('h2', {}, 'I could use a ', el('b', {}, 'brain')), 'to really talk to you i need one. pick, and i help you set it up at the end.', body, ways, () => tour(0), 'Now try it');
 }
@@ -207,6 +207,7 @@ async function tour(i, by = 1, only = null) {
   if (old) card.classList.remove('in');
 
   let was = '', yes = false, yesAt = 0;
+  console.info(`at ${stop.id}`);
   const note = {};
   const lay = (s) => {
     const spot = stop.spot?.(s) ?? null, [W, H] = screen(), [w, h] = [card.offsetWidth, card.offsetHeight];
@@ -215,6 +216,7 @@ async function tour(i, by = 1, only = null) {
     const key = JSON.stringify([spot, x, y, aside, gone(s), yes]);
     if (key === was) return;
     was = key;
+    console.info(`card ${x} ${y} ${w} ${h}`);
     document.body.classList.toggle('leaves', gone(s));
     shine(yes ? null : spot, aside || yes ? 'calm' : '');
     Object.assign(card.style, { left: `${x}px`, top: `${y}px` });
@@ -229,6 +231,7 @@ async function tour(i, by = 1, only = null) {
     if (mine !== round) return;
     if (!yes && stop.did?.(before, s, note)) {
       yes = true; yesAt = Date.now();
+      console.info(`did ${stop.id}`);
       box.className = 'turnbox yes row';
       box.replaceChildren(el('span', { className: 'tick' }, '\u2713'), el('b', {}, 'That\'s it!'));
       him.cheer();

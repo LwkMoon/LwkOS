@@ -1051,6 +1051,7 @@ pub fn command(args: &[String]) -> i32 {
             let app = if app == "games" { "play" } else { app };
             return i32::from(!apps::run(Command::new(format!("lwk{app}")).args(what)));
         }
+        ["guide"] => return i32::from(!apps::run(Command::new("lwkbuddy").arg("guide"))),
         ["settings", ref what @ ..] => {
             return i32::from(!apps::run(Command::new("lwksettings").arg(what.join(" "))));
         }
@@ -1085,7 +1086,7 @@ pub fn command(args: &[String]) -> i32 {
         ["reset"] => s = Settings::default(),
         _ => {
             eprintln!(
-                "lwk list\nlwk json\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk color <#6fa8ff>|moon\nlwk icons original|theme\nlwk fps number|line|all\nlwk controllers\nlwk look save|use|forget <name>\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk power quiet|normal|fast\nlwk rest <minutes>|never\nlwk weather <city>|off\nlwk github <name>|off\nlwk projects <folder> ...\nlwk screens beside|same|other|own\nlwk size <100 to 200>\nlwk store <what to look for>\nlwk settings <what to look for>\nlwk stage\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk phone ring|paste|files|screen|list|state\nlwk phone send <file>\nlwk phone link|unlink <id>\nlwk phone pair <six numbers>\nlwk phone free\nlwk reset\nlwk {}",
+                "lwk list\nlwk json\nlwk on <switch>\nlwk off <switch>\nlwk glass bend|frost|solid\nlwk color <#6fa8ff>|moon\nlwk icons original|theme\nlwk fps number|line|all\nlwk controllers\nlwk look save|use|forget <name>\nlwk night off|evening|always\nlwk night <from> <to>\nlwk night <1000 to 6500>\nlwk power quiet|normal|fast\nlwk rest <minutes>|never\nlwk weather <city>|off\nlwk github <name>|off\nlwk projects <folder> ...\nlwk screens beside|same|other|own\nlwk size <100 to 200>\nlwk store <what to look for>\nlwk settings <what to look for>\nlwk guide\nlwk stage\nlwk wallpaper <picture>|eclipse\nlwk shelf <file>\nlwk phone ring|paste|files|screen|list|state\nlwk phone send <file>\nlwk phone link|unlink <id>\nlwk phone pair <six numbers>\nlwk phone free\nlwk reset\nlwk {}",
                 WORDS.join("|")
             );
             return 2;

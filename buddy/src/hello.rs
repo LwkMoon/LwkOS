@@ -58,6 +58,16 @@ pub fn run(word: &str) {
     let (window, view) = build();
     view.load_uri(&format!("lwk://buddy/hello.html?{word}"));
     STAGE.with(|s| *s.borrow_mut() = Some((window, view)));
+    if word == "hello" {
+        // It belongs to the buddy. When he is switched off, nobody waits for it any more.
+        let his = std::os::unix::process::parent_id();
+        glib::timeout_add_seconds_local(2, move || {
+            if std::os::unix::process::parent_id() != his {
+                gtk::main_quit();
+            }
+            glib::ControlFlow::Continue
+        });
+    }
     gtk::main();
     let _ = fs::remove_file(door());
 }

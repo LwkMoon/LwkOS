@@ -115,6 +115,7 @@ lwkget send FILE    # to a phone or PC in the same Wi-Fi that has LocalSend
 lwkget get LINK     # the same without a window, lwkget help shows the rest
 lwkturn to jpg *.heic   # lwkturn help shows the rest
 lwkpaper a.pdf      # opens it
+lwk guide           # everything LwkOS can do, with a search, and it shows you
 lwk store discord   # looks for it in LwkStore
 lwk rest 10         # dark after 10 minutes without you, or never
 lwk weather Karachi
@@ -122,7 +123,7 @@ lwk screens same    # beside, same, other or own
 lwk reset
 ```
 
-If the screen has trouble with the glass, add `lwk.glass=solid` to the start options.
+If the screen has trouble with the glass, add `lwk.glass=solid` to the start options. `lwk.met` there leaves the welcome out.
 
 ## Build it
 

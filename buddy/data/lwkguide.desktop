@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Guide to LwkOS
+GenericName=Guide
+Comment=Everything LwkOS can do, with a search. Lwk shows you
+Exec=/usr/bin/lwkbuddy guide
+Icon=help-browser
+Categories=Utility;
+Keywords=guide;help;tour;learn;how;welcome;manual;tips;keys;lwk;

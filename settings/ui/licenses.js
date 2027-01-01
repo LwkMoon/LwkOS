@@ -57,6 +57,7 @@ export const OTHERS = [
   ]],
   ['Letters and signs', [
     ['IBM Plex', 'The letters everywhere', 'OFL 1.1', 'fonts-ibm-plex', 'https://www.ibm.com/plex'],
+    ['Bricolage Grotesque', 'The large lines in the welcome', 'OFL 1.1', 'lwkbuddy/bricolage.LICENSE', 'https://github.com/ateliertriay/bricolage'],
     ['JetBrains Mono', 'The letters in the terminal', 'OFL 1.1', 'fonts-jetbrains-mono', 'https://www.jetbrains.com/lp/mono'],
     ['Noto', 'Urdu, Hindi, Arabic and many more', 'OFL 1.1', 'fonts-noto-core', 'https://notofonts.org'],
     ['Simple Icons', 'The logos of other apps. They belong to their owners', 'CC0', '', 'https://simpleicons.org'],

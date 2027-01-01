@@ -13,7 +13,7 @@ from PIL import Image, ImageChops
 iso, mode, out = sys.argv[1:4]
 os.makedirs(out, exist_ok=True)
 # These boot without the start menu and can be asked from inside.
-INNER = mode in ("direct", "screens", "buddy", "voice", "hands", "errands", "phone", "monitor", "store", "windows", "files", "make", "light", "android", "looks", "sleep", "repair", "install", "install-bios")
+INNER = mode in ("direct", "welcome", "screens", "buddy", "voice", "hands", "errands", "phone", "monitor", "store", "windows", "files", "make", "light", "android", "looks", "sleep", "repair", "install", "install-bios")
 out = os.path.abspath(out)
 # The plain graphics card that can sleep only knows widths of whole eights.
 WIDTH, HEIGHT = 1360 if mode == "sleep" else 1366, 768
@@ -42,7 +42,9 @@ if INNER:
             # An installed system starts like this when its repair entry is picked.
             + (" quiet splash systemd.unit=lwk-repair.target" if mode == "repair" else " console=ttyS0 systemd.journald.forward_to_console=1")
             # Measures how smooth it is, and moves the dock around for that.
-            + (" lwk.drive" if mode == "direct" else "")]
+            + (" lwk.drive" if mode == "direct" else "")
+            # Only one of them has the welcome in the way. The disk and the stick say hello too, further down.
+            + ("" if mode == "welcome" else " lwk.met")]
 if mode.startswith("install"):
     with open("/tmp/disk.img", "wb") as disk:
         disk.truncate(24 << 30)
@@ -1112,6 +1114,159 @@ udisksctl loop-setup -f /tmp/stick.img --no-user-interaction
     print("      " + inside("ps -o rss,pcpu,comm -C lwkexplorer; cat /run/files.log /home/lwk/.local/state/lwkexplorer/log.txt | tail -20").replace("\n", "\n      "))
     check(inside("coredumpctl list --no-pager 2> /dev/null | grep -ci lwk || true") in ("0", ""), "nothing crashed")
 
+def sky(image):
+    """How much of the large golden moon of the welcome is there."""
+    return gold(image, (200, 560, 1166, HEIGHT - 90))
+
+def hello_and_go(name):
+    """The welcome of a new system, and the short way past it."""
+    there = until_true(lambda: sky(shot(name)) > 40000, 40)
+    check(there, f"a new system says welcome: {sky(shot(name))}")
+    time.sleep(3)
+    shot(name)
+    keys("esc")
+    check(until_true(lambda: sky(shot(f"{name}-gone")) < 12000, 12), "and Escape is the short way past it")
+    time.sleep(5)
+
+def welcome():
+    """Everything in the welcome, done for real, and then the guide."""
+    running = lambda: inside("pgrep -fc '^/usr/bin/lwkbuddy hello' || true")
+    check(until_true(lambda: sky(shot("1-welcome")) > 40000, 30), "the first start says welcome")
+    time.sleep(3)
+    shot("1-welcome")
+    print("      " + inside("pgrep -af lwkbuddy; cat /run/user/1000/lwkos-desk.json").replace("\n", "\n      "))
+    keys("esc")
+    check(until_true(lambda: sky(shot("2-gone")) < 12000, 12) and running() == "0", "Escape is the short way past it")
+    check(until_true(lambda: '"met":true' in inside("cat /home/lwk/.lwkbuddy/settings.json").replace(" ", ""), 10), "and it does not come back")
+    time.sleep(7)
+    shot("2-he-is-here")
+    # Once more, and now every step of it. What it notices is written down.
+    inside("rm -f /run/hello.log")
+    inside(f"{as_user('env LWK_TALK=1 lwkbuddy hello')} > /run/hello.log 2>&1 &")
+    until_true(lambda: sky(shot("3-again")) > 40000, 20)
+    time.sleep(2)
+    log = lambda: inside("cat /run/hello.log")
+    color = lambda: inside(as_user("lwk json") + " | grep -oE '\"accent\": *\"[^\"]*\"'")
+    click(600, 628)
+    time.sleep(2)
+    first = shot("4-color")
+    click(812, 400)
+    time.sleep(2.5)
+    shot("4-blue")
+    check("6fa8ff" in color(), f"a click picks a color, and all of LwkOS gets it: {color()}")
+    click(565, 200)
+    check(until_true(lambda: '""' in color(), 6), f"and the gold comes back: {color()}")
+    keys("ret")
+    time.sleep(2)
+    shot("5-hands")
+    keys("ret")
+    time.sleep(2)
+    shot("6-brain")
+    keys("ret")
+    steps = []
+    def at(name, seconds=14):
+        good = until_true(lambda: f"at {name}" in log(), seconds)
+        steps.append(name)
+        time.sleep(1.2)
+        shot(f"7-{len(steps):02}-{name}")
+        return good
+    def did(name):
+        good = until_true(lambda: f"did {name}" in log(), 12)
+        shot(f"7-{len(steps):02}-{name}-yes")
+        check(good, f"it notices what you did: {name}")
+        if not good:
+            print("      " + inside("tail -n 12 /run/hello.log; cat /run/user/1000/lwkos-desk.json").replace("\n", "\n      "))
+            following()
+    def following():
+        """The button that goes on, in the lower right corner of the card."""
+        card = [l for l in log().splitlines() if " card " in " " + l.replace("CONSOLE INFO ", " ")]
+        if card:
+            x, y, w, h = [int(float(n)) for n in re.findall(r"card (-?[0-9.]+) (-?[0-9.]+) ([0-9.]+) ([0-9.]+)", card[-1])[0]]
+            click(x + w - 60, y + h - 44)
+    check(at("dock"), "then you try it yourself")
+    moon = find_moon(first)[0] if find_moon(first)[1] > 60 else 430
+    desk = lambda: json.loads(inside("cat /run/user/1000/lwkos-desk.json"))
+    dock = desk()["dock"]
+    icon = lambda n: dock[0] + 32 + 52 * n
+    click(icon(1), HEIGHT - 39)
+    did("dock")
+    if at("buttons"):
+        spot = find_buttons(shot("frame"), "XIA")
+        print(f"      the buttons are at {spot}")
+        if spot:
+            click(spot[0] + 44, spot[1])
+        did("buttons")
+    if at("aside"):
+        move(683, HEIGHT - 1)
+        did("aside")
+        move(683, 300)
+    check(at("launcher"), "the next one is there by itself")
+    keys("meta_l")
+    did("launcher")
+    keys("esc")
+    at("notch")
+    move(683, 8)
+    did("notch")
+    move(300, 500)
+    at("bar")
+    click(WIDTH - 40, 15)
+    did("bar")
+    click(1000, 650)
+    at("glance")
+    chord("ctrl", "up")
+    time.sleep(1.5)
+    chord("ctrl", "up")
+    did("glance")
+    at("desktops")
+    chord("ctrl", "right")
+    time.sleep(1.5)
+    chord("ctrl", "left")
+    did("desktops")
+    check(at("switching"), "and the keys between the apps")
+    following()
+    at("shots")
+    chord("meta_l", "shift", "5")
+    time.sleep(1.5)
+    shot("7-shots-open")
+    keys("esc")
+    did("shots")
+    at("store")
+    move(683, HEIGHT - 1)
+    time.sleep(1.5)
+    click(icon(4), HEIGHT - 39)
+    did("store")
+    at("moon")
+    click(22, 15)
+    did("moon")
+    keys("esc")
+    check(until_true(lambda: sky(shot("8-done")) > 40000, 14), "and then it is done")
+    time.sleep(2)
+    shot("8-done")
+    keys("ret")
+    check(until_true(lambda: '"seen":[' in log(), 8), "it tells him what you know now")
+    print("      " + inside("tail -n 3 /run/hello.log"))
+    inside("pkill -x lwkstore; pkill -x lwkexplorer")
+    time.sleep(3)
+    # The guide, from the launcher like anybody would.
+    chord("meta_l", "spc")
+    write("guide")
+    time.sleep(1.2)
+    shot("9-launcher")
+    keys("ret")
+    time.sleep(6)
+    guide = shot("9-guide")
+    check(inside("pgrep -fc 'lwkbuddy guide' || true") != "0", "the guide opens from the launcher")
+    write("screenshot")
+    time.sleep(1.5)
+    check(differs(guide, shot("9-found"), (450, 100, 1200, 660)) > 4000, "typing in it searches")
+    keys("esc")
+    time.sleep(1)
+    keys("esc")
+    check(until_true(lambda: inside("pgrep -fc 'lwkbuddy guide' || true") == "0", 8), "and Escape closes it")
+    time.sleep(2)
+    shot("9-after")
+    check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
+
 def install():
     """Puts LwkOS on an empty disk, starts from it, and logs in."""
     global who
@@ -1235,6 +1390,7 @@ def install():
     check(seen, f"LwkOS starts from the disk: {time.time() - begun:.0f} s")
     who = "moon"
     time.sleep(12)
+    hello_and_go("54-welcome")
     shot("54-desktop")
     inside(as_user("lwk off buddy"))
     time.sleep(3)
@@ -2873,12 +3029,14 @@ printf '"AppState" { "appid" "620" "name" "Portal 2" }' > $s/steamapps/appmanife
     keys("esc")
     check(inside("coredumpctl list --no-pager 2> /dev/null | grep -ci lwk || true") in ("0", ""), "nothing crashed")
 
-if up and INNER and mode not in ("buddy", "hands", "errands", "voice", "light"):
+if up and INNER and mode not in ("buddy", "welcome", "hands", "errands", "voice", "light"):
     # He walks through every picture.
     inside(as_user("lwk off buddy"))
     time.sleep(3)
 if up and mode == "buddy":
     buddy()
+elif up and mode == "welcome":
+    welcome()
 elif up and mode == "voice":
     voice()
 elif up and mode == "hands":
@@ -2914,6 +3072,8 @@ elif up and mode == "android":
 elif up and mode.startswith("install"):
     install()
 elif up:
+    if not INNER:
+        hello_and_go("0-welcome")
     if mode == "direct":
         moving = []
         for i in range(3):

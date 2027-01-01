@@ -30,7 +30,7 @@ const front = (s) => s.windows?.find((w) => w.front && !w.hidden) ?? null;
  * gets how it was, how it is, and a note it can keep. `when` leaves a stop out where it makes no sense.
  */
 export const LIVE = [
-  { id: 'dock', seen: ['dock', 'files'], at: 'The dock', head: 'Your apps live down here', text: 'click one to open it, click it again to put it away. the line under it means it\'s open.',
+  { id: 'dock', seen: ['dock', 'files'], at: 'The dock', head: 'Your apps live down here', text: 'click one to open it, click it again to put it away. the dot under it means it\'s open.',
     turn: 'open the folder with the lightning', spot: (s) => s.dock, did: (a, b) => app('lwkexplorer')(b), when: (s) => !!s.dock },
   { id: 'buttons', seen: ['buttons', 'closing'], at: 'Windows', head: 'Three round buttons', text: 'the first closes a window, the second puts it away, the third fills the screen. a double click on the top of the window does that too.',
     turn: 'press the third one', spot: (s) => { const w = front(s); return w && [w.x, w.y, 92, 36]; }, did: (a, b) => b.wide === true, when: (s) => !!front(s) && !s.wide },

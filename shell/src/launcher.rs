@@ -253,6 +253,8 @@ pub fn icon_on_tile(c: &mut Canvas, font: &Type, shelf: &Shelf, id: &str, name: 
         signs::key(c, r, rgb(GOLD, 1.0));
     } else if id == "lwkphone" {
         signs::handset(c, r, rgb(GOLD, 1.0));
+    } else if id == "lwkguide" {
+        c.mark(r.cx(), r.cy(), r.w * 0.27);
     } else if id == "lwkstore" {
         signs::bag(c, r, rgb(GOLD, 1.0));
     } else if let Some(icon) = shelf.icons.get(id) {

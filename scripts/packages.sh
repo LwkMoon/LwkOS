@@ -235,6 +235,14 @@ if [ -n "$buddy" ]; then
     "$small/llama-server" --help 2>&1 | grep -m3 -E -- '--no-slots|--reasoning-budget |--jinja'
     # KWin only lets him look at the screen because this file asks for it.
     install -Dm644 buddy/data/lwkbuddy.desktop out/pack/lwkbuddy/usr/share/applications/lwkbuddy.desktop
+    install -Dm644 buddy/data/lwkguide.desktop out/pack/lwkbuddy/usr/share/applications/lwkguide.desktop
+    # The letters of the large lines in the welcome. Debian does not have them.
+    from=https://raw.githubusercontent.com/google/fonts/f2b2c93db528b83e98aba39a5d17ca0decd5ca63/ofl/bricolagegrotesque
+    curl -fsSL --proto '=https' --retry 5 -o out/bricolage.ttf "$from/BricolageGrotesque%5Bopsz%2Cwdth%2Cwght%5D.ttf"
+    curl -fsSL --proto '=https' --retry 5 -o out/bricolage.txt "$from/OFL.txt"
+    echo "413e7357809ddd12fd80a96a8a396de0e401638d4acd3cb3e37532f0472ac682  out/bricolage.ttf" | sha256sum -c
+    install -Dm644 out/bricolage.ttf out/pack/lwkbuddy/usr/share/fonts/truetype/lwk/BricolageGrotesque.ttf
+    install -Dm644 out/bricolage.txt out/pack/lwkbuddy/usr/share/doc/lwkbuddy/bricolage.LICENSE
     parts buddy lwkbuddy
     pack lwkbuddy x11 "at-spi2-core, espeak-ng, $onnx, libc6, libstdc++6, network-manager, libwebkit2gtk-4.1-0, libgtk-3-0t64, libgtk-layer-shell0, fonts-ibm-plex, fonts-noto-color-emoji, curl, foot, gstreamer1.0-plugins-good, libglib2.0-bin, lwkglass, lwkshell, pipewire-bin, unzip, wireplumber, wl-clipboard, xdg-utils" "Lwk, the buddy who lives on the desktop" LICENSE
 fi
