@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bytes, find, group, keep, long, percent, rate, sort, stateOf, top, tree } from '../ui/sums.js';
+import { bytes, find, group, keep, long, mood, percent, rate, sort, stateOf, top, tree } from '../ui/sums.js';
 
 const t = (pid, parent, root, name, more = {}) => ({ pid, parent, root, name, start: 1, mine: true, cpu: 1, memory: 1e6, disk: 0, time: 5, threads: 2, nice: 0, state: 'S', ...more });
 const look = {
@@ -41,4 +41,18 @@ test('graphs', () => {
   assert.deepEqual([top(5), top(1025), top(9, 8)], [1024, 2048, 16]);
   const l = []; for (let i = 0; i < 10; i++) keep(l, i, 3);
   assert.deepEqual(l, [7, 8, 9]);
+});
+
+test('how it goes, in plain words', () => {
+  const now = { ...look, cpu: { all: 20, heat: 50 }, memory: { used: 3, total: 8 }, disk: { rooms: [{ at: '/', size: 2e11, free: 1e11 }] }, battery: null }, rows = group(look);
+  const say = (more, cpu = 20, was = null) => mood({ ...now, ...more }, rows, cpu, was);
+  assert.deepEqual([say({}).head, say({}).say], ['All calm', 'Visual Studio Code works the most right now. Nothing needs your help.']);
+  assert.deepEqual([say({}, 60).head, say({}, 95).head], ['Busy', 'Hard at work']);
+  assert.match(say({ memory: { used: 7.6, total: 8 } }, 95).say, /^Visual Studio Code takes the most, .* Closing it makes room\.$/);
+  assert.equal(say({ battery: { percent: 7, how: 'discharging' } }).head, 'The battery is nearly empty');
+  assert.equal(say({ battery: { percent: 7, how: 'charging' } }).head, 'All calm');
+  assert.equal(say({ disk: { rooms: [{ at: '/', size: 2e11, free: 1e9 }] } }).head, 'The disk is nearly full');
+  // The name does not jump between two that work about the same.
+  const two = [{ key: 'a', name: 'A', kind: 'app', cpu: 5 }, { key: 'b', name: 'B', kind: 'app', cpu: 6 }];
+  assert.deepEqual([mood(now, two, 20, 'a').who, mood(now, two, 20).who, mood(now, [], 1).who], ['a', 'b', null]);
 });
