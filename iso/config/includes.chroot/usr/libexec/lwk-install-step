@@ -89,6 +89,9 @@ last)
     if ! grep -qi 'windows\|os-prober.*menuentry' /boot/grub/grub.cfg; then
         sed -i 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=1/; s/^GRUB_TIMEOUT_STYLE=.*/GRUB_TIMEOUT_STYLE=hidden/' /etc/default/grub
         update-grub
+    else
+        # Windows wants the clock of the PC in the time of its place, and both use the same one.
+        printf '0.0 0 0.0\n0\nLOCAL\n' > /etc/adjtime
     fi
     ;;
 esac

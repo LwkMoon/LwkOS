@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stands where a script of GRUB was. The start menu says LwkOS and Windows, without GNU/Linux or the name of a partition.
+text=$("/usr/share/lwkos/grub/${0##*/}" "$@") || exit $?
+printf '%s\n' "$text" | sed -E "s#LwkOS GNU/Linux#LwkOS#g; s#'Windows Boot Manager \(on [^)]*\)'#'Windows'#; s#'(Windows [^']*) \(on /dev/[^)]*\)'#'\1'#"

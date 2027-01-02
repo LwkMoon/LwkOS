@@ -278,7 +278,7 @@ fi
 if [ -n "$settings" ]; then
     (
         cd settings
-        for file in lwk-update lwk-news lwk-backup lwk-history lwk-charge lwk-speed lwk-sleep lwk-repair lwk-clock 42_lwk_older 44_lwk_repair 06_lwk_started; do sh -n data/$file; done
+        for file in lwk-update lwk-news lwk-backup lwk-history lwk-charge lwk-speed lwk-sleep lwk-repair lwk-clock lwk-together lwk-grub-names 42_lwk_older 44_lwk_repair 06_lwk_started; do sh -n data/$file; done
         node --test tests/*.test.js
         cargo clippy --release --locked --all-targets -- -D warnings
         cargo test --release --locked
@@ -287,7 +287,8 @@ if [ -n "$settings" ]; then
     install -Dm755 settings/target/release/lwksettings out/pack/lwksettings/usr/bin/lwksettings
     install -Dm644 settings/data/lwksettings.desktop out/pack/lwksettings/usr/share/applications/lwksettings.desktop
     install -Dm644 settings/data/49-lwk-time.rules out/pack/lwksettings/usr/share/polkit-1/rules.d/49-lwk-time.rules
-    for file in lwk-update lwk-news lwk-backup lwk-history lwk-charge lwk-speed lwk-repair lwk-clock; do install -Dm755 settings/data/$file out/pack/lwksettings/usr/libexec/$file; done
+    for file in lwk-update lwk-news lwk-backup lwk-history lwk-charge lwk-speed lwk-repair lwk-clock lwk-grub-names; do install -Dm755 settings/data/$file out/pack/lwksettings/usr/libexec/$file; done
+    install -Dm755 settings/data/lwk-together out/pack/lwksettings/usr/bin/lwk-together
     install -Dm755 settings/data/lwk-sleep out/pack/lwksettings/usr/lib/systemd/system-sleep/lwk-sleep
     for file in 06_lwk_started 42_lwk_older 44_lwk_repair; do install -Dm755 settings/data/$file out/pack/lwksettings/etc/grub.d/$file; done
     for file in lwk-update@.service lwk-update.service lwk-update.timer lwk-started.service lwk-history.service lwk-history.timer lwk-charge.service lwk-speed@.service lwk-repair.target lwk-repair.service lwk-clock-note.service lwk-clock.path lwk-clock.service; do install -Dm644 settings/data/$file out/pack/lwksettings/usr/lib/systemd/system/$file; done

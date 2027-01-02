@@ -41,6 +41,12 @@ plex=/usr/share/fonts/truetype/ibm-plex
 for font in Medium:20 Regular:14; do
     grub-mkfont -s "${font#*:}" -o "/usr/share/grub/themes/lwk/plex-${font%:*}.pf2" "$plex"/IBMPlexSans-"${font%:*}".[ot]tf
 done
+# Short names in the start menu. Updates of GRUB go to the real ones, which are somewhere else now.
+mkdir -p /usr/share/lwkos/grub
+for script in 10_linux 30_os-prober; do
+    dpkg-divert --local --rename --divert "/usr/share/lwkos/grub/$script" --add "/etc/grub.d/$script"
+    cp /usr/libexec/lwk-grub-names "/etc/grub.d/$script"
+done
 # The installer puts the one that fits the PC on the disk, also without internet.
 mkdir -p /usr/share/lwkos/boot
 (cd /usr/share/lwkos/boot && apt-get download grub-pc grub-efi-amd64)

@@ -1,0 +1,74 @@
+#!/bin/sh
+# lwk-together [on <drive> [user] | off [user]]
+# One drive for the files of Windows and LwkOS. It opens with the PC, and the folders of the user are the ones on it.
+# Nothing on the drive is ever deleted or written over, and the drive of Windows itself is not taken.
+set -eu
+at=/media/Files
+folders="Documents Pictures Music Videos Downloads"
+stop() { echo "$*" >&2; exit 1; }
+who() {
+    user=${1:-${SUDO_USER:-}}
+    [ -n "$user" ] && [ "$user" != root ] && home=$(getent passwd "$user" | cut -d: -f6) && [ -d "$home" ] || stop "Whose folders? lwk-together ${word} ... <user>"
+}
+# Looks without changing anything.
+windows_lives_here() {
+    look=$(mktemp -d)
+    mount -t ntfs-3g -o ro "$1" "$look" 2> /dev/null || { rmdir "$look"; return 1; }
+    found=1
+    [ -d "$look/Windows/System32" ] && found=0
+    umount "$look"; rmdir "$look"
+    return $found
+}
+word=${1:-}
+case $word in
+"")
+    echo "Drives that Windows can read as well:"
+    lsblk -rpno NAME,FSTYPE,SIZE,LABEL | awk '$2 == "ntfs" { gsub(/\\x20/, " ", $4); print "  " $1 "  " $3 "  " $4 }'
+    echo "To share one:  sudo lwk-together on <drive>"
+    ;;
+on)
+    [ "$(id -u)" = 0 ] || stop "This needs sudo."
+    drive=${2:-}; case $drive in /dev/*) ;; *) drive=/dev/$drive ;; esac
+    who "${3:-}"
+    [ -b "$drive" ] && [ "$(blkid -o value -s TYPE "$drive")" = ntfs ] || stop "$drive is no drive of Windows."
+    ! grep -q " $at " /etc/fstab || stop "One is shared already. lwk-together off gives it back."
+    ! findmnt -n "$drive" > /dev/null || stop "$drive is open. Close it in LwkExplorer first."
+    ! windows_lives_here "$drive" || stop "Windows itself is on $drive. Take the drive with your files."
+    # Writing to a drive that Windows still has in its memory would break it.
+    ntfs-3g.probe --readwrite "$drive" || stop "Windows is only asleep and still holds $drive. Turn off Fast Startup in Windows, then shut it down and try again."
+    mkdir -p "$at"
+    cp -p /etc/fstab /etc/fstab.before-together
+    echo "UUID=$(blkid -o value -s UUID "$drive") $at ntfs-3g uid=$(id -u "$user"),gid=$(id -g "$user"),dmask=077,fmask=077,windows_names,nofail,x-systemd.device-timeout=10s 0 0" >> /etc/fstab
+    systemctl daemon-reload
+    mount "$at" || { cp -p /etc/fstab.before-together /etc/fstab; systemctl daemon-reload; stop "$drive does not open."; }
+    for folder in $folders; do
+        here="$home/$folder"
+        [ -L "$here" ] && continue
+        mkdir -p "$at/$folder"
+        if [ -d "$here" ]; then
+            # What is there already moves over. If something has the same name on the drive, both stay.
+            find "$here" -mindepth 1 -maxdepth 1 -exec mv -n -t "$at/$folder/" {} +
+            rmdir "$here" 2> /dev/null || mv "$here" "$here (only LwkOS)"
+        fi
+        ln -s "$at/$folder" "$here"
+        chown -h "$user": "$here"
+    done
+    echo "Your files are in $at now, in both systems."
+    ;;
+off)
+    [ "$(id -u)" = 0 ] || stop "This needs sudo."
+    who "${2:-}"
+    for folder in $folders; do
+        here="$home/$folder"
+        if [ -L "$here" ] && [ "$(readlink "$here")" = "$at/$folder" ]; then
+            rm "$here"
+            if [ -d "$here (only LwkOS)" ]; then mv "$here (only LwkOS)" "$here"; else install -d -o "$user" -g "$(id -g "$user")" "$here"; fi
+        fi
+    done
+    sed -i "\\| $at |d" /etc/fstab
+    systemctl daemon-reload
+    umount "$at" 2> /dev/null || true
+    echo "The folders are their own again. Everything on the drive is still there."
+    ;;
+*) stop "lwk-together [on <drive> [user] | off [user]]" ;;
+esac

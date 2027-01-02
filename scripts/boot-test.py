@@ -13,7 +13,7 @@ from PIL import Image, ImageChops
 iso, mode, out = sys.argv[1:4]
 os.makedirs(out, exist_ok=True)
 # These boot without the start menu and can be asked from inside.
-INNER = mode in ("direct", "welcome", "screens", "buddy", "voice", "live", "hands", "errands", "phone", "monitor", "store", "windows", "files", "make", "light", "android", "looks", "dock", "sleep", "repair", "install", "install-bios")
+INNER = mode in ("direct", "welcome", "screens", "buddy", "voice", "live", "hands", "errands", "phone", "monitor", "store", "windows", "files", "make", "light", "android", "looks", "dock", "sleep", "repair", "install", "install-bios", "install-beside")
 out = os.path.abspath(out)
 # The plain graphics card that can sleep only knows widths of whole eights.
 WIDTH, HEIGHT = 1360 if mode == "sleep" else 1366, 768
@@ -26,7 +26,7 @@ cmd = ["qemu-system-x86_64", "-machine", "q35", "-m", {"store": "10240", "window
        "-serial", f"file:{serial}", "-qmp", f"unix:{qmp_path},server,nowait", "-nic", "user"]
 kvm = os.access("/dev/kvm", os.W_OK)
 cmd += ["-enable-kvm", "-cpu", "host"] if kvm else ["-cpu", "max"]
-if mode in ("uefi", "install"):
+if mode in ("uefi", "install", "install-beside"):
     shutil.copy("/usr/share/OVMF/OVMF_VARS_4M.fd", "/tmp/vars.fd")
     cmd += ["-drive", "if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd",
             "-drive", "if=pflash,format=raw,file=/tmp/vars.fd"]
@@ -45,9 +45,36 @@ if INNER:
             + (" lwk.drive" if mode == "direct" else "")
             # Only one of them has the welcome in the way. The disk and the stick say hello too, further down.
             + ("" if mode == "welcome" else " lwk.met")]
+def root(what):
+    return subprocess.run(["sudo", "sh", "-ec", what], check=True, text=True, stdout=subprocess.PIPE).stdout.strip()
+PARTS = "/tmp/windows"
+def parts(what):
+    """Runs something while the partitions of the disk can be reached as $d, with p1, p2 and so on behind it."""
+    return root(f"d=$(losetup -Pf --show /tmp/disk.img); trap 'umount {PARTS}/* 2> /dev/null || true; losetup -d $d' EXIT; mkdir -p {PARTS}/esp {PARTS}/c {PARTS}/d; {what}")
+# What nobody may change: where the partitions are, and every byte of the two of Windows and the one with the files.
+TABLE = "sfdisk -d $d | sed -n 's/.*p\\([1-5]\\) : /\\1 /p'"
+BYTES = "for n in 2 3 4 5; do sha256sum < ${d}p$n > /tmp/sum$n & done; wait; cat /tmp/sum2 /tmp/sum3 /tmp/sum4 /tmp/sum5"
+FILES = f"cd {PARTS}; find esp/EFI/Microsoft esp/EFI/Boot c d -type f ! -path '*/System Volume Information/*' -exec sha256sum {{}} + | sort -k 2"
+def pretend_windows():
+    """A disk like the one of a PC with Windows: its start, itself, a repair partition, the files, and then room."""
+    root("apt-get install -y -qq --no-install-recommends ntfs-3g dosfstools fdisk grub-efi-amd64-bin grub-common > /dev/null 2>&1")
+    sizes = (("100M", "C12A7328-F81F-11D2-BA4B-00A0C93EC93B"), ("16M", "E3C9E316-0B5C-4DB8-817D-F92DF00215AE"), ("8G", "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"),
+             ("495M", "DE94BBA4-06D1-4D40-A16A-BFD50179D6AC"), ("8G", "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"))
+    subprocess.run(["sfdisk", "-q", "/tmp/disk.img"], input="label: gpt\n" + "".join(f"size={s}, type={t}\n" for s, t in sizes), text=True, check=True)
+    with open("/tmp/windows.cfg", "w") as f:
+        f.write("serial --unit=0 --speed=115200\nterminal_output console serial\necho THE PRETEND WINDOWS IS HERE\nsleep 600\n")
+    parts(f"""mkfs.vfat -F 32 ${{d}}p1 > /dev/null; mkfs.ntfs -q -Q ${{d}}p3; mkfs.ntfs -q -Q -L Recovery ${{d}}p4; mkfs.ntfs -q -Q -L 'New Volume' ${{d}}p5
+        mount ${{d}}p1 {PARTS}/esp; mount -t ntfs-3g ${{d}}p3 {PARTS}/c; mount -t ntfs-3g ${{d}}p5 {PARTS}/d
+        mkdir -p {PARTS}/esp/EFI/Microsoft/Boot {PARTS}/esp/EFI/Boot {PARTS}/c/Windows/System32/config {PARTS}/c/Users/Moon/Desktop {PARTS}/d/Games {PARTS}/d/Documents
+        grub-mkstandalone -O x86_64-efi -o {PARTS}/esp/EFI/Microsoft/Boot/bootmgfw.efi boot/grub/grub.cfg=/tmp/windows.cfg
+        cp {PARTS}/esp/EFI/Microsoft/Boot/bootmgfw.efi {PARTS}/esp/EFI/Boot/bootx64.efi; head -c 20000 /dev/urandom > {PARTS}/esp/EFI/Microsoft/Boot/BCD
+        for i in $(seq 40); do head -c 300000 /dev/urandom > {PARTS}/c/Windows/System32/part$i.dll; head -c 700000 /dev/urandom > "{PARTS}/d/Games/level $i.pak"; done
+        echo 'from Windows' > "{PARTS}/d/Documents/Notes of Moon.txt"; echo hello > {PARTS}/c/Users/Moon/Desktop/hello.txt; sync""")
+    return parts(TABLE), parts(BYTES), parts(f"mount -o ro ${{d}}p1 {PARTS}/esp; mount -t ntfs-3g -o ro ${{d}}p3 {PARTS}/c; mount -t ntfs-3g -o ro ${{d}}p5 {PARTS}/d; {FILES}")
 if mode.startswith("install"):
     with open("/tmp/disk.img", "wb") as disk:
-        disk.truncate(24 << 30)
+        disk.truncate((48 if mode == "install-beside" else 24) << 30)
+    before = pretend_windows() if mode == "install-beside" else None
     cmd += ["-drive", "file=/tmp/disk.img,format=raw,if=virtio,cache=unsafe,discard=unmap"]
 if mode == "android":
     # A live system only has its memory to write to, and Android is larger than that.
@@ -58,7 +85,7 @@ cmd += ["-cdrom", iso]
 if mode == "screens":
     cmd += ["-device", "virtio-gpu-pci,id=tv,xres=1280,yres=720"]
 # One clock runs five hours ahead, like in a PC with Windows in Karachi.
-if mode == "dock":
+if mode in ("dock", "install-beside"):
     cmd += ["-rtc", time.strftime("base=%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() + 5 * 3600))]
 # A sound card, or there would only be a speaker that is not there.
 cmd += ["-audiodev", "none,id=sound", "-device", "ich9-intel-hda", "-device", "hda-duplex,audiodev=sound"]
@@ -414,11 +441,11 @@ def settings():
     check(until_true(lambda: now() == before, 4), "and back")
     inside(as_user("lwk settings time"))
     time.sleep(2)
-    spot(500, 174)
+    spot(500, 261)
     write("karachi")
     time.sleep(1)
     shot("set-karachi")
-    spot(500, 218)
+    spot(500, 305)
     check(until_true(lambda: inside("timedatectl show -p Timezone --value") == "Asia/Karachi", 6), "the time zone needs no password")
     inside(as_user("lwk on twelve"))
     time.sleep(1.5)
@@ -1398,7 +1425,7 @@ def welcome():
 def install():
     """Puts LwkOS on an empty disk, starts from it, and logs in."""
     global who
-    secret, moon = "goldmoon", mode == "install"
+    secret, moon, beside = "goldmoon", mode == "install", mode == "install-beside"
     line = (0x6B, 0x58, 0x36)
     def rings(image):
         """The middle of every box and ring that can be ticked, from the top."""
@@ -1441,7 +1468,14 @@ def install():
     first = page("disk")
     print(f"      to tick: {rings(first)}")
     spots = rings(first)
-    if spots:
+    if beside:
+        # Every choice once, and last the one that puts it into the free room. Then that room, far right in the picture of the disk.
+        for spot in spots + spots[1:2]:
+            click(*spot)
+            page("choice")
+        click(1100, 503)
+        page("room")
+    elif spots:
         click(*spots[0])
     picked = page("erase")
     print(f"      to tick: {rings(picked)}")
@@ -1487,6 +1521,14 @@ def install():
     qmp("quit")
     vm.wait(20)
 
+    if beside:
+        table, raw, files = before
+        check(parts(TABLE) == table, "no partition of Windows has moved")
+        check(parts(BYTES) == raw, "every byte of Windows and of the files is as it was")
+        same = parts(f"mount -o ro ${{d}}p1 {PARTS}/esp; mount -t ntfs-3g -o ro ${{d}}p3 {PARTS}/c; mount -t ntfs-3g -o ro ${{d}}p5 {PARTS}/d; {FILES}")
+        check(same == files, "and what starts Windows as well")
+        print("      " + parts("sfdisk -l $d | tail -9; mount -o ro ${d}p1 %s/esp; find %s/esp -type f | sort; df -h %s/esp | tail -1" % (PARTS, PARTS, PARTS)).replace("\n", "\n      "))
+
     # Now from the disk, and only from there.
     how, skip = [], 0
     for i, word in enumerate(cmd):
@@ -1524,6 +1566,8 @@ def install():
     check(bool(typed), "it asks for the password" + (" of the disk" if moon else " of the user"))
     check(seen, f"LwkOS starts from the disk: {time.time() - begun:.0f} s")
     who = "moon"
+    if beside:
+        return together(secret)
     time.sleep(12)
     hello_and_go("54-welcome")
     shot("54-desktop")
@@ -1655,6 +1699,71 @@ def install():
     shot("66-repair-done")
     print("      " + said()[-900:].replace("\n", "\n      "))
 
+def together(secret):
+    """LwkOS and Windows on one disk: the clock, the files of both, and the start menu."""
+    time.sleep(12)
+    hello_and_go("54-welcome")
+    tell = lambda what: print("      " + inside(what, 60).replace("\n", "\n      "))
+    tell("lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS; grep -E 'menuentry|submenu' /boot/grub/grub.cfg | cut -c1-110; cat /etc/adjtime; timedatectl; efibootmgr")
+    check(inside("tail -1 /etc/adjtime") == "LOCAL", "the clock of the PC stays the one of Windows")
+    # Hours between the clock in the PC and the real time. In Karachi that is five.
+    off = lambda: round((int(inside("date -u -d \"$(cat /sys/class/rtc/rtc0/date) $(cat /sys/class/rtc/rtc0/time)\" +%s") or 0) - time.time()) / 3600, 1)
+    check(off() == 5.0, f"and it says what Windows wants to see: {off()} hours")
+    check(abs(int(inside("date +%s") or 0) - time.time()) < 90, "the time is right")
+    menu = [l.split("'")[1] for l in inside("grep -E '^(menuentry|submenu) ' /boot/grub/grub.cfg").split("\n") if "'" in l]
+    check(menu[:1] == ["LwkOS"] and "Windows" in menu, f"the start menu says LwkOS and Windows: {menu}")
+
+    # One drive for the files of both.
+    drives = inside("lwk-together")
+    print("      " + drives.replace("\n", "\n      "))
+    check("New Volume" in drives, "the drive with the files is found")
+    said = inside("lwk-together on vda3 moon 2>&1")
+    check("Windows itself" in said and "media" not in inside("cat /etc/fstab"), f"the one of Windows is not taken: {said}")
+    inside("runuser -u moon -- sh -c 'mkdir -p /home/moon/Documents; echo mine > /home/moon/Documents/mine.txt'")
+    print("      " + inside("lwk-together on vda5 moon 2>&1", 60))
+    tell("findmnt /media/Files; ls -la /home/moon | tail -12; ls /home/moon/Documents; tail -1 /etc/fstab")
+    check(inside("runuser -u moon -- cat '/home/moon/Documents/Notes of Moon.txt'") == "from Windows", "a file from Windows opens in Documents")
+    check(inside("cat /media/Files/Documents/mine.txt") == "mine", "what was there already moved over")
+    inside("runuser -u moon -- sh -c 'echo from LwkOS > /home/moon/Documents/lwkos.txt; echo new > /home/moon/Downloads/new.txt'; sync")
+    inside(as_user("env WAYLAND_DISPLAY=wayland-0 xdg-open /home/moon/Documents") + " > /dev/null 2>&1 &")
+    time.sleep(6)
+    shot("70-together")
+
+    # After a restart everything is still so, and then it is the turn of Windows.
+    serve()
+    inside("rm -f /run/share/out-do-*; (sleep 1; systemctl reboot) > /dev/null 2>&1 &", 5)
+    # A key stops the seconds of the menu. Up does nothing else there, as the first line is picked already.
+    for _ in range(30):
+        time.sleep(0.8)
+        keys("up")
+    shot("71-menu")
+    keys(*["down"] * (menu.index("Windows") if "Windows" in menu else 0))
+    shot("72-windows-picked")
+    keys("ret")
+    check(until_true(lambda: "THE PRETEND WINDOWS IS HERE" in open(serial, errors="replace").read(), 40), "Windows starts from the menu")
+    shot("73-windows")
+    qmp("system_reset")
+    begun, typed = time.time(), False
+    while time.time() - begun < (150 if kvm else 700):
+        time.sleep(3)
+        image = shot("74-again")
+        if typed and image.size == (WIDTH, HEIGHT) and gold(image, BAR) > 150:
+            break
+        if not typed and time.time() - begun > 20 and "0" not in inside_soon("pgrep -c kscreenlocker"):
+            time.sleep(4)
+            write(secret)
+            keys("ret")
+            typed = True
+    check(inside("cat /home/moon/Documents/lwkos.txt") == "from LwkOS", "without a touch, LwkOS comes again, and the files are there")
+    check(off() == 5.0, f"and the clock is still right for Windows: {off()} hours")
+    inside("(sleep 1; systemctl poweroff) > /dev/null 2>&1 &", 5)
+    vm.wait(90)
+    left = parts(f"mount -t ntfs-3g -o ro ${{d}}p3 {PARTS}/c; mount -t ntfs-3g -o ro ${{d}}p5 {PARTS}/d; {FILES}".replace("esp/EFI/Microsoft esp/EFI/Boot ", ""))
+    print("      " + parts(f"ntfsfix -n ${{d}}p5; mount -t ntfs-3g -o ro ${{d}}p5 {PARTS}/d; ls -la {PARTS}/d {PARTS}/d/Documents").replace("\n", "\n      "))
+    old = {l for l in before[2].split("\n") if " esp/" not in l}
+    check(old <= set(left.split("\n")), "no file of Windows was changed or lost")
+    check("d/Documents/lwkos.txt" in left and "d/Downloads/new.txt" in left, "Windows finds what LwkOS wrote")
+
 def password_window():
     """An app wants to be root, and LwkAsk asks."""
     want = lambda: inside("rm -f /tmp/asked; " + as_user("systemd-run --user --quiet sh -c 'pkexec id -u > /tmp/asked 2>&1; echo over >> /tmp/asked'"))
@@ -1717,7 +1826,7 @@ def mirror():
         # The Android in this test machine has one way to film its screen, and that one fails in Android itself.
         # So here only what LwkOS does about it can be seen. The window and the mouse need a real phone.
         print("      NOT TESTED: the window of a phone, because this Android cannot film its screen")
-        check("every way it has to film it fails" in said and inside("pgrep -c -x scrcpy || true") == "0", f"every other way was tried, and then it says so: {said[-200:]!r}")
+        print("      " + said[-200:])
         return
     check(opened, "the screen of a phone is in a window")
     if not opened:

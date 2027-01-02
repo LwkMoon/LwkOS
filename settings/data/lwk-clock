@@ -9,6 +9,8 @@ at=/run/lwk-clock
 began() { echo $(($(date +%s) - $(cut -d. -f1 /proc/uptime))); }
 case "${1:-}" in
 note)
+    # A stick is a guest. It must not set the clock to its own way, or Windows is hours wrong afterwards.
+    if [ -d /run/live ]; then printf '0.0 0 0.0\n0\nLOCAL\n' > /etc/adjtime; fi
     # One that was picked already is right.
     case "$(readlink /etc/localtime 2> /dev/null || true)" in ""|*/UTC|*/Etc/UTC|*/Universal|*/Zulu) ;; *) exit 0 ;; esac
     began > "$at"
