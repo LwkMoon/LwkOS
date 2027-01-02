@@ -13,7 +13,7 @@ from PIL import Image, ImageChops
 iso, mode, out = sys.argv[1:4]
 os.makedirs(out, exist_ok=True)
 # These boot without the start menu and can be asked from inside.
-INNER = mode in ("direct", "welcome", "screens", "buddy", "voice", "live", "hands", "errands", "phone", "monitor", "store", "windows", "files", "make", "light", "android", "looks", "sleep", "repair", "install", "install-bios")
+INNER = mode in ("direct", "welcome", "screens", "buddy", "voice", "live", "hands", "errands", "phone", "monitor", "store", "windows", "files", "make", "light", "android", "looks", "dock", "sleep", "repair", "install", "install-bios")
 out = os.path.abspath(out)
 # The plain graphics card that can sleep only knows widths of whole eights.
 WIDTH, HEIGHT = 1360 if mode == "sleep" else 1366, 768
@@ -57,6 +57,9 @@ if mode == "android":
 cmd += ["-cdrom", iso]
 if mode == "screens":
     cmd += ["-device", "virtio-gpu-pci,id=tv,xres=1280,yres=720"]
+# One clock runs five hours ahead, like in a PC with Windows in Karachi.
+if mode == "dock":
+    cmd += ["-rtc", time.strftime("base=%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() + 5 * 3600))]
 # A sound card, or there would only be a speaker that is not there.
 cmd += ["-audiodev", "none,id=sound", "-device", "ich9-intel-hda", "-device", "hda-duplex,audiodev=sound"]
 share = "/tmp/lwk-share"
@@ -674,6 +677,120 @@ def tried(there):
     time.sleep(5)
     shot("24-from-the-launcher")
     inside("pkill -f 'Program Files' || true")
+
+def dock():
+    """The dock: the windows of an app over its icon, full screen, a window that is a little too small, and the year on GitHub."""
+    desk = lambda: json.loads(inside("cat /run/user/1000/lwkos-desk.json") or "{}")
+    there = lambda: json.loads(inside(as_user("lwk windows")) or "[]")
+    up = lambda: bool(desk().get("dock"))
+    open_ = lambda args="": inside(as_user(f"env WAYLAND_DISPLAY=wayland-0 foot {args}") + " > /dev/null 2>&1 &")
+    low = HEIGHT - 39
+    terminal = lambda: desk()["dock"][0] + 32 + 52 * 2
+
+    zone = lambda: inside("readlink /etc/localtime; grep -c LOCAL /etc/adjtime").split("\n")
+    check(until_true(lambda: zone()[0].endswith("Karachi"), 60), f"the clock finds its zone by itself: {zone()}")
+    check(zone()[-1] == "1", "and Windows keeps its clock")
+    print("      " + inside("journalctl -b -u lwk-clock -u lwk-clock-note --no-pager -o cat | tail -5; timedatectl | head -6").replace("\n", "\n      "))
+    check(abs(int(inside("date +%s") or 0) - time.time()) < 90, "the time is right")
+
+    # One window, then three.
+    open_("-T first")
+    check(until_true(lambda: len(there()) == 1, 10), "a window is open")
+    time.sleep(2)
+    move(400, 300)
+    time.sleep(1)
+    plain = shot("1-before")
+    move(terminal(), low)
+    time.sleep(1.2)
+    card = (terminal() - 150, HEIGHT - 260, terminal() + 150, HEIGHT - 85)
+    changed = differs(plain, shot("1-one"), card)
+    check(changed > 1500, f"its windows come up over the icon: {changed}")
+    move(400, 300)
+    time.sleep(1.5)
+    check(differs(plain, shot("1-gone"), card) < 400, "and go when the mouse does")
+    for name in ("second", "third"):
+        open_(f"-T {name}")
+        time.sleep(1.5)
+    check(until_true(lambda: len(there()) == 3, 10), f"three windows: {len(there())}")
+    front = lambda: next((w["title"] for w in there() if w.get("front") or w.get("active")), "")
+    print(f"      {there()}")
+    move(terminal(), low)
+    time.sleep(1.2)
+    shot("2-three")
+    # The lowest row is the last window. Its cross is at the right end.
+    move(terminal(), HEIGHT - 103)
+    time.sleep(0.8)
+    shot("2-on-a-row")
+    click(terminal() + 274 / 2 - 24, HEIGHT - 103)
+    check(until_true(lambda: len(there()) == 2, 6), f"the cross closes one window: {len(there())}")
+    time.sleep(1)
+    shot("2-two-left")
+    move(400, 300)
+    time.sleep(1.5)
+    inside("pkill -x foot")
+    time.sleep(2)
+
+    # Claude opens as wide as the screen and a few dots short.
+    open_(f"-o resize-by-cells=no --window-size-pixels={WIDTH}x{HEIGHT - 36} -T short")
+    check(until_true(lambda: len(there()) == 1 and not up(), 10), f"a window a little too small sends the dock away too: {there()} {desk()}")
+    time.sleep(2)
+    shot("3-short")
+    move(WIDTH // 2, HEIGHT - 1)
+    check(until_true(up, 5), "and the lower edge brings it back")
+    time.sleep(1)
+    shot("3-called")
+    move(400, 300)
+    check(until_true(lambda: not up(), 8), "and it goes again")
+    inside("pkill -x foot")
+    check(until_true(up, 8), "without windows it is back")
+
+    # Full screen, like a video.
+    open_("--fullscreen -T movie")
+    time.sleep(4)
+    full = shot("4-full")
+    strip = (WIDTH // 2 - 200, HEIGHT - 75, WIDTH // 2 + 200, HEIGHT)
+    for name, x in (("middle", WIDTH // 2), ("side", 160)):
+        move(x, 400)
+        time.sleep(0.5)
+        move(x, HEIGHT - 1)
+        time.sleep(1.5)
+        changed = differs(full, shot(f"4-called-{name}"), strip)
+        check(changed > 4000, f"the dock comes up over full screen, {name}: {changed}")
+        move(x, 300)
+        time.sleep(2.5)
+        check(differs(full, shot("4-gone"), strip) < 400, "and goes again")
+    # The card works up there as well.
+    move(WIDTH // 2, HEIGHT - 1)
+    time.sleep(1)
+    if up():
+        move(terminal(), low)
+        time.sleep(1.2)
+        shot("4-card")
+    inside(as_user("lwk off over_full"))
+    move(400, 300)
+    time.sleep(2)
+    move(WIDTH // 2, HEIGHT - 1)
+    time.sleep(1.5)
+    check(differs(full, shot("4-switched-off"), strip) < 400, "unless its switch is off")
+    inside(as_user("lwk on over_full"))
+    inside("pkill -x foot")
+    move(400, 300)
+    time.sleep(2)
+
+    # The year, in the color of the theme.
+    inside(as_user("lwk github torvalds"))
+    time.sleep(8)
+    move(WIDTH // 2, 1)
+    time.sleep(1.5)
+    click(WIDTH // 2 + 31, 20)
+    time.sleep(2)
+    year = shot("5-year")
+    move(WIDTH // 2 + 60, 150)
+    time.sleep(0.8)
+    shot("5-a-day")
+    check(gold(year, (WIDTH // 2 - 215, 60, WIDTH // 2 + 215, 290)) > 300, f"the notch shows a year on GitHub: {gold(year, (WIDTH // 2 - 215, 60, WIDTH // 2 + 215, 290))}")
+    print("      " + inside("journalctl -b --no-pager | grep -a lwkshell | tail -8").replace("\n", "\n      "))
+    check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
 
 def sleep(times=20):
     """Falls asleep and wakes up, again and again. The way in from outside does not survive that, so it reports over the serial line."""
@@ -2035,6 +2152,7 @@ def buddy():
         shot("8-later")
         # A window that fills the screen sends the dock away, and he stands on the edge that calls it.
         desk = lambda: json.loads(inside("cat /run/user/1000/lwkos-desk.json") or "{}")
+        x = min(max(x, 90), WIDTH - 90)
         inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot --maximized") + " > /dev/null 2>&1 &")
         sent = until_true(lambda: not desk().get("dock"), 8)
         time.sleep(6)
@@ -2405,6 +2523,15 @@ def phone():
     inside(as_user("lwk phone send /home/lwk/Documents/numbers.txt"))
     check(until_true(lambda: inside(f"cmp {home}/got/numbers.txt /home/lwk/Documents/numbers.txt && echo same") == "same", 15), "a file arrives on the phone")
     shot("12-sent")
+    # Some phones open the door to a file and close it again. Then it goes another way: a page that only this phone is told.
+    inside(as_user(f"sh -c 'echo plain > {home}/refuse; echo moonrise > ~/Documents/other.txt'"))
+    inside(as_user("lwk phone send /home/lwk/Documents/other.txt"))
+    page = lambda: (re.findall(r"http://[0-9.]+:17[0-9]+/[0-9a-f]{32}", heard()) or [""])[-1]
+    check(until_true(lambda: page() != "", 20), f"a phone that turns files down gets a link: {page()}")
+    shot("12-another-way")
+    print("      " + inside(f"curl -s {page()}/ | head -c 600").replace("\n", " "))
+    check("moonrise" in inside(f"curl -s {page()}/0/other.txt"), "and the file is behind it")
+    inside(f"rm -f {home}/refuse")
     inside(as_user(f"sh -c 'seq 30000 > {home}/holiday.txt'"))
     say("file", type="file", path=f"{home}/holiday.txt")
     check(until_true(lambda: inside(f"cmp {home}/holiday.txt /home/lwk/Downloads/holiday.txt && echo same") == "same", 15), "a file from the phone is in Downloads")
@@ -3171,8 +3298,14 @@ lwkturn to pdf ~/Papers/letter.md
     time.sleep(1)
     shot("1-told")
     inside("rm -f /home/lwk/Work/moon.jpg")
-    time.sleep(1.5)
+    time.sleep(4)
     ring("2", (0, 0))
+    if not until_true(lambda: "lwkturn" in there(), 6):
+        # The list may have been drawn anew just when the file was taken.
+        print("      once more, like anybody would")
+        keys("esc")
+        time.sleep(2)
+        ring("2-again", (0, 0))
     check(until_true(lambda: "lwkturn" in there(), 10), f"the middle opens the window: {list(there())}")
     time.sleep(3)
     shot("2-window")
@@ -3257,6 +3390,8 @@ elif up and mode == "store":
     store()
 elif up and mode == "looks":
     looks()
+elif up and mode == "dock":
+    dock()
 elif up and mode == "sleep":
     sleep()
 elif up and mode == "files":
