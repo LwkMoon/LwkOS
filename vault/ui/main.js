@@ -106,7 +106,7 @@ const living = () => all.list.filter((e) => !e.gone);
 const PLACES = {
   all: ['All', () => living(), 'M4 6h16M4 12h16M4 18h16'],
   codes: ['With codes', () => living().filter((e) => e.code), 'M12 4a8 8 0 100 16 8 8 0 000-16zM12 8v4l3 2'],
-  poor: ['Worth changing', () => living().filter((e) => e.weak || e.again), 'M12 4l9 16H3zM12 10v4M12 17v.01'],
+  poor: ['Change soon', () => living().filter((e) => e.weak || e.again), 'M12 4l9 16H3zM12 10v4M12 17v.01'],
   gone: ['Removed', () => all.list.filter((e) => e.gone), 'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13'],
 };
 const groups = () => [...new Set(living().map((e) => e.group))].filter(Boolean).sort();
@@ -119,7 +119,7 @@ function drawSide() {
   $('places').replaceChildren(
     ...Object.entries(PLACES).map(([id, [name, list, d]]) => one(id, name, list().length, d)),
     ...(groups().length > 1 ? [el('h3', {}, 'Groups'), ...groups().map((g) => one(`group:${g}`, g, 0, 'M4 6h6l2 2h8v11H4z'))] : []),
-    el('h3', {}, 'Vault'), one('more', 'Bring in, lock, password', 0, 'M8 11V8a4 4 0 018 0v3M6 11h12v9H6z'));
+    el('h3', {}, 'This vault'), one('more', 'Vault settings', 0, 'M8 11V8a4 4 0 018 0v3M6 11h12v9H6z'));
 }
 
 function rows() {
