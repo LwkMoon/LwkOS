@@ -26,7 +26,7 @@ export const lessons = (wake) => [
 const WHY = { short: 'That was too short. Read all of it, please.', other: 'That did not sound like the sentences before. Is somebody talking next to you?', unclear: 'He could not make that out. Once more, a little closer.', silence: 'He heard nothing. Is the right microphone on?', nomic: 'There is no microphone.', deaf: 'He could not listen just now. Try again.' };
 
 export function createAloud({ buddy, speech, talk, settings, menu, save }) {
-  let voices = [], coming = null, me = null, fetching = null, hearing = false, why = '', at = 0, mine = false, near = 0, asked = false;
+  let voices = [], coming = null, me = null, fetching = null, hearing = false, redo = false, why = '', at = 0, mine = false, near = 0, asked = false;
   const waiting = []; // who wants a yes or a no right now
 
   const voice = () => voices.find((v) => v.id === settings.voice) ?? voices[0];
@@ -104,7 +104,8 @@ export function createAloud({ buddy, speech, talk, settings, menu, save }) {
       else if (kind === 'onlyme') { settings.onlyMe = settings.onlyMe === false; invoke('who_only', { on: settings.onlyMe }); }
       else if (kind === 'sayyes') { settings.sayYes = settings.sayYes === false; if (!settings.sayYes) { waiting.length = 0; listenIn(); } }
       else if (kind === 'whoget') getWho();
-      else if (kind === 'again') { invoke('who_begin').then(look); why = ''; me = { ...me, knows: false, done: 0 }; }
+      else if (kind === 'again') { redo = true; why = ''; invoke('who_begin').then(look); }
+      else if (kind === 'enough') { redo = false; why = ''; invoke('who_begin').then(look); }
       else if (kind === 'forgetme') invoke('who_forget').then(look);
       else return false;
       save();
@@ -129,13 +130,15 @@ export function createAloud({ buddy, speech, talk, settings, menu, save }) {
           note('He can learn how you sound, and then listens only to you. Your friends can say his name all day.'),
           group(row('mic', fetching ? 'On its way...' : 'Get what he needs for it', act('whoget', true), { side: fetching ?? '27 MB' })),
           note('Then you read five short sentences to him. It takes about a minute.')]];
-        if (!me.knows) {
+        if (!me.knows || me.done || redo) {
           const all = lessons(settings.wakeWords), n = Math.min(me.done ?? 0, all.length - 1);
           return ['My voice', [
             note(`Sentence ${n + 1} of ${all.length}. Press the button and read this the way you always talk:`),
             el('p', { className: 'lesson', textContent: all[n] }),
             el('button', { className: 'next', disabled: hearing, textContent: hearing ? 'He listens...' : 'I read it now', onclick: () => { why = ''; hearing = true; invoke('ears_learn'); menu().refresh(); } }),
             why ? el('p', { className: 'warn', textContent: WHY[why] ?? WHY.unclear }) : note('He stops by himself when you are done. Best in a quiet room, where you usually sit.'),
+            me.knows && n >= 3 ? note('He knows you already. The last sentences make him surer.') : null,
+            me.knows ? group(row('check', redo && n < 3 ? 'Leave it as it was' : 'That is enough', act('enough', true))) : null,
             n ? group(row('back', 'Start over', act('again', true))) : null]];
         }
         return ['My voice', [
@@ -189,7 +192,12 @@ export function createAloud({ buddy, speech, talk, settings, menu, save }) {
   listen('lesson', ({ payload: { kind, text } }) => {
     hearing = false;
     why = kind === 'learned' ? (/^\d/.test(text) ? '' : text) : kind === 'never' ? '' : kind;
-    look().then(() => { if (me?.knows) speech.say(line('whoKnown')); });
+    look().then(() => {
+      if (!me?.knows || me.done || kind !== 'learned') return;
+      redo = false;
+      menu().refresh();
+      speech.say(line('whoKnown'));
+    });
   });
 
   return aloud;

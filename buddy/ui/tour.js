@@ -18,10 +18,11 @@ export const CHAPTERS = [
   ] },
   { id: 'dock', name: 'Dock and launcher', icon: 'open', stops: [
     stop('dock', 'dock', 'the dock. click an app to open it, click it again to put it away. the icons swell under the mouse, and the dot under one means it\'s open.', { quick: true, about: ['dock', 'open an app', 'swell', 'dots'], switches: ['swell', 'labels', 'dots'] }),
-    stop('aside', 'dock', 'a window that fills the screen gets all of it, and the dock steps aside. touch the lower edge and it\'s back.', { about: ['dock is gone', 'where is the dock', 'hide the dock', 'dock disappeared', 'maximize', 'maximise'], switches: ['aside'] }),
+    stop('aside', 'dock', 'a window that fills the screen gets all of it, and the dock steps aside. touch the lower edge and it\'s back. over full screen too, just not in games.', { about: ['dock in full screen', 'dock is gone', 'where is the dock', 'hide the dock', 'dock disappeared', 'maximize', 'maximise'], switches: ['aside', 'over_full'] }),
     stop('pin', 'dock', 'right click an app in the dock to keep it there or take it out. middle click opens one more window.', { about: ['pin', 'keep in dock', 'remove from dock', 'add to dock', 'new window'] }),
     stop('launcher', 'dock', 'tap the windows key. that\'s the launcher. type and press enter. it opens apps, does sums, and knows your projects.', { quick: true, about: ['launcher', 'find an app', 'search', 'start menu', 'calculator', 'sum', 'project'], switches: ['find_projects'], keys: ['Windows + Space'] }),
     stop('downloads', 'dock', 'the last thing in the dock is your downloads, sorted by kind. drag one out, or click it to open it.', { about: ['download', 'stack'], switches: ['downloads'] }),
+    stop('hover', 'dock', 'rest the mouse on an app that\'s open and its windows come up. pick one, or close it right there.', { quick: true, about: ['windows of an app', 'close from the dock', 'hover the dock', 'which window'], switches: ['peek'] }),
     stop('clock', 'dock', 'you can have a clock in the dock too. it\'s a switch.', { about: ['clock in the dock'], switches: ['clock'] }),
   ] },
   { id: 'bar', name: 'Menu bar', icon: 'gear', stops: [
@@ -48,7 +49,7 @@ export const CHAPTERS = [
     stop('timer', 'notch', 'there\'s a calendar in there, and a timer for when you should be working.', { about: ['calendar in the notch', 'timer', 'pomodoro'] }),
     stop('clips', 'notch', 'everything you copied is in the notch. click one to have it back. passwords from a password manager are skipped, and it\'s all gone after a restart.', { quick: true, about: ['clipboard', 'copied', 'copy history', 'paste something old'], switches: ['clipboard'] }),
     stop('shelf', 'notch', 'drag files onto the notch and they stay on a shelf. drag them out again in another window.', { about: ['shelf', 'hold files', 'airdrop'], switches: ['files'] }),
-    stop('today', 'notch', 'type a city and it shows the weather. type your github name and it shows your builds. it asks nobody before you do.', { about: ['weather', 'forecast', 'github', 'build', 'celsius', 'fahrenheit'], switches: ['today', 'fahrenheit'] }),
+    stop('today', 'notch', 'type a city and it shows the weather. type your github name and it shows your whole year in your color, and says when a build is done. it asks nobody before you do.', { about: ['weather', 'forecast', 'github', 'build', 'contribution', 'celsius', 'fahrenheit'], switches: ['today', 'builds', 'fahrenheit'] }),
     stop('hidden', 'notch', 'if it\'s in your way, it can hide while a window is under it.', { about: ['hide the notch', 'in the way'], switches: ['auto_hide'] }),
   ] },
   { id: 'keys', name: 'Keys', icon: 'drive', stops: [

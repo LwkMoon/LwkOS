@@ -1,0 +1,9 @@
+[Unit]
+Description=Waits until the clock is right
+ConditionPathExists=/run/lwk-clock
+
+[Path]
+PathExists=/run/systemd/timesync/synchronized
+
+[Install]
+WantedBy=multi-user.target

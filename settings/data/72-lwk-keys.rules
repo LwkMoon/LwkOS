@@ -1,0 +1,2 @@
+# The pointer of the program behind the keys looks like a controller to games and browsers.
+SUBSYSTEM=="input", KERNEL=="js[0-9]*", ATTRS{name}=="keyd *", MODE="0600", GROUP="root", TAG-="uaccess"

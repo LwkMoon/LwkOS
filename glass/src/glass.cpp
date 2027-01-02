@@ -628,7 +628,7 @@ void GlassEffect::blur(const RenderTarget &renderTarget, const RenderViewport &v
 
         glClearColor(0, 0, 0, 0);
         for (size_t i = 0; i <= m_iterationCount; ++i) {
-            auto texture = GLTexture::allocate(textureFormat, backgroundRect.size() / (1 << i));
+            auto texture = GLTexture::allocate(textureFormat, (backgroundRect.size() / (1 << i)).expandedTo(QSize(1, 1)));
             if (!texture) {
                 qCWarning(LWK_GLASS) << "Failed to allocate an offscreen texture";
                 return;

@@ -1,0 +1,8 @@
+[Unit]
+Description=Works out the time zone
+
+[Service]
+Type=oneshot
+# The path would start it again and again otherwise.
+RemainAfterExit=yes
+ExecStart=/usr/libexec/lwk-clock fit

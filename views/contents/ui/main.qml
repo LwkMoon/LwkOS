@@ -33,6 +33,7 @@ SceneEffect {
 
     function finish(on) {
         open = on;
+        leads = false;
         glide.to = on ? 1 : 0;
         glide.restart();
     }
@@ -53,7 +54,22 @@ SceneEffect {
         }
         glide.stop();
         show(only);
-        amount = Math.min(1, progress);
+        wanted = Math.min(1, progress);
+        if (time > 0) {
+            leads = true;
+        } else {
+            amount = wanted;
+        }
+    }
+
+    /// Where the fingers are. Many trackpads tell it only a few times a second with three of them, so the windows
+    /// do not jump there, but run after them with every picture.
+    property real wanted: 0
+    property bool leads: false
+    FrameAnimation {
+        running: root.leads
+        // The first picture takes longer. It must not become a jump.
+        onTriggered: root.amount += (root.wanted - root.amount) * (1 - Math.exp(-16 * Math.min(frameTime, 0.034)))
     }
 
     function letGo(only, enough) {
@@ -69,7 +85,8 @@ SceneEffect {
         id: glide
         target: root
         property: "amount"
-        duration: root.time
+        // What is almost there does not need the whole time.
+        duration: root.time * (0.4 + 0.6 * Math.abs(to - root.amount))
         easing.type: Easing.OutCubic
         onFinished: {
             if (!root.open) {

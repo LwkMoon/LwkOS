@@ -63,6 +63,10 @@ wireplumber
 rtkit
 libspa-0.2-bluetooth
 
+# Says what is plugged in, and keeps what is known when a program falls over
+usbutils
+systemd-coredump
+
 # The right time
 systemd-timesyncd
 tzdata

@@ -32,7 +32,7 @@ LwkOS is built on Debian 13. The kernel, the drivers and the packages come from 
 ## What it does
 
 - **Dock and menu bar**: apps, open windows, your downloads sorted by kind, the icons of apps, Wi-Fi, Bluetooth, the volume of each app, night light, and a gold light while something uses the camera or the microphone
-- **Notch**: music with covers, notifications, a calendar, a focus timer, what you copied, a shelf for files, the weather, your builds on GitHub, and pop-ups for sound, light and battery
+- **Notch**: music with covers, notifications, a calendar, a focus timer, what you copied, a shelf for files, the weather, your year on GitHub, and pop-ups for sound, light and battery
 - **All windows at a glance**: three fingers up, or Control and the up arrow. Three fingers sideways change the desktop
 - **Controllers**: PlayStation, Xbox, Switch and most others work when you plug them in, and the notch says which one it is
 - **Your phone**: messages from an Android phone drop from the notch and are answered there. It rings when it is lost, takes files and what you copied, and its screen opens in a window where mouse and keyboard work, over a cable or Wi-Fi. KDE Connect and scrcpy do this, and nothing goes over the internet. Off until you switch it on
@@ -58,7 +58,7 @@ LwkOS is built on Debian 13. The kernel, the drivers and the packages come from 
 - **A second screen or a TV**: side by side, the same picture, or alone
 - **Launcher**: apps, sums, your projects, and emoji with their own window
 
-The weather comes from [Open-Meteo](https://open-meteo.com) and the builds from GitHub. Neither is asked anything before you type a city or a name.
+The weather comes from [Open-Meteo](https://open-meteo.com) and your year and your builds from GitHub. Neither is asked anything before you type a city or a name.
 
 The Windows key is Command, like on a Mac. Nothing needs Alt.
 

@@ -22,6 +22,8 @@ const MODEL: Thing = Thing {
 };
 /// How many sentences he wants to hear.
 pub const LESSONS: usize = 5;
+/// After this many he knows you already, should you stop there. The rest makes him surer.
+const ENOUGH: usize = 3;
 
 fn model() -> PathBuf {
     folder().join("ears/who.onnx")
@@ -103,13 +105,14 @@ pub fn learn(sound: &[u8]) -> Result<usize, &'static str> {
         return Err("other");
     }
     all.push(new);
-    if all.len() < LESSONS {
-        return Ok(all.len());
+    let done = all.len();
+    if done >= ENOUGH {
+        write_whole(&me(), json!({ "voice": middle(&all) }).to_string().as_bytes()).map_err(|_| "unclear")?;
     }
-    let keep = json!({ "voice": middle(&all) });
-    all.clear();
-    write_whole(&me(), keep.to_string().as_bytes()).map_err(|_| "unclear")?;
-    Ok(LESSONS)
+    if done >= LESSONS {
+        all.clear();
+    }
+    Ok(done)
 }
 
 /// How alike it has to be. The shorter, the less there is to go by. Measured with forty people,

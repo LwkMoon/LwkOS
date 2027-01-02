@@ -1,0 +1,42 @@
+#!/bin/sh
+# lwk-clock note | fit
+# The clock in the PC usually runs in the time of its place, because Windows wants it that way. Until somebody picks a
+# time zone nobody knows which place that is, and the time is hours ahead until the internet corrects it. The size of
+# that correction is the time zone.
+set -eu
+at=/run/lwk-clock
+# When the PC was switched on, by the clock as it is now.
+began() { echo $(($(date +%s) - $(cut -d. -f1 /proc/uptime))); }
+case "${1:-}" in
+note)
+    # One that was picked already is right.
+    case "$(readlink /etc/localtime 2> /dev/null || true)" in ""|*/UTC|*/Etc/UTC|*/Universal|*/Zulu) ;; *) exit 0 ;; esac
+    began > "$at"
+    ;;
+fit)
+    test -s "$at" || exit 0
+    off=$(($(cat "$at") - $(began)))
+    rm -f "$at"
+    case "$(readlink /etc/localtime 2> /dev/null || true)" in ""|*/UTC|*/Etc/UTC|*/Universal|*/Zulu) ;; *) exit 0 ;; esac
+    # Zones are whole quarters of an hour apart, and a clock is a few minutes wrong at most.
+    half=450; test "$off" -ge 0 || half=-450
+    near=$(((off + half) / 900 * 900)); rest=$((off - near))
+    if [ "$near" -eq 0 ] || [ "${rest#-}" -gt 240 ] || [ "$near" -gt 50400 ] || [ "$near" -lt -43200 ]; then
+        echo "the clock was $off s off, which is no time zone"
+        exit 0
+    fi
+    # The first one whose clocks show that now, with summer time.
+    for zone in Asia/Karachi Asia/Kolkata Asia/Dubai Asia/Dhaka Asia/Kabul Asia/Tehran Asia/Kathmandu Asia/Yangon Asia/Bangkok Asia/Singapore Asia/Tokyo \
+        Europe/London Europe/Berlin Europe/Istanbul Europe/Athens America/New_York America/Chicago America/Denver America/Los_Angeles America/Anchorage \
+        America/Halifax America/St_Johns America/Sao_Paulo Atlantic/Azores Pacific/Honolulu Australia/Sydney Australia/Brisbane Australia/Adelaide \
+        Australia/Darwin Pacific/Auckland Pacific/Tongatapu Pacific/Kiritimati; do
+        now=$(TZ=$zone date +%z); sign=${now%????}; now=${now#?}; hours=${now%??}; minutes=${now#??}
+        if [ "$sign$(((${hours#0} * 60 + ${minutes#0}) * 60))" = "$(test "$near" -lt 0 && echo "$near" || echo "+$near")" ]; then
+            echo "the clock was $off s ahead: $zone"
+            exec timedatectl set-timezone "$zone"
+        fi
+    done
+    echo "no zone is $near s ahead"
+    ;;
+*) echo "lwk-clock note | fit" >&2; exit 2 ;;
+esac

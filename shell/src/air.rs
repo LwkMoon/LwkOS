@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use zbus::blocking::{Connection, connection::Builder};
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 
@@ -370,6 +370,77 @@ pub fn link(thing: &Thing) -> Result<(), String> {
     })
 }
 
+/// Notices when the PC has slept, and who was with it before.
+pub struct Nap {
+    steady: Instant,
+    wall: SystemTime,
+    /// Who was connected lately, and when that was seen last.
+    with: Vec<(Thing, Instant)>,
+}
+
+impl Nap {
+    /// Some leave a moment before the PC sleeps.
+    const LATELY: Duration = Duration::from_secs(25);
+    const LONG: Duration = Duration::from_secs(20);
+
+    pub fn new() -> Self {
+        Self { steady: Instant::now(), wall: SystemTime::now(), with: Vec::new() }
+    }
+
+    /// Called after every look. Gives those that should come back, once after each sleep.
+    pub fn look(&mut self, things: &[Thing]) -> Vec<Thing> {
+        self.step(things, Instant::now(), SystemTime::now())
+    }
+
+    fn step(&mut self, things: &[Thing], steady: Instant, wall: SystemTime) -> Vec<Thing> {
+        // One clock stands still while the PC sleeps, and the other one goes on.
+        let awake = steady.saturating_duration_since(self.steady);
+        let slept = wall.duration_since(self.wall).is_ok_and(|all| all.saturating_sub(awake) > Self::LONG);
+        let last = self.steady;
+        (self.steady, self.wall) = (steady, wall);
+        let gone: Vec<Thing> = if slept {
+            let was = self.with.iter().filter(|(_, seen)| last.saturating_duration_since(*seen) < Self::LATELY);
+            was.map(|(t, _)| t.clone()).filter(|t| !things.iter().any(|now| now.on && now.path == t.path)).collect()
+        } else {
+            Vec::new()
+        };
+        for t in things.iter().filter(|t| t.on) {
+            self.with.retain(|(old, _)| old.path != t.path);
+            self.with.push((t.clone(), steady));
+        }
+        if slept {
+            self.with.retain(|(_, seen)| *seen == steady);
+        }
+        gone
+    }
+}
+
+/// Calls them back after a sleep. Cheap earphones wait for that, and some have forgotten who they belong to.
+pub fn call_back(things: Vec<Thing>) {
+    thread::spawn(move || {
+        let conn = match Builder::system().and_then(|b| b.method_timeout(Duration::from_secs(25)).build()) {
+            Ok(conn) => conn,
+            Err(e) => return eprintln!("lwkshell cannot reach the radios: {e}"),
+        };
+        let mut left = things;
+        for (i, wait) in [3, 4, 8, 15, 30].into_iter().enumerate() {
+            thread::sleep(Duration::from_secs(wait));
+            left.retain(|t| {
+                let ask = |what: &str| conn.call_method(Some(BLUEZ), t.path.as_str(), Some("org.bluez.Device1"), what, &());
+                let went = ask("Connect").or_else(|e| {
+                    // Once is enough to be known again.
+                    if i == 1 && ask("Pair").is_ok() { ask("Connect") } else { Err(e) }
+                });
+                eprintln!("lwkshell: {} after the sleep: {}", t.name, went.as_ref().map_or_else(ToString::to_string, |_| "here".into()));
+                went.is_err()
+            });
+            if left.is_empty() {
+                return;
+            }
+        }
+    });
+}
+
 #[cfg(test)]
 pub mod tests {
     use super::*;
@@ -380,6 +451,22 @@ pub mod tests {
 
     fn path(p: &str) -> OwnedObjectPath {
         ObjectPath::try_from(p.to_string()).unwrap().into()
+    }
+
+    #[test]
+    fn who_comes_back_after_a_sleep() {
+        let thing = |name: &str, on| Thing { path: format!("/{name}"), name: name.into(), on, ..Thing::default() };
+        let (steady, wall) = (Instant::now(), SystemTime::now());
+        let after = |awake: u64, all: u64| (steady + Duration::from_secs(awake), wall + Duration::from_secs(all));
+        let mut nap = Nap { steady, wall, with: Vec::new() };
+        let mut look = |things: &[Thing], (s, w)| nap.step(things, s, w).iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+        assert!(look(&[thing("ears", true), thing("mouse", true)], after(5, 5)).is_empty());
+        // They left a moment before the lid was closed.
+        assert!(look(&[thing("ears", false), thing("mouse", true)], after(10, 10)).is_empty());
+        assert_eq!(look(&[thing("ears", false), thing("mouse", true)], after(15, 3615)), ["ears"]);
+        // Only once, and not after the next one either.
+        assert!(look(&[thing("ears", false), thing("mouse", true)], after(20, 3620)).is_empty());
+        assert!(look(&[thing("ears", false), thing("mouse", true)], after(25, 9000)).is_empty());
     }
 
     #[test]

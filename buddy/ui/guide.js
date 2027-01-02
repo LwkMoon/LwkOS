@@ -4,10 +4,10 @@ import { CHAPTERS, STOPS } from './tour.js';
 /** What each stop is called in the guide. */
 export const NAMES = {
   welcome: 'This is LwkOS', moon: 'The moon: switch off, restart', stick: 'LwkOS on a stick', dock: 'Your apps', aside: 'Where the dock goes', pin: 'Keep an app in the dock',
-  launcher: 'The launcher', downloads: 'Downloads in the dock', clock: 'A clock in the dock', bar: 'Wi-Fi, sound, light', apps: 'A volume for each app', shows: 'What the bar shows',
+  launcher: 'The launcher', hover: 'The windows of an app', downloads: 'Downloads in the dock', clock: 'A clock in the dock', bar: 'Wi-Fi, sound, light', apps: 'A volume for each app', shows: 'What the bar shows',
   watch: 'Who is watching', lock: 'Lock the PC', power: 'Quiet, normal, fast', care: 'A battery that lasts', night: 'Night light', screens: 'A second screen or a TV',
   notch: 'The notch', pads: 'Controllers', phone: 'Your phone', mirror: 'The screen of your phone', play: 'All your games', gaming: 'Game mode', fps: 'FPS in games', music: 'What is playing',
-  notices: 'Notifications', timer: 'Calendar and timer', clips: 'Everything you copied', shelf: 'A shelf for files', today: 'Weather and builds', hidden: 'Hide the notch',
+  notices: 'Notifications', timer: 'Calendar and timer', clips: 'Everything you copied', shelf: 'A shelf for files', today: 'Weather and GitHub', hidden: 'Hide the notch',
   command: 'The Windows key is Command', switching: 'From app to app', closing: 'Close, quit, hide', emoji: 'Emoji', glance: 'All windows at once', desktops: 'More than one desktop',
   corners: 'Hot corners', halves: 'Side by side', full: 'Fill the screen', pip: 'A small window in the corner', stage: 'Stage Manager', buttons: 'The three round buttons',
   shots: 'Screenshots', film: 'Record the screen', color: 'A color from the screen', text: 'Text from a picture', cards: 'Cards on the wallpaper', glass: 'Glass', wallpaper: 'Your wallpaper',

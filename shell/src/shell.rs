@@ -287,9 +287,15 @@ pub fn run(drive: bool) -> Fallible<()> {
             Ok(radio) => radio,
             Err(e) => return eprintln!("lwkshell cannot reach the radios: {e}"),
         };
+        let mut nap = air::Nap::new();
         loop {
             let wide = list_is_open.load(Ordering::Relaxed);
-            if to.send(News::Air(radio.read(wide))).is_err() {
+            let air = radio.read(wide);
+            let gone = nap.look(&air.things);
+            if !gone.is_empty() {
+                air::call_back(gone);
+            }
+            if to.send(News::Air(air)).is_err() {
                 break;
             }
             if woken.recv_timeout(Duration::from_secs(if wide { 2 } else { 5 })) == Err(mpsc::RecvTimeoutError::Disconnected) {

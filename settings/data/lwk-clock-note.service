@@ -1,0 +1,12 @@
+[Unit]
+Description=Remembers what the clock said before the internet
+DefaultDependencies=no
+After=local-fs.target
+Before=systemd-timesyncd.service sysinit.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/lwk-clock note
+
+[Install]
+WantedBy=sysinit.target

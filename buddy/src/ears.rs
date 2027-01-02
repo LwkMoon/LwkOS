@@ -40,6 +40,8 @@ const RATE: usize = 16_000;
 /// A tenth of a second.
 const BIT: usize = RATE / 5;
 const LONGEST: Duration = Duration::from_secs(60);
+/// His name and the words around it fit into this.
+const FRONT: usize = BIT * 28;
 /// An empty room with a laptop fan stays under this.
 const QUIET: f32 = 90.0;
 
@@ -157,6 +159,14 @@ impl Early {
         if self.0.is_none() {
             let (tape, hint, words) = (louder(tape), hint.to_string(), words.to_string());
             self.0 = Some(thread::spawn(move || {
+                // His name comes first, so the beginning tells whether the rest is for him. In a room where people
+                // talk, this is most of what the quick ears have to do.
+                if tape.len() > FRONT + FRONT / 3 {
+                    let first = quick::hear(&tape[..FRONT], &words)?;
+                    if !maybe(&first.text, &words) && !maybe(&first.english, &words) {
+                        return Some(first.text);
+                    }
+                }
                 let Some(first) = quick::hear(&tape, &words) else { return whisper(&tape, &hint) };
                 if first.urdu {
                     return Some(named(&first, &words));
@@ -406,9 +416,29 @@ impl Drop for Mic {
     }
 }
 
+/// The microphone to take, if the usual one is not good. Earphones without a wire can only hear when they stop
+/// sounding good, and then they often hear nothing but crackling. The one in the PC is better for both.
+fn other_mic(dump: &str) -> Option<String> {
+    let all: Value = serde_json::from_str(dump).ok()?;
+    let all = all.as_array()?;
+    let usual =
+        all.iter().filter(|o| o["type"] == "PipeWire:Interface:Metadata").flat_map(|o| o["metadata"].as_array().into_iter().flatten());
+    let usual = usual.filter(|m| m["key"] == "default.audio.source").find_map(|m| m["value"]["name"].as_str())?;
+    if !usual.starts_with("bluez") {
+        // Said by name, it stays when earphones come later.
+        return Some(usual.into());
+    }
+    let props = all.iter().map(|o| &o["info"]["props"]).filter(|p| p["media.class"] == "Audio/Source");
+    let own = props.filter(|p| p["node.name"].as_str().is_some_and(|n| n.starts_with("alsa_input")));
+    own.max_by_key(|p| p["priority.session"].as_i64().unwrap_or(0)).and_then(|p| p["node.name"].as_str()).map(Into::into)
+}
+
 impl Mic {
     pub fn new() -> Option<Self> {
+        let dump = Command::new("pw-dump").stdin(Stdio::null()).stderr(Stdio::null()).output().ok();
+        let which = dump.and_then(|d| other_mic(&String::from_utf8_lossy(&d.stdout)));
         let mut child = Command::new("pw-record")
+            .args(which.iter().flat_map(|name| ["--target", name.as_str()]))
             .args(["--raw", "--rate", "16000", "--channels", "1", "--format", "s16", "-P"])
             .args(["{ node.name = \"lwkbuddy\", application.name = \"Lwk, the buddy\", media.role = \"Communication\" }", "-"])
             .stdin(Stdio::null())
@@ -966,6 +996,26 @@ pub fn get() -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn earphones_stay_earphones() {
+        let dump = |usual: &str, own: bool| {
+            let node = |name: &str, class: &str, first: i64| json!({ "type": "PipeWire:Interface:Node", "info": { "props": { "media.class": class, "node.name": name, "priority.session": first } } });
+            let mut all = vec![
+                json!({ "type": "PipeWire:Interface:Metadata", "metadata": [{ "key": "default.audio.sink", "value": { "name": "x" } }, { "key": "default.audio.source", "value": { "name": usual } }] }),
+                node("bluez_input.AA", "Audio/Source", 2010),
+                node("alsa_output.pci", "Audio/Sink", 1000),
+            ];
+            if own {
+                all.extend([node("alsa_input.webcam", "Audio/Source", 1900), node("alsa_input.pci", "Audio/Source", 2000)]);
+            }
+            json!(all).to_string()
+        };
+        assert_eq!(other_mic(&dump("bluez_input.AA", true)).as_deref(), Some("alsa_input.pci"));
+        assert_eq!(other_mic(&dump("alsa_input.webcam", true)).as_deref(), Some("alsa_input.webcam"));
+        // Nothing else is there, or nothing is known.
+        assert_eq!((other_mic(&dump("bluez_input.AA", false)), other_mic("")), (None, None));
+    }
 
     #[test]
     fn a_pause_after_his_name() {

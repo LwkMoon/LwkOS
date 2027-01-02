@@ -120,6 +120,7 @@ fn read(app: String, title: &str, body: &str, actions: &[String], hints: &HashMa
             _ => Some(STAYS),
         },
         brief: matches!(hint("transient"), Some(Value::Bool(true))),
+        web: String::new(),
         time: chrono::Local::now().format("%H:%M").to_string(),
         reply: actions.chunks_exact(2).any(|a| a[0] == REPLY).then(|| {
             let wish = plain(words("x-kde-reply-placeholder-text"), 60);

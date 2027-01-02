@@ -33,7 +33,7 @@ export const PLACES = [
     ['Your own', [own('shade', 'A color of your own', 'theme accent rainbow code'), own('looks', 'Your looks', 'theme maker save preset color glass wallpaper')]],
   ] },
   { id: 'dock', name: 'Dock', icon: 'M3 15h18v5H3zM7 17.5h.01M12 17.5h.01M17 17.5h.01', about: 'Right click an app in the dock to keep it there.', groups: [
-    ['', [on('aside', 'A window that fills the screen gets all of it. The dock comes back at the lower edge.'), on('swell', 'They grow under the cursor.'), on('labels'), on('dots'), on('clock'), on('downloads', 'A folder at the end of the dock that opens over it.')]],
+    ['', [on('aside', 'A window that fills the screen gets all of it. The dock comes back at the lower edge.'), on('over_full', 'Videos and apps in full screen too. Never in games.'), on('peek', 'Rest the cursor on an app that is open. Pick one of its windows there, or close it.'), on('swell', 'They grow under the cursor.'), on('labels'), on('dots'), on('clock'), on('downloads', 'A folder at the end of the dock that opens over it.')]],
   ] },
   { id: 'bar', name: 'Menu bar', icon: 'M3 5h18v14H3zM3 9h18', about: '', groups: [
     ['', [on('top_bar'), on('title', 'The name of the window in front, instead of only the app.'), on('tray', 'Discord, Steam and others put one there.')]],
@@ -55,11 +55,12 @@ export const PLACES = [
       one('fps_style', 'What it shows', [['number', 'The number'], ['line', 'With a line'], ['all', 'Everything']], 'The line dips when a game stutters. Everything adds the processor and the memory.'),
     ]],
     ['What it keeps', [on('clipboard', 'The last things you copied. Passwords from a vault are left out.'), on('offer', 'Copy the link of a video, a file or a torrent, and the notch asks whether LwkGet should have it.'), on('files', 'Drop files on the notch, and drag them out somewhere else.')]],
-    ['Weather and builds', [
+    ['Weather and GitHub', [
       on('today'),
       own('city', 'City for the weather', 'Asks open-meteo.com for it. Without a city nothing is asked.'),
       on('fahrenheit'),
-      own('github', 'GitHub name', 'Shows whether your builds pass. Only what is public.'),
+      own('github', 'GitHub name', 'Shows your year in the color you picked. Only what is public.'),
+      on('builds', 'When one is through, the notch says whether it passed. A click opens it.'),
     ]],
   ] },
   { id: 'desk', name: 'Desktop', icon: 'M3 4h18v12H3zM9 20h6M12 16v4', about: 'Cards that lie on the wallpaper, under all windows.', groups: [
@@ -162,7 +163,7 @@ export const PLACES = [
     ]],
     ['What goes to the internet, and when', [
       { kind: 'fact', label: 'The weather', more: 'The place you typed, to open-meteo.com. Nothing until there is one.' },
-      { kind: 'fact', label: 'Your builds', more: 'The name you typed, to api.github.com. Nothing until there is one.' },
+      { kind: 'fact', label: 'Your year on GitHub and your builds', more: 'The name you typed, to github.com and api.github.com. Nothing until there is one.' },
       { kind: 'fact', label: 'Album covers', more: 'Fetched from the address the player gives. The switch is on the page of the notch.' },
       { kind: 'fact', label: 'Google Drive', more: 'Only if you connect it. This PC talks to Google directly, with a key that is yours.' },
       { kind: 'fact', label: 'Updates', more: 'Once a day the lists of Debian are fetched. The switch is on the page of the updates.' },

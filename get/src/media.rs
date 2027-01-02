@@ -232,7 +232,7 @@ fn words(shape: &Shape, rules: &Rules) -> Vec<String> {
             "webm" => put(&["-S", "res,ext:webm:webm", "--merge-output-format", "webm/mkv"]),
             "mkv" => put(&["--merge-output-format", "mkv", "--remux-video", "mkv"]),
             _ => {
-                put(&["-S", "res,fps,vcodec:h264,acodec:aac", "--merge-output-format", "mp4/mkv", "--remux-video", "webm>mp4/mov>mp4/mp4"])
+                put(&["-S", "res,fps,vcodec:h264,channels:2,acodec:aac", "--merge-output-format", "mp4/mkv", "--remux-video", "webm>mp4/mov>mp4/mp4"])
             }
         }
         put(&["--embed-metadata", "--embed-chapters"]);
