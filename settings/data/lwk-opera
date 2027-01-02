@@ -5,7 +5,7 @@ It copies mods, wallpapers, extensions, settings, bookmarks and history. Windows
 those are left alone, and so is the account: passwords come back by signing in to Opera once. Nothing in Windows is changed,
 and the Opera GX that was here before is kept beside the new one.
 """
-import glob, hashlib, json, os, re, shutil, stat, subprocess, sys, time
+import glob, hashlib, json, os, re, shutil, stat, sys, time
 
 HOME = os.path.expanduser("~")
 CONFIG = os.environ.get("XDG_CONFIG_HOME") or HOME + "/.config"
@@ -44,6 +44,15 @@ def made_from(path):
     """The name Opera gives to an extension that is loaded from this folder."""
     return "".join(chr(ord("a") + int(c, 16)) for c in hashlib.sha256(path.encode()).hexdigest()[:32])
 
+def is_open(folder):
+    """The mark says which program has it open. It can be left over from one that is gone."""
+    try:
+        pid = os.readlink(folder + "/SingletonLock").rsplit("-", 1)[1]
+        with open(f"/proc/{pid}/cmdline") as f:
+            return "opera" in f.read()
+    except (OSError, IndexError):
+        return False
+
 def main():
     if len(sys.argv) > 1:
         found = [sys.argv[1]]
@@ -56,7 +65,7 @@ def main():
     # .../Users/someone/AppData/Roaming/Opera Software/Opera GX Stable is in the same place as C:\Users\someone\AppData\...
     drive = old.rsplit("/AppData/", 1)[0].rsplit("/Users/", 1)[0]
     new = CONFIG + "/opera-gx"
-    if subprocess.run(["pgrep", "-u", str(os.getuid()), "-f", "/opera-gx/"], stdout=subprocess.DEVNULL).returncode == 0 or os.path.lexists(new + "/SingletonLock"):
+    if is_open(new):
         sys.exit("Close Opera GX first.")
     if not os.path.exists(new + "/Default/Preferences"):
         sys.exit("Get Opera GX (lwk-apps opera-gx), open it once, close it, and try again.")
