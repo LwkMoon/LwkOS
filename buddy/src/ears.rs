@@ -288,6 +288,9 @@ fn answers(text: &str) -> Option<bool> {
         "yes do it",
         "send it",
         "do it",
+        // What "do it" turns into when it is said quickly.
+        "you do it",
+        "you send it",
         "go ahead",
         "yes go ahead",
         "okay send it",
@@ -1130,13 +1133,19 @@ mod tests {
 
     #[test]
     fn yes_is_yes_and_no_is_no() {
-        assert!(["Yes.", "Yes, send it!", "Yeah", "Do it, please.", "Go ahead"].iter().all(|s| answers(s) == Some(true)));
+        assert!(
+            ["Yes.", "Yes, send it!", "Yeah", "Do it, please.", "Go ahead", "Yes, you do it."].iter().all(|s| answers(s) == Some(true))
+        );
         assert!(["Haan.", "Haan, bhej do", "Ji haan", "Theek hai"].iter().all(|s| answers(s) == Some(true)));
         assert!(["Nahi.", "Nahi, mat bhejo", "Ruk jao"].iter().all(|s| answers(s) == Some(false)));
         // Somebody laughs.
         assert!(["Ha", "Ha ha", "Haan to kal chalte hain", "Haan nahi"].iter().all(|s| answers(s).is_none()));
         assert!(["No.", "No, don't.", "Cancel it", "Stop", "Don't send it."].iter().all(|s| answers(s) == Some(false)));
-        assert!(["", "Yes and then he said no", "I know", "Yesterday", "No, send it to Ali instead"].iter().all(|s| answers(s).is_none()));
+        assert!(
+            ["", "Yes and then he said no", "I know", "Yesterday", "You", "Will you do it", "No, you do it", "No, send it to Ali instead"]
+                .iter()
+                .all(|s| answers(s).is_none())
+        );
     }
 
     #[test]
