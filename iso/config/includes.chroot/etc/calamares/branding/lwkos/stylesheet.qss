@@ -29,7 +29,7 @@ QCheckBox::indicator, QRadioButton::indicator { width: 16px; height: 16px; borde
 QCheckBox::indicator { border-radius: 5px; }
 QRadioButton::indicator { border-radius: 9px; }
 QCheckBox::indicator:checked { image: url(tick.png); background-color: #E9A23D; border-color: #E9A23D; }
-QRadioButton::indicator:checked { image: url(dot.png); border-color: #E9A23D; }
+QRadioButton::indicator:checked { border-color: #E9A23D; background-color: qradialgradient(cx: 0.5, cy: 0.5, radius: 0.5, fx: 0.5, fy: 0.5, stop: 0 #E9A23D, stop: 0.56 #E9A23D, stop: 0.66 #12100E, stop: 1 #12100E); }
 QProgressBar { background-color: #1B1916; border: none; border-radius: 5px; height: 10px; text-align: center; color: transparent; }
 QProgressBar::chunk { background-color: #E9A23D; border-radius: 5px; }
 QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }

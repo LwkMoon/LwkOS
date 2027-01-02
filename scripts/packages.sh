@@ -288,6 +288,8 @@ if [ -n "$settings" ]; then
     install -Dm644 settings/data/lwksettings.desktop out/pack/lwksettings/usr/share/applications/lwksettings.desktop
     install -Dm644 settings/data/49-lwk-time.rules out/pack/lwksettings/usr/share/polkit-1/rules.d/49-lwk-time.rules
     for file in lwk-update lwk-news lwk-backup lwk-history lwk-charge lwk-speed lwk-repair lwk-clock lwk-grub-names; do install -Dm755 settings/data/$file out/pack/lwksettings/usr/libexec/$file; done
+    mkdir -p out/pack/lwksettings/usr/libexec
+    cc -O2 -Wall -Wextra -Werror -shared -fPIC -o out/pack/lwksettings/usr/libexec/lwk-install-light.so settings/data/lwk-install-light.c -ldl
     install -Dm755 settings/data/lwk-together out/pack/lwksettings/usr/bin/lwk-together
     install -Dm755 settings/data/lwk-sleep out/pack/lwksettings/usr/lib/systemd/system-sleep/lwk-sleep
     for file in 06_lwk_started 42_lwk_older 44_lwk_repair; do install -Dm755 settings/data/$file out/pack/lwksettings/etc/grub.d/$file; done

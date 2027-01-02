@@ -2,7 +2,7 @@
 componentName: lwkos
 welcomeStyleCalamares: false
 welcomeExpandingLogo: false
-windowExpanding: normal
+windowExpanding: noexpand
 windowSize: 940px,600px
 windowPlacement: center
 sidebar: widget

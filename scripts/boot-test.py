@@ -1470,10 +1470,10 @@ def install():
     spots = rings(first)
     if beside:
         # Every choice once, and last the one that puts it into the free room. Then that room, far right in the picture of the disk.
-        for spot in spots + spots[1:2]:
+        for spot in spots[1:] + spots[:1]:
             click(*spot)
             page("choice")
-        click(1100, 503)
+        click(1100, 482)
         page("room")
     elif spots:
         click(*spots[0])

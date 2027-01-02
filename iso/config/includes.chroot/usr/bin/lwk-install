@@ -7,6 +7,11 @@ fi
 pgrep -x calamares > /dev/null && exit 0
 # The list of this running system would confuse the one that reads the disks.
 sudo mv /etc/fstab /etc/fstab.live 2> /dev/null
-sudo env XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}" QT_QPA_PLATFORM=wayland \
+# Says it before the page where it matters, and stays until it is closed.
+if lsblk -rno HOTPLUG,FSTYPE | grep -q '^0 ntfs'; then
+    notify-send -u critical -a "Install LwkOS" "Windows is on this PC" \
+        "To keep it, pick Replace a partition and then the free space in the picture of the disk. Erase disk deletes Windows and all files."
+fi
+sudo env LD_PRELOAD=/usr/libexec/lwk-install-light.so XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}" QT_QPA_PLATFORM=wayland \
     QT_WAYLAND_DISABLE_WINDOWDECORATION=1 QT_QPA_PLATFORMTHEME=kde KDE_SESSION_VERSION=6 XDG_CURRENT_DESKTOP=LwkOS LANG="${LANG:-C.UTF-8}" calamares
 sudo mv /etc/fstab.live /etc/fstab 2> /dev/null
