@@ -1,44 +1,48 @@
 #!/usr/bin/env python3
 """lwk-opera [folder]: makes Opera GX in LwkOS look and work like the one in Windows on this PC.
 
-It copies mods, wallpapers, extensions and settings. Windows locks passwords and cookies to itself, so those are left
-alone, and so is the account: sign in to Opera once, and it brings bookmarks, passwords and history. Nothing in Windows is
-changed, and the Opera GX that was here before is kept beside the new one.
+It copies mods, wallpapers, extensions, settings, bookmarks and history. Windows locks passwords and cookies to itself, so
+those are left alone, and so is the account: passwords come back by signing in to Opera once. Nothing in Windows is changed,
+and the Opera GX that was here before is kept beside the new one.
 """
-import glob, json, os, shutil, subprocess, sys, time
+import glob, hashlib, json, os, re, shutil, stat, subprocess, sys, time
 
 HOME = os.path.expanduser("~")
-CONFIG = os.environ.get("XDG_CONFIG_HOME", HOME + "/.config")
-# Inside of Default. What is not in here stays in Windows.
-FOLDERS = ["Extensions", "Extension State", "Extension Rules", "Extension Scripts", "Local Extension Settings", "Sync Extension Settings", "Managed Extension Settings"]
-FILES = ["Preferences", "Secure Preferences", "Custom Profile Icon.png", "daily_wallpapers.json"]
+CONFIG = os.environ.get("XDG_CONFIG_HOME") or HOME + "/.config"
+# Mods and extensions that were loaded from a folder get one of their own here.
+LOADED = HOME + "/.local/share/lwkos/opera-gx"
+# What is inside of Default and can be read here. Anything else stays in Windows.
+FOLDERS = ["Extension State", "Extension Rules", "Extension Scripts", "Local Extension Settings", "Sync Extension Settings", "Managed Extension Settings"]
+FILES = ["Bookmarks", "BookmarksExtras", "Favicons", "History", "Top Sites", "Shortcuts", "Custom Profile Icon.png", "daily_wallpapers.json"]
 # One level above it.
 ABOVE = ["themes", "themes_backup", "wallpapers", "siteprefs.json"]
-# Who is signed in, and what belongs to that PC only.
+# Who is signed in, and what belongs to one PC only.
 NOT = ["signin", "sync", "account_info", "account_tracker_service_last_update", "google", "gcm", "sessions", "protection", "printing", "opera_migration",
-       "updateclientdata", "total_passwords_available_for_account", "total_passwords_available_for_profile"]
+       "schedule_to_flush_to_disk", "updateclientdata", "total_passwords_available_for_account", "total_passwords_available_for_profile"]
+WINDOWS = re.compile(r"^[A-Za-z]:\\")
 
-def stop(what):
-    sys.exit(what)
+def special(folder, names):
+    """Pipes, sockets and locks of an open browser. They cannot be copied and are not needed."""
+    def odd(name):
+        mode = os.lstat(os.path.join(folder, name)).st_mode
+        return not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)) or name in ("LOCK", "lockfile")
+    return [n for n in names if odd(n)]
 
-def clean(prefs):
-    """Settings that Windows knows, made right for here."""
-    for name in NOT:
-        prefs.pop(name, None)
-    downloads = HOME + "/Downloads"
-    for group in ("download", "savefile", "selectfile"):
-        for key, value in list(prefs.get(group, {}).items()):
-            if isinstance(value, str) and value[1:3] == ":\\":
-                prefs[group][key] = downloads
-    # Extensions that were loaded from a folder of Windows are not here.
-    for group in ("settings", "opsettings"):
-        known = prefs.get("extensions", {}).get(group)
-        for name, about in list(known.items()) if isinstance(known, dict) else []:
-            path = about.get("path", "") if isinstance(about, dict) else ""
-            if path[1:3] == ":\\":
-                del known[name]
-    prefs.setdefault("profile", {})["exit_type"] = "Normal"
-    return prefs
+def read(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+def merge(into, more):
+    for key, value in more.items():
+        if isinstance(value, dict) and isinstance(into.get(key), dict):
+            merge(into[key], value)
+        else:
+            into[key] = value
+    return into
+
+def made_from(path):
+    """The name Opera gives to an extension that is loaded from this folder."""
+    return "".join(chr(ord("a") + int(c, 16)) for c in hashlib.sha256(path.encode()).hexdigest()[:32])
 
 def main():
     if len(sys.argv) > 1:
@@ -47,38 +51,109 @@ def main():
         found = glob.glob("/media/Windows/Users/*/AppData/Roaming/Opera Software/Opera GX Stable")
         found.sort(key=lambda p: os.path.getmtime(p + "/Default/Preferences") if os.path.exists(p + "/Default/Preferences") else 0)
     if not found or not os.path.exists(found[-1] + "/Default/Preferences"):
-        stop("No Opera GX of Windows was found. Is the drive of Windows open?  sudo lwk-together windows")
+        sys.exit("No Opera GX of Windows was found. Is the drive of Windows open?  sudo lwk-together windows")
     old = found[-1]
-    if subprocess.run(["pgrep", "-f", "opera-gx"], stdout=subprocess.DEVNULL).returncode == 0:
-        stop("Close Opera GX first.")
-    here = [p for p in (CONFIG + "/opera-gx", CONFIG + "/opera-gx-stable", CONFIG + "/opera") if os.path.isdir(p)]
-    if not here:
-        stop("Get Opera GX in LwkStore, open it once, close it, and try again.")
-    new = here[0]
+    # .../Users/someone/AppData/Roaming/Opera Software/Opera GX Stable is in the same place as C:\Users\someone\AppData\...
+    drive = old.rsplit("/AppData/", 1)[0].rsplit("/Users/", 1)[0]
+    new = CONFIG + "/opera-gx"
+    if subprocess.run(["pgrep", "-u", str(os.getuid()), "-f", "/opera-gx/"], stdout=subprocess.DEVNULL).returncode == 0 or os.path.lexists(new + "/SingletonLock"):
+        sys.exit("Close Opera GX first.")
+    if not os.path.exists(new + "/Default/Preferences"):
+        sys.exit("Get Opera GX (lwk-apps opera-gx), open it once, close it, and try again.")
     kept = new + time.strftime(" before %Y-%m-%d %H.%M.%S")
-    shutil.copytree(new, kept, symlinks=True)
-    # Older versions have no folder called Default.
-    inner = new + "/Default" if os.path.isdir(new + "/Default") else new
+    shutil.copytree(new, kept, symlinks=True, ignore=special)
+
+    here = read(new + "/Default/Preferences")
+    prefs = read(old + "/Default/Preferences")
+    # Windows keeps the important half in a second file. Here it is all one.
+    if os.path.exists(old + "/Default/Secure Preferences"):
+        merge(prefs, read(old + "/Default/Secure Preferences"))
+    for name in NOT:
+        prefs.pop(name, None)
+        if name in here:
+            prefs[name] = here[name]
+
+    renamed, lost = {}, []
+    for group in ("settings", "opsettings"):
+        known = prefs.get("extensions", {}).get(group)
+        if not isinstance(known, dict):
+            continue
+        ours = here.get("extensions", {}).get(group) or {}
+        for name, about in list(known.items()):
+            path = about.get("path", "") if isinstance(about, dict) else ""
+            if name in ours:
+                # Comes with Opera itself, or is here already.
+                del known[name]
+            elif not path:
+                continue
+            elif not WINDOWS.match(path):
+                about["path"] = path = path.replace("\\", "/")
+                source = f"{old}/Default/Extensions/{path}"
+                if os.path.isdir(source):
+                    shutil.copytree(source, f"{new}/Default/Extensions/{path}", dirs_exist_ok=True)
+                else:
+                    del known[name]
+            elif about.get("location") == 4:
+                source = drive + "/" + path[3:].replace("\\", "/")
+                del known[name]
+                if not os.path.exists(source + "/manifest.json"):
+                    lost.append(path)
+                    continue
+                place = f"{LOADED}/{os.path.basename(source)}-{name[:6]}"
+                shutil.copytree(source, place, dirs_exist_ok=True, ignore=shutil.ignore_patterns("node_modules", ".git"))
+                about["path"] = place
+                key = read(source + "/manifest.json").get("key") if not renamed.get(name) else None
+                renamed[name] = name if key else made_from(place)
+                known[renamed[name]] = about
+            else:
+                # A part of the Opera for Windows.
+                del known[name]
+        known.update(ours)
+
+    def right(value):
+        """Places in Windows become places here. Those that do not exist here are left out."""
+        if isinstance(value, dict):
+            return {k: v for k, v in ((k, right(v)) for k, v in value.items()) if v is not None}
+        if isinstance(value, list):
+            return [v for v in map(right, value) if v is not None]
+        if isinstance(value, str) and WINDOWS.match(value):
+            tail = value.replace("\\", "/").split("/Opera Software/Opera GX Stable/")
+            return f"{new}/{tail[1]}" if len(tail) == 2 and os.path.exists(f"{new}/{tail[1]}") else None
+        return value
+    # null means something in there, so it is kept as it is.
+    text = json.dumps(prefs, ensure_ascii=False)
+    for before, after in renamed.items():
+        text = text.replace(before, after)
+    nothing = "\x00nothing"
+    prefs = json.loads(text, object_hook=lambda d: {k: nothing if v is None else v for k, v in d.items()})
+    prefs = json.loads(json.dumps(right(prefs), ensure_ascii=False), object_hook=lambda d: {k: None if v == nothing else v for k, v in d.items()})
+    prefs.setdefault("profile", {})["exit_type"] = "Normal"
+
     for name in FOLDERS:
         if os.path.isdir(f"{old}/Default/{name}"):
-            shutil.rmtree(f"{inner}/{name}", ignore_errors=True)
-            shutil.copytree(f"{old}/Default/{name}", f"{inner}/{name}", ignore=shutil.ignore_patterns("LOCK"))
+            shutil.rmtree(f"{new}/Default/{name}", ignore_errors=True)
+            shutil.copytree(f"{old}/Default/{name}", f"{new}/Default/{name}", ignore=special)
     for name in FILES:
-        path = f"{old}/Default/{name}"
-        if not os.path.isfile(path):
-            continue
-        if "Preferences" in name:
-            with open(path, encoding="utf-8") as f:
-                prefs = clean(json.load(f))
-            with open(f"{inner}/{name}", "w", encoding="utf-8") as f:
-                json.dump(prefs, f, ensure_ascii=False, separators=(",", ":"))
-        else:
-            shutil.copyfile(path, f"{inner}/{name}")
+        if os.path.isfile(f"{old}/Default/{name}"):
+            shutil.copyfile(f"{old}/Default/{name}", f"{new}/Default/{name}")
+            for more in ("-journal", "-wal", "-shm"):
+                if os.path.exists(f"{new}/Default/{name}{more}"):
+                    os.remove(f"{new}/Default/{name}{more}")
+    # The locked copy of the bookmarks would win over the ones that just came.
+    for name in ("EncryptedBookmarks2", "EncryptedBookmarks2.bak", "Bookmarks.bak"):
+        if os.path.exists(f"{new}/Default/{name}"):
+            os.remove(f"{new}/Default/{name}")
     for name in ABOVE:
         if os.path.isdir(f"{old}/{name}"):
-            shutil.copytree(f"{old}/{name}", f"{new}/{name}", dirs_exist_ok=True)
+            shutil.copytree(f"{old}/{name}", f"{new}/{name}", dirs_exist_ok=True, ignore=special)
         elif os.path.isfile(f"{old}/{name}"):
             shutil.copyfile(f"{old}/{name}", f"{new}/{name}")
-    print(f"Done. Open Opera GX and sign in to your account for bookmarks and passwords.\nThe one from before is in: {kept}")
+    with open(new + "/Default/Preferences.new", "w", encoding="utf-8") as f:
+        json.dump(prefs, f, ensure_ascii=False, separators=(",", ":"))
+    os.replace(new + "/Default/Preferences.new", new + "/Default/Preferences")
+    print("Done. Open Opera GX and sign in to your account once, for the passwords.")
+    for path in lost:
+        print("Not there any more:", path)
+    print("The one from before is in:", kept)
 
 main()
