@@ -26,7 +26,7 @@ cmd = ["qemu-system-x86_64", "-machine", "q35", "-m", {"store": "10240", "window
        "-serial", f"file:{serial}", "-qmp", f"unix:{qmp_path},server,nowait", "-nic", "user"]
 kvm = os.access("/dev/kvm", os.W_OK)
 cmd += ["-enable-kvm", "-cpu", "host"] if kvm else ["-cpu", "max"]
-if mode in ("uefi", "install", "install-beside"):
+if mode in ("uefi", "stick", "install", "install-beside"):
     shutil.copy("/usr/share/OVMF/OVMF_VARS_4M.fd", "/tmp/vars.fd")
     cmd += ["-drive", "if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd",
             "-drive", "if=pflash,format=raw,file=/tmp/vars.fd"]
@@ -81,7 +81,17 @@ if mode == "android":
     with open("/tmp/android.img", "wb") as disk:
         disk.truncate(10 << 30)
     cmd += ["-drive", "file=/tmp/android.img,format=raw,if=virtio,cache=unsafe,discard=unmap"]
-cmd += ["-cdrom", iso]
+if mode == "stick":
+    # A real stick, with a part for your own files behind LwkOS. Windows makes it by writing the third line of the table.
+    shutil.copy(iso, "/tmp/stick.img")
+    with open("/tmp/stick.img", "r+b") as disk:
+        disk.truncate(30784094208)
+        disk.seek(446 + 32)
+        disk.write(struct.pack("<B3sB3sII", 0, b"\xfe\xff\xff", 7, b"\xfe\xff\xff", 4 << 21, 30784094208 // 512 - (4 << 21)))
+    subprocess.run(["sudo", "sh", "-ec", "apt-get install -y -qq --no-install-recommends ntfs-3g > /dev/null 2>&1; d=$(losetup -f --show -o $((4 << 30)) /tmp/stick.img); mkfs.ntfs -q -Q -L 'My files' $d; mkdir -p /tmp/m; mount -t ntfs-3g $d /tmp/m; echo safe > /tmp/m/file.txt; umount /tmp/m; losetup -d $d"], check=True)
+    cmd += ["-drive", "file=/tmp/stick.img,format=raw,if=none,id=stick", "-device", "usb-storage,drive=stick,removable=on,bootindex=1"]
+else:
+    cmd += ["-cdrom", iso]
 if mode == "screens":
     cmd += ["-device", "virtio-gpu-pci,id=tv,xres=1280,yres=720"]
 # One clock runs five hours ahead, like in a PC with Windows in Karachi.

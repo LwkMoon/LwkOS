@@ -60,7 +60,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [direct, welcome, screens, buddy, voice, live, hands, errands, phone, monitor, store, windows, files, make, light, android, looks, dock, sleep, repair, install, install-bios, install-beside, bios, uefi]
+        mode: [direct, welcome, screens, buddy, voice, live, hands, errands, phone, monitor, store, windows, files, make, light, android, looks, dock, sleep, repair, install, install-bios, install-beside, bios, uefi, stick]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
