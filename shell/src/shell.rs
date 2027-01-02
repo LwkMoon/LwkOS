@@ -82,9 +82,9 @@ use std::io::Write;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant, SystemTime};
 use std::{fs, thread};
 use tiny_skia::Pixmap;
@@ -436,16 +436,51 @@ pub fn run(drive: bool) -> Fallible<()> {
     Ok(())
 }
 
-/// Tells the keyboard a word. It knows only a few.
 fn is_terminal(app: &str) -> bool {
     TERMINALS.iter().any(|t| app.to_lowercase().contains(t))
 }
 
+/// Words for the keyboard, one after the other. Going from window to window there is a moment without any, which
+/// is two words at once: sent side by side, the wrong one could come last, and Command and W did the wrong thing.
 fn tell_keys(word: &str) {
-    let sent = UnixStream::connect("/run/lwk-keys.sock").and_then(|mut s| writeln!(s, "{word}"));
-    if let Err(e) = sent {
-        eprintln!("cannot reach the keys: {e}");
+    static WORDS: LazyLock<Option<mpsc::Sender<String>>> = LazyLock::new(|| {
+        let (to, words) = mpsc::channel::<String>();
+        let run = move || {
+            while let Ok(mut word) = words.recv() {
+                let mut next = None;
+                while !word.starts_with("paste") {
+                    match words.recv_timeout(Duration::from_millis(25)) {
+                        Ok(new) if new.starts_with("paste") => {
+                            next = Some(new);
+                            break;
+                        }
+                        Ok(new) => word = new,
+                        Err(_) => break,
+                    }
+                }
+                for word in std::iter::once(word).chain(next) {
+                    if let Err(e) = send_keys(&word).or_else(|_| send_keys(&word)) {
+                        eprintln!("cannot reach the keys: {e}");
+                    }
+                }
+            }
+        };
+        thread::Builder::new().name("keys".into()).spawn(run).ok().map(|_| to)
+    });
+    if let Some(to) = &*WORDS {
+        let _ = to.send(word.into());
     }
+}
+
+/// Comes back when it was done.
+fn send_keys(word: &str) -> std::io::Result<()> {
+    let mut line = UnixStream::connect("/run/lwk-keys.sock")?;
+    line.set_read_timeout(Some(Duration::from_secs(2)))?;
+    writeln!(line, "{word}")?;
+    line.shutdown(std::net::Shutdown::Write)?;
+    // It says nothing, and hangs up at the end.
+    let _ = line.read(&mut [0; 8]);
+    Ok(())
 }
 
 /// Takes single words from `lwk`. Only this user can reach the socket.

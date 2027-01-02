@@ -3624,6 +3624,17 @@ elif up:
         chord("meta_l", "w")
         check(until_true(lambda: windows() == "0"), "Command and W close the window")
 
+        # And not only sometimes. From window to window the keyboard has to keep up.
+        shut = 0
+        for i in range(6):
+            inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot") + " > /dev/null 2>&1 &")
+            until_true(lambda: windows() == "1", 8)
+            time.sleep(0.4)
+            chord("meta_l", "w")
+            shut += until_true(lambda: windows() == "0", 4)
+            inside("pkill -x foot")
+        check(shut == 6, f"Command and W close it every time: {shut} of 6")
+
         # Many programs in a terminal need 80 by 24 letters.
         inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot sh -c 'sleep 1; stty size >/tmp/letters'"))
         said = inside("cat /tmp/letters").split()
