@@ -222,7 +222,7 @@ async function show(to) {
       fill(head(to.name, `${got.all} apps`), box, more);
     } else if (to.at === 'found') {
       const got = await invoke('search', { text: to.text, liked: LIKED });
-      fill(head(`"${to.text}"`, got.all ? `${got.all} ${got.all === 1 ? 'app' : 'apps'}` : ''), got.all ? cards(got.apps) : el('p', { className: 'none' }, 'Nothing on Flathub fits that. Try another word, or fewer.'));
+      fill(head(`"${to.text}"`, got.all ? `${got.all} ${got.all === 1 ? 'app' : 'apps'}` : ''), got.all ? cards(got.apps) : el('p', { className: 'none' }, 'Nothing on Flathub fits that. Try another word, or fewer. Small tools of Debian are not in here: in the terminal, sudo apt install and the name gets one.'));
     } else if (to.at === 'own') {
       const list = [...state.has.values()].sort((a, b) => a.name.localeCompare(b.name));
       const row = (a) => el('div', { className: 'row' }, icon(a.id, a.name), el('div', { onclick: () => state.ready && go({ at: 'app', id: a.id }) }, el('b', {}, a.name), el('p', {}, [a.version, a.size].filter(Boolean).join(', '))),
