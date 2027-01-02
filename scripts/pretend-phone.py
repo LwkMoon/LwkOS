@@ -6,6 +6,8 @@ pretend-phone.py <folder>
 The folder has cert.pem and key.pem. What is added to `say` there, one packet on
 a line, goes to the PC. What the PC says is in `heard`. If there is a file `yes`,
 the phone agrees to be linked. Files go out with {"type": "file", "path": ...}.
+With a file `refuse` it opens the door to a file and goes away again, like some
+real phones do: before it is safe if that says "plain", or right after.
 """
 import json, os, pathlib, socket, ssl, sys, threading, time
 
@@ -44,6 +46,12 @@ def secure(server):
 def take(port, size, name):
     """The PC offers a file there."""
     got = b""
+    if (home / "refuse").exists():
+        how = (home / "refuse").read_text().strip()
+        with socket.create_connection((HERE, port), 10) as plain:
+            if how != "plain":
+                secure(False).wrap_socket(plain).close()
+        return note(f"refused {name} {how}")
     with secure(False).wrap_socket(socket.create_connection((HERE, port), 10)) as s:
         while len(got) < size and (part := s.recv(65536)):
             got += part
