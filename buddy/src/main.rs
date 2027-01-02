@@ -124,8 +124,8 @@ struct Buddy {
     /// The screen he lives on.
     home: Rect,
     size: (i32, i32),
-    /// Whether clicks reach him. None: not told yet.
-    solid: Option<bool>,
+    /// How much of his window takes the mouse, from the top. None: not told yet.
+    solid: Option<i32>,
     /// Behind a game or a film.
     away: bool,
 }
@@ -458,6 +458,11 @@ fn wait(id: u64, ride: Option<i32>, min: u64, max: u64) {
     });
 }
 
+/// How much of a window takes the mouse. The last lines of the screen call the dock, also where he stands on them.
+fn above_edge(top: i32, high: i32, screen: i32) -> i32 {
+    if screen > 0 { high.min(screen - 3 - top).max(0) } else { high }
+}
+
 impl Buddy {
     /// The page counts in pixels of the screen, the desktop in larger ones if it is a sharp screen.
     fn scale(&self) -> i32 {
@@ -495,18 +500,19 @@ impl Buddy {
 
     /// Clicks pass straight through everywhere except on him.
     fn touch(&mut self, solid: bool) {
-        if self.solid == Some(solid) {
+        let high = if solid { above_edge(self.at.1, self.size.1, self.home.h) } else { 0 };
+        if self.solid == Some(high) {
             return;
         }
-        let shape = if solid {
-            cairo::Region::create_rectangle(&cairo::RectangleInt::new(0, 0, self.size.0, self.size.1))
+        let shape = if high > 0 {
+            cairo::Region::create_rectangle(&cairo::RectangleInt::new(0, 0, self.size.0, high))
         } else {
             cairo::Region::create()
         };
         self.window.input_shape_combine_region(Some(&shape));
         // Without a window on the screen it was not heard.
         if self.window.is_mapped() {
-            self.solid = Some(solid);
+            self.solid = Some(high);
         }
     }
 
@@ -691,6 +697,13 @@ mod tests {
             }
         }
         assert!(has("index.html") && has("host.js"));
+    }
+
+    #[test]
+    fn the_lower_edge_stays_free() {
+        // Standing in the middle, standing on the edge, half below it, and before the screen is known.
+        assert_eq!((above_edge(100, 180, 768), above_edge(588, 180, 768)), (180, 177));
+        assert_eq!((above_edge(700, 180, 768), above_edge(800, 180, 768), above_edge(588, 180, 0)), (65, 0, 180));
     }
 
     #[test]

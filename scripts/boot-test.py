@@ -1509,9 +1509,10 @@ def install():
             write(secret)
             keys("ret")
             typed += 30
-    time.sleep(6)
+    came = until_true(lambda: inside("pgrep -c whiptail || true") == "1", 60)
+    time.sleep(3)
     shot("65-repair")
-    check(inside("pgrep -c whiptail || true") == "1", "the repair menu comes up")
+    check(came, f"the repair menu comes up, after {time.time() - begun:.0f} s")
     said = lambda: inside("cat /var/log/lwk-repair.log")
     keys("down", "ret")
     check(until_true(lambda: "no errors found" in said().lower(), 120), "it looks for damage on the disk")
@@ -2032,6 +2033,24 @@ def buddy():
         used = [int(b) - int(a) for a, b in zip(before, after)]
         print(f"      processor in ten quiet seconds, in hundredths: {used}")
         shot("8-later")
+        # A window that fills the screen sends the dock away, and he stands on the edge that calls it.
+        desk = lambda: json.loads(inside("cat /run/user/1000/lwkos-desk.json") or "{}")
+        inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot --maximized") + " > /dev/null 2>&1 &")
+        sent = until_true(lambda: not desk().get("dock"), 8)
+        time.sleep(6)
+        full = shot("8-full")
+        print(f"      a full window: {desk()}")
+        for spot in (x, x - 30, x + 30):
+            move(spot, 400)
+            time.sleep(1)
+            move(spot, HEIGHT - 1)
+            came = until_true(lambda: desk().get("dock"), 5)
+            check(sent and came, f"the dock comes up at {spot}, where he stands")
+            shot("8-dock-under-him")
+            move(spot, 300)
+            until_true(lambda: not desk().get("dock"), 8)
+        inside("pkill -n -x foot")
+        time.sleep(2)
         # Every page of his menu, one after the other.
         for page in ("tour", "mind", "key", "settings", "outfits", "room", "play", "clip"):
             inside(as_user(f"lwkbuddy open:{page}"))
@@ -2709,12 +2728,15 @@ def hands():
     check(inside("coredumpctl list --no-pager 2> /dev/null | grep -c lwk || true") in ("0", ""), "nothing crashed")
 
 LINE = r'''
-import base64, hashlib, json, socketserver, struct, time
+import base64, hashlib, json, os, socketserver, struct, threading, time
+one = threading.Lock()
 told = {"setups": [], "sounds": 0, "pictures": 0, "sizes": [], "tools": [], "typed": [], "closed": 0}
 def note():
-    with open("/tmp/live.new", "w") as f:
-        json.dump(told, f)
-    import os; os.chmod("/tmp/live.new", 0o644); os.rename("/tmp/live.new", "/tmp/live.json")
+    # An old line that ends and a new one that begins write at the same moment.
+    with one:
+        with open("/tmp/live.new", "w") as f:
+            json.dump(told, f)
+        os.chmod("/tmp/live.new", 0o644); os.rename("/tmp/live.new", "/tmp/live.json")
 class One(socketserver.StreamRequestHandler):
     def get(self):
         a, b = self.rfile.read(2)
