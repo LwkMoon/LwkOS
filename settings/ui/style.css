@@ -89,3 +89,4 @@ progress::-webkit-progress-value { background: var(--gold); border-radius: 4px; 
 input.word.wide { width: 100%; }
 input.code { width: 92px; }
 @media (max-width: 860px) { .walls { grid-template-columns: repeat(3, minmax(0, 1fr)); } .inks button { width: 34px; height: 34px; } .studio { gap: 14px; } }
+.line b.clock { font-size: 30px; font-weight: 600; letter-spacing: -.5px; }

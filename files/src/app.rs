@@ -457,7 +457,7 @@ impl App {
         self.thumbs.clear();
         self.thumb_pending.clear();
         self.reveal_in_tree();
-        let title = format!("{} - LwkExplorer", self.t().loc.short_name());
+        let title = self.title();
         self.ctx.send_viewport_cmd(ViewportCommand::Title(title));
     }
 
@@ -562,7 +562,6 @@ impl App {
                     }
                     t.loading = false;
                     t.load_error = err;
-                    t.load_ms = Some(t.load_started.elapsed().as_secs_f32() * 1000.0);
                     t.selected.resize(t.entries.len(), false);
                     t.restore_selection();
                     t.rebuild_view(cfg);
@@ -1142,7 +1141,7 @@ impl App {
             self.active = self.pane_tabs[other];
             self.addr_editing = false;
             self.addr_text = self.t().loc.text();
-            let title = format!("{} - LwkExplorer", self.t().loc.short_name());
+            let title = self.title();
             self.ctx.send_viewport_cmd(ViewportCommand::Title(title));
         }
     }
@@ -1717,6 +1716,12 @@ impl App {
         self.addr_editing = true;
         self.addr_focus = true;
         self.addr_text = self.t().loc.text();
+    }
+
+    /// On LwkOS the menu bar says which app it is.
+    fn title(&self) -> String {
+        let here = self.t().loc.short_name();
+        if cfg!(windows) { format!("{here} - LwkExplorer") } else { here }
     }
 
     /// The view of the tab being drawn.
@@ -2552,9 +2557,9 @@ impl App {
                             if search {
                                 ui.label(dim(format!("{n} found")));
                             } else if t.filter.is_empty() {
-                                ui.label(dim(format!("{n} items")));
+                                ui.label(dim(if n == 1 { "1 item".into() } else { format!("{n} items") }));
                             } else {
-                                ui.label(dim(format!("{n} of {total} items")));
+                                ui.label(dim(format!("{n} of {}", if total == 1 { "1 item".into() } else { format!("{total} items") })));
                             }
                             let (count, bytes) =
                                 t.selected_indices().fold((0usize, 0u64), |(c, b), i| (c + 1, b + t.entries[i].size));
@@ -2603,9 +2608,6 @@ impl App {
                         if let Some(free) = self.free_space_text() {
                             ui.label(dim(free));
                             ui.add_space(14.0);
-                        }
-                        if let Some(ms) = self.t().load_ms {
-                            ui.label(dim(format!("listed in {ms:.0} ms")));
                         }
                     });
                 });

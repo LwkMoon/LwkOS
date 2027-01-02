@@ -992,7 +992,14 @@ impl Shell {
         // The launcher itself takes the keyboard, but it is no app.
         if self.popup.as_ref().is_none_or(|p| !matches!(p.kind, Kind::Launcher | Kind::Emoji)) {
             let front = self.windows.iter().find(|w| w.about.shown() && w.about.active()).map(|w| w.about.clone());
-            self.front = front.map_or_else(|| ("Desktop".into(), String::new()), |w| (self.name(&self.key(&w)), w.title));
+            self.front = front.map_or_else(
+                || ("Desktop".into(), String::new()),
+                |w| {
+                    let name = self.name(&self.key(&w));
+                    let title = windows::short(&w.title, &name);
+                    (name, title)
+                },
+            );
         }
         self.fit_peek();
         self.bar.dirty = true;
@@ -1190,8 +1197,9 @@ impl Shell {
                 menu::app(key, &self.name(key), windows, installed, self.settings.pinned.contains(key))
             }
             Kind::Peek(key) => {
-                let known = |(i, w): &(usize, &About)| (self.windows[*i].uuid.clone(), w.title.clone(), w.active());
-                menu::peek(key, &self.name(key), &self.windows_of(key).iter().map(known).collect::<Vec<_>>())
+                let name = self.name(key);
+                let known = |(i, w): &(usize, &About)| (self.windows[*i].uuid.clone(), windows::short(&w.title, &name), w.active());
+                menu::peek(key, &name, &self.windows_of(key).iter().map(known).collect::<Vec<_>>())
             }
             Kind::Tray(_) => menu::tray(&self.menu),
             Kind::Ask(act) => menu::ask(*act),

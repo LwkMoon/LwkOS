@@ -174,7 +174,7 @@ export const PLACES = [
     ['Firewall', [{ kind: 'fact', label: 'Always on', more: 'Nobody from outside gets in unless this PC asked first.' }]],
   ] },
   { id: 'time', name: 'Time', icon: 'M12 4a8 8 0 100 16 8 8 0 000-16zM12 8v4l3 2', about: '', groups: [
-    ['', [own('zone', 'Time zone', 'clock city region')]],
+    ['', [own('now', 'Right now', 'date day clock'), own('zone', 'Time zone', 'clock city region')]],
   ] },
   { id: 'updates', name: 'Updates', icon: 'M20 11a8 8 0 10-2.3 6.3M20 5v6h-6', about: 'Before each update LwkOS keeps a copy of the system, so that you can go back.', groups: [
     ['', [own('news', 'Updates of the system', 'update upgrade debian security new version')]],

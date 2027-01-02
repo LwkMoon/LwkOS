@@ -37,7 +37,7 @@ fn here() -> io::Result<IpAddr> {
 fn secret() -> io::Result<String> {
     let mut bytes = [0u8; 16];
     File::open("/dev/urandom")?.read_exact(&mut bytes)?;
-    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+    Ok(format!("{:032x}", u128::from_be_bytes(bytes)))
 }
 
 /// Opens it and tells its address. `over` hears at the end how many of them were fetched.

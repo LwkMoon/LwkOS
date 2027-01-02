@@ -29,7 +29,7 @@ fit)
     for zone in Asia/Karachi Asia/Kolkata Asia/Dubai Asia/Dhaka Asia/Kabul Asia/Tehran Asia/Kathmandu Asia/Yangon Asia/Bangkok Asia/Singapore Asia/Tokyo \
         Europe/London Europe/Berlin Europe/Istanbul Europe/Athens America/New_York America/Chicago America/Denver America/Los_Angeles America/Anchorage \
         America/Halifax America/St_Johns America/Sao_Paulo Atlantic/Azores Pacific/Honolulu Australia/Sydney Australia/Brisbane Australia/Adelaide \
-        Australia/Darwin Pacific/Auckland Pacific/Tongatapu Pacific/Kiritimati; do
+        Australia/Darwin Pacific/Auckland Pacific/Fiji Pacific/Tongatapu Pacific/Kiritimati; do
         now=$(TZ=$zone date +%z); sign=${now%????}; now=${now#?}; hours=${now%??}; minutes=${now#??}
         if [ "$sign$(((${hours#0} * 60 + ${minutes#0}) * 60))" = "$(test "$near" -lt 0 && echo "$near" || echo "+$near")" ]; then
             echo "the clock was $off s ahead: $zone"

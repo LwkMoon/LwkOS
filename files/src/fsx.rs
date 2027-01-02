@@ -273,9 +273,46 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
     }
 }
 
+/// A time the way people say it: today and yesterday by their names.
+pub fn say_time(time: u64) -> String {
+    const DAY: u64 = 24 * 3600 * 10_000_000;
+    let (text, now) = (format_time(time), now());
+    let Some((day, clock)) = text.split_once("  ") else { return text };
+    let same = |other: u64| format_time(other).starts_with(day);
+    if same(now) {
+        format!("Today  {clock}")
+    } else if same(now.saturating_sub(DAY)) {
+        format!("Yesterday  {clock}")
+    } else {
+        text
+    }
+}
+
+/// 546602 is hard to read, 546,602 is not.
+pub fn commas(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn says_times_and_numbers_like_people() {
+        const DAY: u64 = 24 * 3600 * 10_000_000;
+        assert!(say_time(now()).starts_with("Today  "));
+        assert!(say_time(now() - 9 * DAY).starts_with("20"));
+        assert_eq!(say_time(0), "");
+        assert_eq!([0, 999, 1000, 546_602, 1_234_567].map(commas), ["0", "999", "1,000", "546,602", "1,234,567"]);
+    }
 
     #[test]
     fn natural_order_puts_numbers_in_counting_order() {

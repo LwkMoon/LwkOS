@@ -25,7 +25,7 @@ export async function showApp(id, fill) {
     going.dataset.seen = '1';
     const job = state.jobs.get(id);
     remove.hidden = !state.has.has(id) || ['waits', 'runs'].includes(job?.state);
-    going.textContent = job?.state === 'runs' && job.what !== 'remove' ? [job.speed, job.left && `${job.left} left`].filter(Boolean).join(', ') : job?.state === 'failed' ? job.why : '';
+    going.textContent = job?.state === 'runs' && job.what !== 'remove' ? [job.speed, job.left && !/^[0:]+$/.test(job.left) && `${job.left} left`].filter(Boolean).join(', ') : job?.state === 'failed' ? job.why : '';
   };
   fact('Version', a.version && `${a.version}${a.updated ? `, ${new Date(a.updated * 1000).toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}`);
   fact('Kind', free(a.license) ? 'Open source' : 'Not open source');

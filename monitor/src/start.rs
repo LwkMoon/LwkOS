@@ -77,6 +77,11 @@ pub fn list() -> Value {
         // One that is not made for this desktop would never start.
         let Some(a) = app(id, s) else { continue };
         let known = installed.iter().find(|i| i.id == *id || i.exec.first() == a.exec.first());
+        // Parts of the system that nobody should switch off, and what LwkOS starts in its own way.
+        let part = value(&s.text, "NoDisplay") == Some("true") && known.is_none();
+        if part || (!s.yours && value(&s.text, "Hidden") == Some("true")) {
+            continue;
+        }
         starts.push(json!({
             "id": id, "name": known.map_or(&a.name, |k| &k.name), "app": known.map(|k| &k.id), "on": on(&s.text), "yours": s.yours,
             "command": a.exec.join(" "),

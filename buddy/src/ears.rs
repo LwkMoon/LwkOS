@@ -162,8 +162,8 @@ impl Early {
                 // His name comes first, so the beginning tells whether the rest is for him. In a room where people
                 // talk, this is most of what the quick ears have to do.
                 if tape.len() > FRONT + FRONT / 3 {
-                    let first = quick::hear(&tape[..FRONT], &words)?;
-                    if !maybe(&first.text, &words) && !maybe(&first.english, &words) {
+                    let first = quick::hear(&tape[..FRONT], &words);
+                    if let Some(first) = first.filter(|f| !maybe(&f.text, &words) && !maybe(&f.english, &words)) {
                         return Some(first.text);
                     }
                 }

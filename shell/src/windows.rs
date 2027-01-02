@@ -121,9 +121,28 @@ pub fn click(windows: &[(usize, &About)]) -> Do {
     }
 }
 
+/// The title without the name of the app behind it: who sees the title sees the name as well.
+pub fn short(title: &str, app: &str) -> String {
+    let title = title.trim();
+    let cut = [" - ", " \u{2013} ", " \u{2014} ", " | "].iter().find_map(|line| {
+        let (front, back) = title.rsplit_once(line)?;
+        (back.trim().eq_ignore_ascii_case(app) && !front.trim().is_empty()).then(|| front.trim().to_string())
+    });
+    cut.unwrap_or_else(|| if title.eq_ignore_ascii_case(app) { String::new() } else { title.into() })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_title_needs_no_name_behind_it() {
+        assert_eq!(short("Work - LwkExplorer", "LwkExplorer"), "Work");
+        assert_eq!(short("main.rs - LwkOS - Visual Studio Code", "Visual Studio Code"), "main.rs - LwkOS");
+        assert_eq!(short("New Tab \u{2014} Firefox", "firefox"), "New Tab");
+        assert_eq!(short("LwkStore", "LwkStore"), "");
+        assert_eq!(short("lwk@lwkos: ~", "Terminal"), "lwk@lwkos: ~");
+    }
 
     fn window(flags: u32) -> About {
         About { app: "a".into(), flags, known: true, ..About::default() }

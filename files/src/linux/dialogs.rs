@@ -33,6 +33,14 @@ enum Sheet {
     OpenWith { path: PathBuf, kind: String, apps: Vec<apps::App>, known: usize, search: String, always: bool, focus: bool },
 }
 
+/// The dim word in front of a fact.
+fn what(ui: &mut Ui, word: &str) {
+    ui.allocate_ui_with_layout(vec2(96.0, 20.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.set_min_width(96.0);
+        ui.label(egui::RichText::new(word).color(TEXT_DIM));
+    });
+}
+
 struct Info {
     path: PathBuf,
     kind: String,
@@ -66,7 +74,7 @@ impl Info {
         Some(Info {
             is_dir: meta.is_dir(),
             size: meta.len(),
-            modified: fsx::format_time(fsx::stamp(&meta)),
+            modified: fsx::say_time(fsx::stamp(&meta)),
             leads_to: fsx::is_link(&own).then(|| std::fs::read_link(&path).ok()).flatten(),
             was: winshell::in_bin(&path).then(|| winshell::came_from(&path)).flatten(),
             owner: user_name(meta.uid()),
@@ -163,7 +171,8 @@ impl App {
         let ctx = ui.ctx().clone();
         let (mut close, mut change) = (ui.input(|i| i.key_pressed(Key::Escape) || i.key_pressed(Key::Enter)), false);
         let size = match self.sizes.get(&info.path) {
-            _ if !info.is_dir => format!("{}  ({} bytes)", fsx::format_size(info.size), info.size),
+            _ if !info.is_dir && info.size < 1024 => fsx::format_size(info.size),
+            _ if !info.is_dir => format!("{}  ({} bytes)", fsx::format_size(info.size), fsx::commas(info.size)),
             Some(SizeState::Done(bytes, files)) => format!("{} in {files} files", fsx::format_size(*bytes)),
             _ => "Counting...".to_owned(),
         };
@@ -179,7 +188,7 @@ impl App {
             ui.add_space(10.0);
             let mut row = |k: &str, v: &str| {
                 ui.horizontal(|ui| {
-                    ui.add_sized([96.0, 20.0], egui::Label::new(egui::RichText::new(k).color(TEXT_DIM)).halign(egui::Align::Min));
+                    what(ui, k);
                     ui.add(egui::Label::new(egui::RichText::new(v).color(TEXT)).wrap());
                 });
             };
@@ -195,10 +204,11 @@ impl App {
             }
             row("Belongs to", &if info.own { format!("{} (you)", info.owner) } else { info.owner.clone() });
             if !info.is_dir {
-                ui.horizontal(|ui| {
-                    ui.add_sized([96.0, 20.0], egui::Label::new(egui::RichText::new("Opens with").color(TEXT_DIM)).halign(egui::Align::Min));
+                // As high as the button, or the words would hang above it.
+                ui.allocate_ui_with_layout(vec2(ui.available_width(), 30.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    what(ui, "Opens with");
                     ui.label(egui::RichText::new(info.opener.as_deref().unwrap_or("Nothing yet")).color(TEXT));
-                    change = dialog_btn(ui, "Change", false).clicked();
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| change = dialog_btn(ui, "Change", false).clicked());
                 });
             }
             if info.own {
@@ -223,7 +233,9 @@ impl App {
                 ui.label(egui::RichText::new(e).size(12.5).color(DANGER));
             }
             ui.add_space(14.0);
-            close |= dialog_btn(ui, "Done", true).clicked();
+            ui.allocate_ui_with_layout(vec2(ui.available_width(), 32.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                close |= dialog_btn(ui, "Done", true).clicked();
+            });
         });
         if change {
             self.ask_opener(info.path);
@@ -392,7 +404,7 @@ impl App {
                 };
                 ui.vertical_centered(|ui| {
                     ui.label(egui::RichText::new(&name).size(15.0).color(TEXT));
-                    ui.label(egui::RichText::new(format!("{more}   {}", fsx::format_time(modified))).size(12.0).color(TEXT_DIM));
+                    ui.label(egui::RichText::new(format!("{more}   {}", fsx::say_time(modified))).size(12.0).color(TEXT_DIM));
                 });
             });
         if response.should_close() {

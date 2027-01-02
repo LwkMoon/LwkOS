@@ -572,7 +572,11 @@ impl Shell {
             Said::New(mut notice) => {
                 notice.time = settings::time(self.settings.twelve, false);
                 self.notch.keep((*notice).clone());
-                self.pop(Pop::Notice(*notice));
+                // One of ours that is in front shows by itself what it has done.
+                let seen = notice.app.starts_with("Lwk") && !notice.urgent && self.front.0 == notice.app && !self.full_front();
+                if !seen {
+                    self.pop(Pop::Notice(*notice));
+                }
             }
             Said::Gone(id) => self.notch.drop(id),
         }

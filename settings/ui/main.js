@@ -185,6 +185,18 @@ const ROWS = {
     return el('div', { cls: 'line tall' }, el('div', {}, el('b', {}, row.label), el('p', {}, 'Every folder in one of these is a project.')),
       el('div', { cls: 'chips' }, mine.map((f) => el('span', { cls: 'chip' }, f, mine.length > 1 ? el('button', { 'aria-label': `Remove ${f}`, 'data-key': `no ${f}`, onclick: () => set(mine.filter((m) => m !== f)) }, icon(CROSS)) : el('i', { style: 'width: 6px' })))), add);
   },
+  now: () => {
+    const clock = el('b', { cls: 'clock' }), day = el('p', {});
+    const tick = () => {
+      const at = new Date(), zone = once('zone') ?? undefined;
+      const say = (how) => { try { return at.toLocaleString('en-GB', { ...how, timeZone: zone }); } catch { return at.toLocaleString('en-GB', how); } };
+      clock.textContent = desk.settings.twelve ? say({ hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase() : say({ hour: '2-digit', minute: '2-digit' });
+      day.textContent = say({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    };
+    tick();
+    const beat = setInterval(() => { if (clock.isConnected) tick(); else clearInterval(beat); }, 1000);
+    return el('div', { cls: 'line tall' }, el('div', {}, clock, day));
+  },
   zone: () => {
     const now = once('zone'), all = once('zones');
     if (now === null || !all) return line({ label: 'Time zone' });

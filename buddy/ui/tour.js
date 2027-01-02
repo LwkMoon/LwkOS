@@ -22,7 +22,7 @@ export const CHAPTERS = [
     stop('pin', 'dock', 'right click an app in the dock to keep it there or take it out. middle click opens one more window.', { about: ['pin', 'keep in dock', 'remove from dock', 'add to dock', 'new window'] }),
     stop('launcher', 'dock', 'tap the windows key. that\'s the launcher. type and press enter. it opens apps, does sums, and knows your projects.', { quick: true, about: ['launcher', 'find an app', 'search', 'start menu', 'calculator', 'sum', 'project'], switches: ['find_projects'], keys: ['Windows + Space'] }),
     stop('downloads', 'dock', 'the last thing in the dock is your downloads, sorted by kind. drag one out, or click it to open it.', { about: ['download', 'stack'], switches: ['downloads'] }),
-    stop('hover', 'dock', 'rest the mouse on an app that\'s open and its windows come up. pick one, or close it right there.', { quick: true, about: ['windows of an app', 'close from the dock', 'hover the dock', 'which window'], switches: ['peek'] }),
+    stop('hover', 'dock', 'rest the mouse on an app that\'s open and its windows come up. pick one, or close it right there.', { about: ['windows of an app', 'close from the dock', 'hover the dock', 'which window'], switches: ['peek'] }),
     stop('clock', 'dock', 'you can have a clock in the dock too. it\'s a switch.', { about: ['clock in the dock'], switches: ['clock'] }),
   ] },
   { id: 'bar', name: 'Menu bar', icon: 'gear', stops: [

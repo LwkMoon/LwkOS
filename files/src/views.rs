@@ -400,7 +400,7 @@ impl App {
                 let [_, c_date, c_type, c_size] = self.detail_cols.get();
                 let mut cx = cell.left() + name_w;
                 if c_date > 0.0 {
-                    p.text(pos2(cx + 10.0, cy), Align2::LEFT_CENTER, fsx::format_time(e.modified), small.clone(), dim);
+                    p.text(pos2(cx + 10.0, cy), Align2::LEFT_CENTER, fsx::say_time(e.modified), small.clone(), dim);
                 }
                 cx += c_date;
                 // In search results this column shows where each item is.
@@ -901,7 +901,7 @@ impl App {
                     if !is_dir {
                         row(ui, "Size", fsx::format_size(size));
                     }
-                    row(ui, "Modified", fsx::format_time(modified));
+                    row(ui, "Modified", fsx::say_time(modified));
                     match &self.preview.state {
                         PState::Image(_, [iw, ih]) => row(ui, "Dimensions", format!("{iw} x {ih}")),
                         PState::Folder { files, folders } => row(ui, "Contains", format!("{files} files, {folders} folders")),

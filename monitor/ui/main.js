@@ -171,6 +171,7 @@ function lines() {
   const front = (r) => r.kind === 'app' || loud.has(r.key), rest = rows.filter((r) => !front(r));
   put(rows.filter(front));
   const many = rest.reduce((n, r) => n + r.parts.length, 0), cpu = rest.reduce((n, r) => n + r.cpu, 0);
+  if (!out.length) out.push({ key: 'title:free', title: 'No app is open' });
   if (many) out.push({ key: 'helpers', helpers: true, many, cpu });
   if (open.has('helpers')) for (const [kind, title] of KINDS) { const some = rest.filter((r) => r.kind === kind); if (some.length) { out.push({ key: `title:${kind}`, title }); put(some); } }
   return out;
@@ -180,12 +181,12 @@ function lines() {
 function helpers(r) {
   let e = made.get(r.key);
   if (!e) {
-    e = el('button', { className: 'helpers', innerHTML: ARROW, onclick: () => fold('helpers') }, el('b'), el('span', { textContent: 'run in the background' }), el('i'));
+    e = el('button', { className: 'helpers', innerHTML: ARROW, onclick: () => fold('helpers') }, el('b'), el('span', { textContent: 'in the background' }), el('i'));
     made.set(r.key, e);
   }
   e.classList.toggle('yes', open.has('helpers'));
   e.setAttribute('aria-expanded', open.has('helpers'));
-  e.children[1].textContent = `${r.many} small helpers`;
+  e.children[1].textContent = r.many === 1 ? '1 small helper' : `${r.many} small helpers`;
   e.lastChild.textContent = r.cpu < 0.05 ? 'all resting' : `${percent(r.cpu)} together`;
   return e;
 }
