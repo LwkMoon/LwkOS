@@ -2,7 +2,7 @@
 # lwk-apps [list | name...]: gets many apps in one go, from the same places as LwkStore. Without a name it is the usual ones.
 # What is there already stays, and what does not work is said at the end and does not stop the rest.
 set -u
-first="opera-gx discord claude vscode spotify brave fastclient minecraft github steam epic tools"
+first="opera-gx discord claude vscode spotify brave fastclient minecraft github steam tools"
 # name, where it comes from, what it is called there, what a person calls it
 known="opera-gx maker opera-gx-stable Opera GX
 claude maker claude-desktop Claude
