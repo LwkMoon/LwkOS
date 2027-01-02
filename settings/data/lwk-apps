@@ -1,0 +1,53 @@
+#!/bin/sh
+# lwk-apps [list | name...]: gets many apps in one go, from the same places as LwkStore. Without a name it is the usual ones.
+# What is there already stays, and what does not work is said at the end and does not stop the rest.
+set -u
+first="opera-gx discord claude vscode spotify brave minecraft tools"
+# name, where it comes from, what it is called there, what a person calls it
+known="opera-gx maker opera-gx-stable Opera GX
+claude maker claude-desktop Claude
+vscode maker code VS Code
+tools maker build-essential Git, GitHub's gh, Node, Python, Rust and C
+discord flathub com.discordapp.Discord Discord
+spotify flathub com.spotify.Client Spotify
+brave flathub com.brave.Browser Brave
+minecraft flathub org.prismlauncher.PrismLauncher Prism Launcher for Minecraft
+steam flathub com.valvesoftware.Steam Steam
+epic flathub com.heroicgameslauncher.hgl Heroic, for games from Epic
+roblox flathub org.vinegarhq.Sober Sober, for Roblox
+vlc flathub org.videolan.VLC VLC
+qbittorrent flathub org.qbittorrent.qBittorrent qBittorrent
+github flathub io.github.shiftey.Desktop GitHub Desktop
+android-studio flathub com.google.AndroidStudio Android Studio"
+line() { printf '%s\n' "$known" | grep "^$1 "; }
+
+[ "$(id -u)" != 0 ] || { echo "Without sudo, please. It asks by itself." >&2; exit 1; }
+if [ "${1:-}" = list ]; then
+    printf '%s\n' "$known" | while read -r name _ _ said; do printf '  %-15s %s\n' "$name" "$said"; done
+    exit 0
+fi
+[ $# -gt 0 ] || set -- $first
+for name; do line "$name" > /dev/null || { echo "I do not know $name. lwk-apps list shows all of them." >&2; exit 1; }; done
+
+case " $* " in *" opera-gx "* | *" claude "* | *" vscode "* | *" tools "*) sudo -v || exit 1 ;; esac
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || { echo "No way to the internet?" >&2; exit 1; }
+log=${XDG_RUNTIME_DIR:-/tmp}/lwk-apps.log
+: > "$log"
+bad= n=0
+for name; do
+    n=$((n + 1))
+    rest=$(line "$name"); rest=${rest#* }
+    from=${rest%% *}; rest=${rest#* }
+    id=${rest%% *}; said=${rest#* }
+    echo "[$n of $#] $said"
+    case $from in
+        # The password is asked for once. It would be forgotten during a long download otherwise.
+        maker) sudo env PKEXEC_UID="$(id -u)" /usr/libexec/lwk-maker get "$id" >> "$log" 2>&1 ;;
+        flathub) flatpak install --user -y --noninteractive --or-update flathub "$id" >> "$log" 2>&1 ;;
+    esac || { bad="$bad, $said"; echo "    did not work"; }
+done
+if [ -n "$bad" ]; then
+    echo "Not there: ${bad#, }. Why is in $log. Type the same again to try only what is missing."
+    exit 1
+fi
+echo "All there. They are in the launcher."
