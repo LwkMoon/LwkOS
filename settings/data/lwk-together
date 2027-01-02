@@ -1,5 +1,6 @@
 #!/bin/sh
-# lwk-together [on <drive> [user] | windows [user] | off [user]]
+# lwk-together [all [user] | on <drive> [user] | windows [user] | off [user]]
+# all       Finds both drives below by itself.
 # on        One drive for the files of Windows and LwkOS. It opens with the PC, and the folders of the user are the ones
 #           on it. Nothing there is ever deleted or written over.
 # windows   The drive of Windows opens with the PC too. What belongs to people on it can be changed, and Windows and its
@@ -31,8 +32,25 @@ case $word in
 "")
     echo "Drives that Windows can read as well:"
     lsblk -rpno NAME,FSTYPE,SIZE,LABEL | awk '$2 == "ntfs" { gsub(/\\x20/, " ", $4); print "  " $1 "  " $3 "  " $4 }'
+    echo "To open all of them in LwkOS:     sudo lwk-together all"
     echo "To share the one with your files:  sudo lwk-together on <drive>"
     echo "To open the one of Windows too:    sudo lwk-together windows"
+    ;;
+all)
+    [ "$(id -u)" = 0 ] || stop "This needs sudo."
+    who "${2:-}"
+    if ! grep -q " $at " /etc/fstab; then
+        # Inside of this PC, big enough to hold files, and without Windows on it.
+        drives=
+        for one in $(lsblk -brpno NAME,FSTYPE,HOTPLUG,SIZE | awk '$2 == "ntfs" && $3 == "0" && $4 > 4000000000 { print $1 }'); do
+            findmnt -n "$one" > /dev/null && stop "$one is open. Close it in LwkExplorer first."
+            windows_lives_here "$one" || drives="$drives $one"
+        done
+        set -- $drives
+        [ $# -le 1 ] || stop "There is more than one:$drives. Take one:  sudo lwk-together on <drive>"
+        if [ $# = 1 ]; then "$0" on "$1" "$user"; else echo "No drive for files was found besides the one of Windows."; fi
+    fi
+    grep -q " $c " /etc/fstab || "$0" windows "$user"
     ;;
 on)
     [ "$(id -u)" = 0 ] || stop "This needs sudo."
@@ -108,5 +126,5 @@ off)
     for one in "$at" "$c/Users" "$c" "$behind/c"; do umount "$one" 2> /dev/null || true; done
     echo "The folders are their own again. Everything on the drive is still there."
     ;;
-*) stop "lwk-together [on <drive> [user] | windows [user] | off [user]]" ;;
+*) stop "lwk-together [all [user] | on <drive> [user] | windows [user] | off [user]]" ;;
 esac
