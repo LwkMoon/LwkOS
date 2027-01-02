@@ -287,6 +287,8 @@ const ROWS = {
       line({ label: '1. Get KDE Connect on the phone', more: 'It is free, in Google Play and in F-Droid. The phone and this PC have to be in the same Wi-Fi.' }),
       line({ label: '2. Open it there', more: 'Then the phone shows up here, and you link the two with a click. The app needs your yes for notifications.' }),
     ];
+    // The phone keeps its messages to itself until somebody allows it there, and says nothing about that.
+    const hint = it.phones.some((p) => p.linked && p.here) ? [line({ label: 'Its messages do not show up?', more: 'Open KDE Connect on the phone. What it still needs is listed there: tap Notification sync, and allow it.' })] : [];
     return it.phones.map((p) => {
       if (p.asks || p.waits) return line({ label: p.name, more: `${p.asks ? 'It wants to be linked.' : 'Tap Accept on the phone.'} Both show ${p.key}.` },
         el('div', { cls: 'chips' }, p.asks ? act('Yes', 'link', p.id, p.name) : '', act(p.asks ? 'No' : 'Stop', 'unlink', p.id, p.name)));
@@ -294,7 +296,7 @@ const ROWS = {
       const away = () => ask(`Unlink ${p.name}?`, 'The two forget each other. You can link them again at any time.', 'Unlink', () => learn('phone', 'use_phone', { what: 'unlink', id: p.id }));
       return line({ label: p.name, more: p.here ? `Connected${p.battery === null ? '' : `, ${p.battery}%${p.charging ? ', charging' : ''}`}` : 'Not here right now. It has to be awake and in the same Wi-Fi.' },
         el('div', { cls: 'chips' }, p.here ? act('Ring it', 'ring', '', p.name) : '', el('button', { cls: 'act', 'data-key': `Unlink ${p.id}`, 'aria-label': `Unlink ${p.name}`, onclick: away }, 'Unlink')));
-    });
+    }).concat(hint);
   },
   mirror: () => {
     const it = once('phone');
