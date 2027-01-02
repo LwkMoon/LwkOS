@@ -4419,6 +4419,7 @@ touch /tmp/leases; /run/share/busybox udhcpd /tmp/udhcpd.conf; sleep 3; nmcli de
         check("takes notifications" in log, "notifications come here")
         check("open windows from the window manager: yes" in log, "KWin shares its window list")
         check(log.count("lwkshell ended") == 0, "the shell never stopped")
-qmp("quit")
-vm.wait(20)
+if vm.poll() is None:
+    qmp("quit")
+    vm.wait(20)
 sys.exit(1 if problems else 0)
