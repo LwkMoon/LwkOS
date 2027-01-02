@@ -134,7 +134,7 @@ const ROWS = {
     };
     return el('div', { cls: 'walls', role: 'radiogroup', 'aria-label': 'Wallpaper' },
       button('Eclipse', now === 'eclipse', 'eclipse', null),
-      desk.walls.map((w, i) => button(w.name, now === w.path || (now === '' && w.path === first), w.path, el('img', { src: `icon/${i}`, alt: '', loading: 'lazy' }))),
+      desk.walls.map((w, i) => button(w.name.replace(/^lwkmoon$/, 'LwkMoon'), now === w.path || (now === '' && w.path === first), w.path, el('img', { src: `icon/${i}`, alt: '', loading: 'lazy' }))),
       more('Your own', 'image/jpeg,image/png', 'M12 5v14M5 12h14'), more('A video', 'video/mp4,video/webm,video/x-matroska', 'M4 6h11v12H4zM15 10l5-3v10l-5-3'));
   },
   color: () => el('div', { cls: 'line tall' }, inks()),

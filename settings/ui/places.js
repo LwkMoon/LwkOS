@@ -133,7 +133,7 @@ export const PLACES = [
   { id: 'print', name: 'Printers', icon: 'M7 9V4h10v5M5 9h14v8h-3M8 17H5V9M8 14h8v6H8z', about: 'Printers in your network or on the cable are found by themselves.', groups: [
     ['', [own('printers', 'Printers', 'printer paper test page')]],
   ] },
-  { id: 'tools', name: 'Downloads, files and games', icon: 'M4 7h7v7H4zM14 4h6v6h-6zM14 14h6v6h-6z', about: 'The apps that came with LwkOS. Each one has its own settings inside.', groups: [
+  { id: 'tools', name: 'Downloads and games', icon: 'M4 7h7v7H4zM14 4h6v6h-6zM14 14h6v6h-6z', about: 'The apps that came with LwkOS. Each one has its own settings inside.', groups: [
     ['', [
       act('LwkGet', 'Open', 'lwkget', 'Downloads: how fast, where to, the button for your browser, and files from others in this Wi-Fi.'),
       act('LwkTurn', 'Open', 'lwkturn', 'Turns files into other files. Its own presets, and folders it watches.'),
