@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""lwk-opera [folder]: makes Opera GX in LwkOS look and work like the one in Windows on this PC.
+
+It copies mods, wallpapers, extensions and settings. Windows locks passwords and cookies to itself, so those are left
+alone, and so is the account: sign in to Opera once, and it brings bookmarks, passwords and history. Nothing in Windows is
+changed, and the Opera GX that was here before is kept beside the new one.
+"""
+import glob, json, os, shutil, subprocess, sys, time
+
+HOME = os.path.expanduser("~")
+CONFIG = os.environ.get("XDG_CONFIG_HOME", HOME + "/.config")
+# Inside of Default. What is not in here stays in Windows.
+FOLDERS = ["Extensions", "Extension State", "Extension Rules", "Extension Scripts", "Local Extension Settings", "Sync Extension Settings", "Managed Extension Settings"]
+FILES = ["Preferences", "Secure Preferences", "Custom Profile Icon.png", "daily_wallpapers.json"]
+# One level above it.
+ABOVE = ["themes", "themes_backup", "wallpapers", "siteprefs.json"]
+# Who is signed in, and what belongs to that PC only.
+NOT = ["signin", "sync", "account_info", "account_tracker_service_last_update", "google", "gcm", "sessions", "protection", "printing", "opera_migration",
+       "updateclientdata", "total_passwords_available_for_account", "total_passwords_available_for_profile"]
+
+def stop(what):
+    sys.exit(what)
+
+def clean(prefs):
+    """Settings that Windows knows, made right for here."""
+    for name in NOT:
+        prefs.pop(name, None)
+    downloads = HOME + "/Downloads"
+    for group in ("download", "savefile", "selectfile"):
+        for key, value in list(prefs.get(group, {}).items()):
+            if isinstance(value, str) and value[1:3] == ":\\":
+                prefs[group][key] = downloads
+    # Extensions that were loaded from a folder of Windows are not here.
+    for group in ("settings", "opsettings"):
+        known = prefs.get("extensions", {}).get(group)
+        for name, about in list(known.items()) if isinstance(known, dict) else []:
+            path = about.get("path", "") if isinstance(about, dict) else ""
+            if path[1:3] == ":\\":
+                del known[name]
+    prefs.setdefault("profile", {})["exit_type"] = "Normal"
+    return prefs
+
+def main():
+    if len(sys.argv) > 1:
+        found = [sys.argv[1]]
+    else:
+        found = glob.glob("/media/Windows/Users/*/AppData/Roaming/Opera Software/Opera GX Stable")
+        found.sort(key=lambda p: os.path.getmtime(p + "/Default/Preferences") if os.path.exists(p + "/Default/Preferences") else 0)
+    if not found or not os.path.exists(found[-1] + "/Default/Preferences"):
+        stop("No Opera GX of Windows was found. Is the drive of Windows open?  sudo lwk-together windows")
+    old = found[-1]
+    if subprocess.run(["pgrep", "-f", "opera-gx"], stdout=subprocess.DEVNULL).returncode == 0:
+        stop("Close Opera GX first.")
+    here = [p for p in (CONFIG + "/opera-gx", CONFIG + "/opera-gx-stable", CONFIG + "/opera") if os.path.isdir(p)]
+    if not here:
+        stop("Get Opera GX in LwkStore, open it once, close it, and try again.")
+    new = here[0]
+    kept = new + time.strftime(" before %Y-%m-%d %H.%M.%S")
+    shutil.copytree(new, kept, symlinks=True)
+    # Older versions have no folder called Default.
+    inner = new + "/Default" if os.path.isdir(new + "/Default") else new
+    for name in FOLDERS:
+        if os.path.isdir(f"{old}/Default/{name}"):
+            shutil.rmtree(f"{inner}/{name}", ignore_errors=True)
+            shutil.copytree(f"{old}/Default/{name}", f"{inner}/{name}", ignore=shutil.ignore_patterns("LOCK"))
+    for name in FILES:
+        path = f"{old}/Default/{name}"
+        if not os.path.isfile(path):
+            continue
+        if "Preferences" in name:
+            with open(path, encoding="utf-8") as f:
+                prefs = clean(json.load(f))
+            with open(f"{inner}/{name}", "w", encoding="utf-8") as f:
+                json.dump(prefs, f, ensure_ascii=False, separators=(",", ":"))
+        else:
+            shutil.copyfile(path, f"{inner}/{name}")
+    for name in ABOVE:
+        if os.path.isdir(f"{old}/{name}"):
+            shutil.copytree(f"{old}/{name}", f"{new}/{name}", dirs_exist_ok=True)
+        elif os.path.isfile(f"{old}/{name}"):
+            shutil.copyfile(f"{old}/{name}", f"{new}/{name}")
+    print(f"Done. Open Opera GX and sign in to your account for bookmarks and passwords.\nThe one from before is in: {kept}")
+
+main()

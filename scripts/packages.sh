@@ -291,6 +291,7 @@ if [ -n "$settings" ]; then
     mkdir -p out/pack/lwksettings/usr/libexec
     cc -O2 -Wall -Wextra -Werror -shared -fPIC -o out/pack/lwksettings/usr/libexec/lwk-install-light.so settings/data/lwk-install-light.c -ldl
     install -Dm755 settings/data/lwk-together out/pack/lwksettings/usr/bin/lwk-together
+    install -Dm755 settings/data/lwk-opera out/pack/lwksettings/usr/bin/lwk-opera
     install -Dm755 settings/data/lwk-sleep out/pack/lwksettings/usr/lib/systemd/system-sleep/lwk-sleep
     for file in 06_lwk_started 42_lwk_older 44_lwk_repair; do install -Dm755 settings/data/$file out/pack/lwksettings/etc/grub.d/$file; done
     for file in lwk-update@.service lwk-update.service lwk-update.timer lwk-started.service lwk-history.service lwk-history.timer lwk-charge.service lwk-speed@.service lwk-repair.target lwk-repair.service lwk-clock-note.service lwk-clock.path lwk-clock.service; do install -Dm644 settings/data/$file out/pack/lwksettings/usr/lib/systemd/system/$file; done
