@@ -50,7 +50,7 @@ def root(what):
 PARTS = "/tmp/windows"
 def parts(what):
     """Runs something while the partitions of the disk can be reached as $d, with p1, p2 and so on behind it."""
-    return root(f"d=$(losetup -Pf --show /tmp/disk.img); trap 'umount {PARTS}/* 2> /dev/null || true; losetup -d $d' EXIT; mkdir -p {PARTS}/esp {PARTS}/c {PARTS}/d; {what}")
+    return root(f"d=$(losetup -Pf --show /tmp/disk.img); trap 'umount {PARTS}/* 2> /dev/null || true; losetup -d $d' EXIT; mkdir -p {PARTS}/esp {PARTS}/c {PARTS}/d; udevadm settle; for i in $(seq 20); do test -b ${{d}}p5 && blkid -p ${{d}}p1 > /dev/null 2>&1 && break; sleep 0.2; done; {what}")
 # What nobody may change: where the partitions are, and every byte of the two of Windows and the one with the files.
 TABLE = "sfdisk -d $d | sed -n 's/.*p\\([1-5]\\) : /\\1 /p'"
 BYTES = "for n in 2 3 4 5; do sha256sum < ${d}p$n > /tmp/sum$n & done; wait; cat /tmp/sum2 /tmp/sum3 /tmp/sum4 /tmp/sum5"
