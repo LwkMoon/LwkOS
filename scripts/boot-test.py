@@ -682,10 +682,12 @@ def dock():
     """The dock: the windows of an app over its icon, full screen, a window that is a little too small, and the year on GitHub."""
     desk = lambda: json.loads(inside("cat /run/user/1000/lwkos-desk.json") or "{}")
     there = lambda: json.loads(inside(as_user("lwk windows")) or "[]")
-    up = lambda: bool(desk().get("dock"))
+    up = lambda: desk().get("up") is True
     open_ = lambda args="": inside(as_user(f"env WAYLAND_DISPLAY=wayland-0 foot {args}") + " > /dev/null 2>&1 &")
     low = HEIGHT - 39
-    terminal = lambda: desk()["dock"][0] + 32 + 52 * 2
+    until_true(up, 20)
+    place = desk()["dock"][0] + 32 + 52 * 2
+    terminal = lambda: place
 
     zone = lambda: inside("readlink /etc/localtime; grep -c LOCAL /etc/adjtime").split("\n")
     check(until_true(lambda: zone()[0].endswith("Karachi"), 60), f"the clock finds its zone by itself: {zone()}")
@@ -1352,6 +1354,14 @@ def welcome():
     move(683, HEIGHT - 1)
     time.sleep(1.5)
     click(icon(4), HEIGHT - 39)
+    if not until_true(lambda: "did store" in log(), 6):
+        # He may sit right there, and the click was for him. The launcher opens it as well.
+        print("      the store comes from the launcher")
+        keys("esc")
+        chord("meta_l", "spc")
+        write("lwkstore")
+        time.sleep(1.2)
+        keys("ret")
     did("store")
     at("moon")
     click(22, 15)
@@ -2154,7 +2164,7 @@ def buddy():
         desk = lambda: json.loads(inside("cat /run/user/1000/lwkos-desk.json") or "{}")
         x = min(max(x, 90), WIDTH - 90)
         inside(as_user("env WAYLAND_DISPLAY=wayland-0 foot --maximized") + " > /dev/null 2>&1 &")
-        sent = until_true(lambda: not desk().get("dock"), 8)
+        sent = until_true(lambda: not desk().get("up"), 8)
         time.sleep(6)
         full = shot("8-full")
         print(f"      a full window: {desk()}")
@@ -2162,11 +2172,11 @@ def buddy():
             move(spot, 400)
             time.sleep(1)
             move(spot, HEIGHT - 1)
-            came = until_true(lambda: desk().get("dock"), 5)
+            came = until_true(lambda: desk().get("up"), 5)
             check(sent and came, f"the dock comes up at {spot}, where he stands")
             shot("8-dock-under-him")
             move(spot, 300)
-            until_true(lambda: not desk().get("dock"), 8)
+            until_true(lambda: not desk().get("up"), 8)
         inside("pkill -n -x foot")
         time.sleep(2)
         # Every page of his menu, one after the other.
