@@ -139,6 +139,10 @@ fn from_lsblk(text: &str) -> Vec<Drive> {
         if ["/boot", "/run/live", "/usr/lib/live", "/home", "/var", "/nix", "/snap"].iter().any(|own| Path::new(at).starts_with(own)) {
             continue;
         }
+        // What lwk-together keeps open for Windows and LwkOS. The one of Windows is in several places at once.
+        let shared = at == "/media/Files";
+        let of_windows = at.starts_with("/media/Windows") || at.starts_with("/media/.windows");
+        let at = if of_windows { "/media/Windows" } else { at };
         let optical = get("TYPE") == "rom";
         let loose = optical || get("HOTPLUG") == "1" || get("RM") == "1";
         let size = get("SIZE").parse().unwrap_or(0);
@@ -157,6 +161,8 @@ fn from_lsblk(text: &str) -> Vec<Drive> {
             DriveKind::Fixed
         };
         let label = match get("LABEL") {
+            _ if shared => "Files".to_owned(),
+            _ if of_windows => "Windows".to_owned(),
             "" if windows => "Windows (only reading)".to_owned(),
             label if windows => format!("{label} (only reading)"),
             "" if optical => "Disc".to_owned(),
@@ -432,6 +438,11 @@ mod tests {
         assert_eq!(found.iter().map(|d| d.label.as_str()).collect::<Vec<_>>(), ["Windows (only reading)", "My stick"]);
         assert_eq!(found[1].root, Path::new("/dev/sdb1"));
         assert!(found[0].kind == DriveKind::Fixed && found[1].kind == DriveKind::Removable);
+        // What both systems share. Windows is open in three places, and lsblk says any of them.
+        let open = |at: &str| format!("NAME=\"/dev/sda3\" LABEL=\"New Volume\" MOUNTPOINT=\"{at}\" FSTYPE=\"ntfs\" RM=\"0\" HOTPLUG=\"0\" SIZE=\"210000000000\" TYPE=\"part\"\n");
+        let found = from_lsblk(&(open("/media/.windows/c") + &open("/media/Windows/Users") + &open("/media/Files")));
+        assert_eq!(found.iter().map(|d| d.label.as_str()).collect::<Vec<_>>(), ["Windows", "Windows", "Files"]);
+        assert!(found[0].root == Path::new("/media/Windows") && found[1].root == found[0].root && found[2].root == Path::new("/media/Files"));
     }
 
     #[test]

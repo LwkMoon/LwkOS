@@ -65,8 +65,13 @@ now() {
     # Nothing that hangs in your folder from elsewhere. A stick cannot tell the two apart.
     only=--one-file-system
     [ "$(findmnt -no FSTYPE -T "$HOME")" != overlay ] || only=
+    # Folders that are on the drive shared with Windows are only links in here, and a copy of a link is no copy.
+    set -- "$HOME"
+    for folder in Documents Pictures Music Videos Downloads; do
+        [ -L "$HOME/$folder" ] && [ -d "$HOME/$folder/" ] && set -- "$@" "$(readlink -f "$HOME/$folder")"
+    done
     {
-        restic --insecure-no-password --no-cache --json -r "$at/$name" backup "$HOME" $only --exclude-caches \
+        restic --insecure-no-password --no-cache --json -r "$at/$name" backup "$@" $only --exclude-caches \
             --exclude "$HOME/.cache" --exclude "$HOME/Google Drive" --exclude "$HOME/.local/share/Trash" --exclude "$HOME/.local/share/flatpak" \
             --exclude "$HOME/.var/app/*/cache" --exclude "$HOME/.lwkbuddy/ears" --exclude node_modules 2> "$mine/backup-log"
         echo "end:$?"

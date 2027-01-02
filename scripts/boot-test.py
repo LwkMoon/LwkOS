@@ -1724,7 +1724,18 @@ def together(secret):
     tell("findmnt /media/Files; ls -la /home/moon | tail -12; ls /home/moon/Documents; tail -1 /etc/fstab")
     check(inside("runuser -u moon -- cat '/home/moon/Documents/Notes of Moon.txt'") == "from Windows", "a file from Windows opens in Documents")
     check(inside("cat /media/Files/Documents/mine.txt") == "mine", "what was there already moved over")
+    print("      " + inside("lwk-together windows moon 2>&1", 60))
+    tell("findmnt -rno TARGET,OPTIONS | grep -i '/media' | cut -c1-120; tail -3 /etc/fstab; runuser -u moon -- ls -la /media/Windows")
+    check(inside("runuser -u moon -- cat /media/Windows/Users/Moon/Desktop/hello.txt") == "hello", "the drive of Windows opens")
+    tried = inside("runuser -u moon -- sh -c 'echo x > /media/Windows/Windows/System32/bad.txt; rm /media/Windows/Windows/System32/part1.dll; ls /media/.windows' 2>&1")
+    check("Read-only" in tried and "denied" in tried and inside("ls /media/Windows/Windows/System32 | grep -c dll") == "40", f"nobody can break Windows from here: {tried}")
+    inside("runuser -u moon -- sh -c 'echo hi > /media/Windows/Users/Moon/Desktop/from-lwkos.txt'")
+    check(inside("cat /media/Windows/Users/Moon/Desktop/from-lwkos.txt") == "hi", "but your own files there can be changed")
     inside("runuser -u moon -- sh -c 'echo from LwkOS > /home/moon/Documents/lwkos.txt; echo new > /home/moon/Downloads/new.txt'; sync")
+    # The copies of LwkOS have to hold the files themselves, not only the links to them.
+    inside("truncate -s 400M /tmp/stick.img; mkfs.ext4 -q /tmp/stick.img; mkdir -p /media/stick; mount -o loop /tmp/stick.img /media/stick; chown moon: /media/stick")
+    told = inside(as_user("sh -c '/usr/libexec/lwk-backup use $(findmnt -no UUID /media/stick); /usr/libexec/lwk-backup now; restic --insecure-no-password --no-cache -q -r \"/media/stick/LwkOS Backup\" ls latest'") + " 2>&1", 90)
+    check("/media/Files/Documents/Notes of Moon.txt" in told, f"the copies hold the shared files as well: {told[-200:]!r}")
     inside(as_user("env WAYLAND_DISPLAY=wayland-0 xdg-open /home/moon/Documents") + " > /dev/null 2>&1 &")
     time.sleep(6)
     shot("70-together")
@@ -1756,13 +1767,14 @@ def together(secret):
             typed = True
     check(inside("cat /home/moon/Documents/lwkos.txt") == "from LwkOS", "without a touch, LwkOS comes again, and the files are there")
     check(off() == 5.0, f"and the clock is still right for Windows: {off()} hours")
+    check(inside("runuser -u moon -- cat /media/Windows/Users/Moon/Desktop/from-lwkos.txt; runuser -u moon -- touch /media/Windows/x 2>&1 | grep -c Read-only") == "hi\n1", "both drives open by themselves")
     inside("(sleep 1; systemctl poweroff) > /dev/null 2>&1 &", 5)
     vm.wait(90)
     left = parts(f"mount -t ntfs-3g -o ro ${{d}}p3 {PARTS}/c; mount -t ntfs-3g -o ro ${{d}}p5 {PARTS}/d; {FILES}".replace("esp/EFI/Microsoft esp/EFI/Boot ", ""))
     print("      " + parts(f"ntfsfix -n ${{d}}p5; mount -t ntfs-3g -o ro ${{d}}p5 {PARTS}/d; ls -la {PARTS}/d {PARTS}/d/Documents").replace("\n", "\n      "))
     old = {l for l in before[2].split("\n") if " esp/" not in l}
     check(old <= set(left.split("\n")), "no file of Windows was changed or lost")
-    check("d/Documents/lwkos.txt" in left and "d/Downloads/new.txt" in left, "Windows finds what LwkOS wrote")
+    check("d/Documents/lwkos.txt" in left and "c/Users/Moon/Desktop/from-lwkos.txt" in left and "d/Downloads/new.txt" in left, "Windows finds what LwkOS wrote")
 
 def password_window():
     """An app wants to be root, and LwkAsk asks."""
