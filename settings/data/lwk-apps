@@ -2,12 +2,13 @@
 # lwk-apps [list | name...]: gets many apps in one go, from the same places as LwkStore. Without a name it is the usual ones.
 # What is there already stays, and what does not work is said at the end and does not stop the rest.
 set -u
-first="opera-gx discord claude vscode spotify brave minecraft tools"
+first="opera-gx discord claude vscode spotify brave fastclient minecraft tools"
 # name, where it comes from, what it is called there, what a person calls it
 known="opera-gx maker opera-gx-stable Opera GX
 claude maker claude-desktop Claude
 vscode maker code VS Code
 tools maker build-essential Git, GitHub's gh, Node, Python, Rust and C
+fastclient itself - Fast Client for Minecraft
 discord flathub com.discordapp.Discord Discord
 spotify flathub com.spotify.Client Spotify
 brave flathub com.brave.Browser Brave
@@ -29,8 +30,29 @@ fi
 [ $# -gt 0 ] || set -- $first
 for name; do line "$name" > /dev/null || { echo "I do not know $name. lwk-apps list shows all of them." >&2; exit 1; }; done
 
-case " $* " in *" opera-gx "* | *" claude "* | *" vscode "* | *" tools "*) sudo -v || exit 1 ;; esac
+case " $* " in *" opera-gx "* | *" claude "* | *" vscode "* | *" tools "* | *" fastclient "*) sudo -v || exit 1 ;; esac
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || { echo "No way to the internet?" >&2; exit 1; }
+# Fast Client comes from its maker, signed. This is the key that is in the one for Windows too.
+fastclient() {
+    (
+        set -e
+        new=$(mktemp -d); trap 'rm -rf "$new"' EXIT
+        command -v minisign > /dev/null || { sudo apt-get -qq update; sudo apt-get -y -q --no-install-recommends install minisign; }
+        curl -fsSL --proto '=https' --retry 3 --max-time 60 -o "$new/latest" https://files.fastclient.net/updates/linux-x86_64/latest.json
+        python3 - "$new" << 'END'
+import base64, json, sys
+deb = json.load(open(sys.argv[1] + "/latest"))["platforms"]["linux-x86_64-deb"]
+assert deb["url"].startswith("https://files.fastclient.net/")
+open(sys.argv[1] + "/url", "w").write(deb["url"])
+open(sys.argv[1] + "/fastclient.deb.minisig", "wb").write(base64.b64decode(deb["signature"]))
+END
+        curl -fsSL --proto '=https' --retry 3 -o "$new/fastclient.deb" "$(cat "$new/url")"
+        minisign -V -m "$new/fastclient.deb" -P RWRtUP1uCh0eC6tToB9AF9AqCQSBnjcVpTHLGnj1QxslZOB0XDX7pqlq
+        chmod 755 "$new"
+        sudo apt-get -qq update
+        sudo apt-get -y -q --no-install-recommends install "$new/fastclient.deb"
+    )
+}
 log=${XDG_RUNTIME_DIR:-/tmp}/lwk-apps.log
 : > "$log"
 bad= n=0
@@ -44,6 +66,7 @@ for name; do
         # The password is asked for once. It would be forgotten during a long download otherwise.
         maker) sudo env PKEXEC_UID="$(id -u)" /usr/libexec/lwk-maker get "$id" >> "$log" 2>&1 ;;
         flathub) flatpak install --user -y --noninteractive --or-update flathub "$id" >> "$log" 2>&1 ;;
+        itself) fastclient >> "$log" 2>&1 ;;
     esac || { bad="$bad, $said"; echo "    did not work"; }
 done
 if [ -n "$bad" ]; then
