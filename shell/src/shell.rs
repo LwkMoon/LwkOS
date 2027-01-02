@@ -44,7 +44,7 @@ use crate::stack::{self, Stack};
 use crate::status::{self, Network, Status};
 use crate::streams::{self, Streams};
 use crate::theme::*;
-use crate::today::{self, Build, Place, State, Told, Weather, Wish};
+use crate::today::{self, Place, Told, Weather, Wish, Year};
 use crate::top::{self, Spot, Top};
 use crate::tray;
 use crate::wallpaper;
@@ -114,6 +114,8 @@ const ROOM: i32 = (SLAB + 2.0 * BELOW) as i32;
 const DOWN: f32 = SLAB + BELOW + 34.0;
 /// This much beside it still calls it back.
 const BESIDE: f32 = 80.0;
+/// How much of the lower edge stays free at each end.
+const CORNER: f32 = 48.0;
 const RADIUS: f32 = 20.0;
 const ICON: f32 = 42.0;
 const GAP: f32 = 10.0;
@@ -125,6 +127,9 @@ const DRIVE: Duration = Duration::from_secs(12);
 /// How long a menu stays when the cursor has left it.
 const PATIENCE: Duration = Duration::from_secs(1);
 /// How long the dock stays after the cursor has left it, over a large window.
+/// How long the cursor rests on an icon before the card with its windows opens, and how long the card waits for it.
+const REST: Duration = Duration::from_millis(320);
+const LETS_GO: Duration = Duration::from_millis(300);
 const LINGER: Duration = Duration::from_millis(450);
 const LEFT_BUTTON: u32 = 0x110;
 const RIGHT_BUTTON: u32 = 0x111;
@@ -339,7 +344,7 @@ pub fn run(drive: bool) -> Fallible<()> {
         camera: None,
         wishes,
         weather: None,
-        builds: Some(Vec::new()),
+        year: Year::default(),
         air: Air::default(),
         air_known: false,
         say: None,
@@ -381,6 +386,8 @@ pub fn run(drive: bool) -> Fallible<()> {
         cursor: None,
         over: Spring::new(0.0, 22.0, 0.9),
         aside: false,
+        above: false,
+        rests: None,
         desk: String::new(),
         sunk: Spring::new(0.0, 17.0, 1.0),
         left: Instant::now(),
@@ -470,11 +477,13 @@ struct Sheet {
     /// A picture is on its way to the screen.
     waiting: bool,
     dirty: bool,
+    /// Takes the cursor as well: the edge of the screen.
+    edge: Option<Rect>,
 }
 
 impl Sheet {
     fn new(layer: LayerSurface) -> Self {
-        Self { layer, blur: None, old: None, size: (0, 0), scale: 1, waiting: false, dirty: true }
+        Self { layer, blur: None, old: None, size: (0, 0), scale: 1, waiting: false, dirty: true, edge: None }
     }
     fn is(&self, surface: &wl_surface::WlSurface) -> bool {
         self.layer.wl_surface() == surface
@@ -515,6 +524,8 @@ enum Kind {
     Wanted(Wanted),
     /// Stands on an icon in the dock.
     App(String),
+    /// The windows of an app, while the cursor is on its icon.
+    Peek(String),
     /// Asks before the PC goes down.
     Ask(Act),
 }
@@ -612,7 +623,8 @@ struct Shell {
     /// What the page with the weather should know.
     wishes: mpsc::Sender<Wish>,
     weather: Option<Weather>,
-    builds: Option<Vec<Build>>,
+    /// The year on GitHub.
+    year: Year,
     air: Air,
     /// The radios have been looked at once.
     air_known: bool,
@@ -676,6 +688,10 @@ struct Shell {
     over: Spring,
     /// A window wants the place of the dock.
     aside: bool,
+    /// It lies over an app that fills the whole screen.
+    above: bool,
+    /// The icon under the cursor.
+    rests: Option<String>,
     /// The desktop that is on the screen.
     desk: String,
     /// 0 is up, 1 is below the edge of the screen.
@@ -972,6 +988,7 @@ impl Shell {
             let front = self.windows.iter().find(|w| w.about.shown() && w.about.active()).map(|w| w.about.clone());
             self.front = front.map_or_else(|| ("Desktop".into(), String::new()), |w| (self.name(&self.key(&w)), w.title));
         }
+        self.fit_peek();
         self.bar.dirty = true;
         self.dirty_top();
     }
@@ -1166,6 +1183,10 @@ impl Shell {
                 let installed = self.shelf.apps.iter().any(|a| a.id == *key);
                 menu::app(key, &self.name(key), windows, installed, self.settings.pinned.contains(key))
             }
+            Kind::Peek(key) => {
+                let known = |(i, w): &(usize, &About)| (self.windows[*i].uuid.clone(), w.title.clone(), w.active());
+                menu::peek(key, &self.name(key), &self.windows_of(key).iter().map(known).collect::<Vec<_>>())
+            }
             Kind::Tray(_) => menu::tray(&self.menu),
             Kind::Ask(act) => menu::ask(*act),
         }
@@ -1177,6 +1198,7 @@ impl Shell {
             Kind::Launcher => (launcher::WIDTH, launcher::HEIGHT),
             Kind::Emoji => (emoji::WIDTH, emoji::HEIGHT),
             Kind::Stack => (stack::WIDTH, stack::HEIGHT),
+            Kind::Peek(_) => (menu::PEEK, menu::height(&self.rows(kind))),
             kind => (menu::width(matches!(kind, Kind::Switches(_)) || kind.hangs()), menu::height(&self.rows(kind))),
         }
     }
@@ -1208,9 +1230,9 @@ impl Shell {
                 let x = spot.and_then(|s| self.top.as_ref()?.1.find(s)).map_or(screen, |r| r.cx());
                 (Anchor::TOP | Anchor::LEFT, (x - w as f32 / 2.0).min(screen - w as f32 + 6.0))
             }
-            Kind::App(key) => {
+            Kind::App(key) | Kind::Peek(key) => {
                 let at = self.placed.iter().find(|(i, _)| matches!(i, Item::App(k) if k == key)).map(|(_, p)| p.x + p.w / 2.0);
-                (Anchor::BOTTOM | Anchor::LEFT, at.map_or(0.0, |x| x - w as f32 / 2.0).max(0.0))
+                (Anchor::BOTTOM | Anchor::LEFT, at.map_or(0.0, |x| x - w as f32 / 2.0).min(screen - w as f32).max(0.0))
             }
             Kind::Wanted(_) => (Anchor::TOP, 0.0),
             Kind::Stack => {
@@ -1221,11 +1243,15 @@ impl Shell {
             _ => (Anchor::BOTTOM, 0.0),
         };
         let surface = self.compositor.create_surface(&self.qh);
-        let layer = self.layers.create_layer_surface(&self.qh, surface, Layer::Top, Some("lwk-panel"), self.main.as_ref());
+        // Under an app in full screen nobody would see it.
+        let level = if self.full_front() { Layer::Overlay } else { Layer::Top };
+        let layer = self.layers.create_layer_surface(&self.qh, surface, level, Some("lwk-panel"), self.main.as_ref());
         layer.set_anchor(anchor);
         layer.set_size(w, h);
         // Where windows have the place of the dock, a menu has to leave room for it by itself.
         let low = if self.aside && kind.stands() { ROOM } else { 0 };
+        // The card belongs to the icon, so it is closer to it.
+        let low = if matches!(kind, Kind::Peek(_)) { low - 8 } else { low };
         layer.set_margin(if anchor.contains(Anchor::TOP) { -8 } else { 0 }, 0, low, left as i32);
         let keys = if kind.types() { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::None };
         layer.set_keyboard_interactivity(keys);
@@ -1263,6 +1289,68 @@ impl Shell {
         self.typed.clear();
         self.grip = None;
         self.front_changed();
+    }
+
+    /// An app that fills the whole screen is in front.
+    fn full_front(&self) -> bool {
+        let others = || self.windows.iter().any(|w| w.about.shown() && w.about.active() && !w.about.full(&self.desk));
+        self.windows.iter().any(|w| w.about.full(&self.desk)) && !others()
+    }
+
+    /// The card follows the cursor from icon to icon, and its windows come and go.
+    fn fit_peek(&mut self) {
+        let Some(Kind::Peek(key)) = self.popup.as_ref().map(|p| p.kind.clone()) else { return };
+        if self.windows_of(&key).is_empty() {
+            self.close();
+        } else {
+            self.dirty_popup();
+        }
+    }
+
+    /// The cursor is on the dock, or has left it.
+    fn rest_on(&mut self, at: Option<(f32, f32)>) {
+        let under = at.filter(|(x, y)| self.slab.grow(6.0).has(*x, *y)).and_then(|(x, _)| {
+            let item = self.placed.iter().find(|(_, p)| x >= p.x && x < p.x + p.w);
+            item.and_then(|(i, _)| if let Item::App(key) = i { Some(key.clone()) } else { None })
+        });
+        if under == self.rests {
+            return;
+        }
+        self.rests.clone_from(&under);
+        let open = matches!(self.popup.as_ref().map(|p| &p.kind), Some(Kind::Peek(_)));
+        let shows = under.filter(|key| self.settings.peek && !self.windows_of(key).is_empty());
+        match shows {
+            // From one icon to the next it does not wait again.
+            Some(key) if open => self.open(Kind::Peek(key)),
+            Some(key) if self.popup.is_none() => {
+                let _ = self.handle.insert_source(Timer::from_duration(REST), move |_, _, shell: &mut Shell| {
+                    if shell.rests.as_ref() == Some(&key)
+                        && shell.popup.is_none()
+                        && shell.drive.is_none()
+                        && !shell.windows_of(&key).is_empty()
+                    {
+                        shell.open(Kind::Peek(key.clone()));
+                        shell.show();
+                    }
+                    TimeoutAction::Drop
+                });
+            }
+            None if open && at.is_some() => self.close(),
+            _ => {}
+        }
+    }
+
+    /// The card goes a moment after the cursor, unless that has come back.
+    fn let_peek_go(&mut self) {
+        let _ = self.handle.insert_source(Timer::from_duration(LETS_GO), |_, _, shell: &mut Shell| {
+            let gone =
+                shell.popup.as_ref().is_some_and(|p| matches!(p.kind, Kind::Peek(_)) && p.leaves.is_some_and(|t| t <= Instant::now()));
+            if gone {
+                shell.close();
+                shell.show();
+            }
+            TimeoutAction::Drop
+        });
     }
 
     fn start(&mut self, id: &str) {
@@ -1401,6 +1489,18 @@ impl Shell {
                 let say = format!("{} {}", if thing.on { "Leaving" } else { "Connecting to" }, thing.name);
                 self.radio(say, move || air::link(&thing));
             }
+            Order::Bring(id) => {
+                self.close();
+                if let Some(w) = self.windows.iter().find(|w| w.uuid == id) {
+                    w.handle.set_state(ACTIVE | MINIMIZED, ACTIVE);
+                }
+            }
+            // The card stays: there may be more to close.
+            Order::Shut(id) => {
+                if let Some(w) = self.windows.iter().find(|w| w.uuid == id) {
+                    w.handle.close();
+                }
+            }
             Order::Close(key) => {
                 let all: Vec<usize> = self.windows_of(&key).iter().map(|w| w.0).collect();
                 all.into_iter().for_each(|i| self.windows[i].handle.close());
@@ -1517,6 +1617,9 @@ impl Shell {
         let Some((row, _)) = menu::under(&rows, wide, x, y) else { return };
         // Something with a radio is still going on.
         let busy = self.say.as_deref().is_some_and(|s| s.starts_with("Connecting") || s.starts_with("Leaving"));
+        if let Row::Windows(..) | Row::Window(..) = row {
+            return menu::meant(row, x, wide).into_iter().for_each(|order| self.order(order));
+        }
         match row {
             Row::Glass(_) => self.settings.glass = self.settings.glass.next(),
             Row::Screens(way) => return self.arrange(Some(way.next())),
@@ -1768,14 +1871,30 @@ impl Shell {
     /// Whether a window on this screen fills it.
     fn is_wide(&self) -> bool {
         let info = self.main.as_ref().and_then(|o| self.outputs.info(o));
-        let x = info.map_or(0, |i| i.logical_position.unwrap_or(i.location).0);
+        let (x, y) = info.map_or((0, 0), |i| i.logical_position.unwrap_or(i.location));
         let here = |w: &&Window| (x..x + self.bar.size.0.max(1) as i32).contains(&(w.about.at.0 + w.about.at.2 / 2));
-        self.settings.aside && self.windows.iter().filter(here).any(|w| w.about.wide(&self.desk))
+        let bar = if self.settings.top_bar { top::HEIGHT as i32 } else { 0 };
+        let room = (x, y + bar, self.bar.size.0 as i32, self.back.size.1 as i32 - bar - ROOM);
+        let large = |w: &Window| w.about.wide(&self.desk) || self.back.ready() && w.about.sprawls(&self.desk, room);
+        self.settings.aside && self.windows.iter().filter(here).any(large)
+    }
+
+    /// Whether it may come up over an app that fills the whole screen. In a game the lower edge belongs to the game.
+    fn may_cover(&self) -> bool {
+        let game = || self.windows.iter().any(|w| w.about.full(&self.desk) && crate::frames::may_be_game(&w.about.app));
+        self.settings.over_full && self.full_front() && !game()
     }
 
     /// The place of the dock belongs to a large window, or to the dock again.
     fn fit_dock(&mut self) {
-        let wide = self.is_wide();
+        // While something of it is open, the app behind it is not in front any more. That changes nothing.
+        let above = self.may_cover() || self.above && self.popup.is_some();
+        if above != std::mem::replace(&mut self.above, above) {
+            self.bar.layer.set_layer(if above { Layer::Overlay } else { Layer::Top });
+            self.bar.layer.commit();
+            self.bar.dirty = true;
+        }
+        let wide = above || self.is_wide();
         if wide == self.aside {
             return;
         }
@@ -1878,7 +1997,8 @@ impl Shell {
                             }
                         }
                     }
-                    if under {
+                    // The card says more.
+                    if under && (windows.is_empty() || !self.settings.peek) {
                         let title = if let [(_, only)] = windows[..] { only.title.clone() } else { String::new() };
                         label = Some((if title.is_empty() { name } else { title }, r));
                     }
@@ -1911,10 +2031,13 @@ impl Shell {
             c.text_mid(&self.font, &text, r.cx(), r.cy(), 13.0, rgb(CREAM, 1.0));
         }
         // While it is away, the last two rows of the screen bring it back.
+        // The corners stay free, they can call something else.
         let touch = if self.aside {
             let y = if up { place - 6.0 } else { BAR as f32 - 2.0 };
+            self.bar.edge = Some(Rect::new(CORNER, BAR as f32 - 2.0, (width as f32 - 2.0 * CORNER).max(0.0), 2.0));
             Rect::new(left - BESIDE, y, right - left + 2.0 * BESIDE, BAR as f32 - y)
         } else {
+            self.bar.edge = None;
             self.slab.grow(6.0)
         };
         put(&self.compositor, &mut self.pool, self.glass.as_ref(), &self.qh, &mut self.bar, &c, Shape::Slab(self.slab), touch, None)
@@ -2040,7 +2163,9 @@ fn put(
         sheet.old = sheet.blur.replace((blur, shape)).map(|b| b.0);
     }
     let input = Region::new(compositor)?;
-    input.add(touch.x as i32, touch.y as i32, touch.w as i32, touch.h as i32);
+    for r in [Some(touch), sheet.edge].into_iter().flatten() {
+        input.add(r.x as i32, r.y as i32, r.w as i32, r.h as i32);
+    }
     surface.set_input_region(Some(input.wl_region()));
 
     surface.set_buffer_scale(sheet.scale as i32);
@@ -2137,6 +2262,10 @@ impl PointerHandler for Shell {
                         self.cursor = Some((x, y));
                         self.told = None;
                         self.bar.dirty = true;
+                        if let Some(p) = self.popup.as_mut().filter(|p| matches!(p.kind, Kind::Peek(_))) {
+                            p.leaves = None;
+                        }
+                        self.rest_on(Some((x, y)));
                     }
                     self.point_top(top.then_some((x, y)));
                     self.point_notch(notch.then_some((x, y)));
@@ -2154,6 +2283,7 @@ impl PointerHandler for Shell {
                         self.cursor = None;
                         self.left = Instant::now();
                         self.bar.dirty = true;
+                        self.rest_on(None);
                     }
                     self.point_top(None);
                     self.point_cards(None);
@@ -2164,6 +2294,12 @@ impl PointerHandler for Shell {
                     // Away from the bar or the dock and never into what opened there: nobody wants it any more.
                     if let Some(p) = self.popup.as_mut().filter(|p| (dock || top) && p.cursor.is_none() && !p.kind.types()) {
                         p.leaves = Some(Instant::now() + 2 * PATIENCE);
+                    }
+                    if let Some(p) = self.popup.as_mut().filter(|p| (dock || popup) && matches!(p.kind, Kind::Peek(_))) {
+                        p.cursor = None;
+                        p.leaves = Some(Instant::now() + LETS_GO - Duration::from_millis(20));
+                        self.let_peek_go();
+                        continue;
                     }
                     if let Some(p) = self.popup.as_mut().filter(|p| popup && !p.kind.types()) {
                         p.cursor = None;

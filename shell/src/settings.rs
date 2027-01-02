@@ -190,6 +190,10 @@ pub struct Settings {
     pub swell: bool,
     /// The dock leaves its place to a window that is maximised.
     pub aside: bool,
+    /// Over an app in full screen it comes up at the lower edge as well.
+    pub over_full: bool,
+    /// The windows of an app, over its icon.
+    pub peek: bool,
     pub labels: bool,
     pub dots: bool,
     pub clock: bool,
@@ -271,12 +275,14 @@ pub struct Settings {
     pub files: bool,
     /// Files that are dragged with Ctrl open a ring to turn them into something else.
     pub ring: bool,
-    /// The page with the weather and the builds.
+    /// The page with the weather and the year on GitHub.
     pub today: bool,
+    /// Tells when a build on GitHub is through.
+    pub builds: bool,
     /// Where the weather is asked for. Nothing until somebody types a city.
     pub place: Option<Place>,
     pub fahrenheit: bool,
-    /// Whose builds are shown.
+    /// Whose year and whose builds are shown.
     pub github: String,
     pub stars: bool,
     pub notch: bool,
@@ -310,6 +316,8 @@ impl Default for Settings {
             halo: true,
             swell: true,
             aside: true,
+            over_full: true,
+            peek: true,
             labels: true,
             dots: true,
             clock: false,
@@ -362,6 +370,7 @@ impl Default for Settings {
             files: true,
             ring: true,
             today: true,
+            builds: true,
             place: None,
             fahrenheit: false,
             github: String::new(),
@@ -384,7 +393,7 @@ pub const NOTCH_PAGE: usize = 3;
 pub const MORE_PAGE: usize = 4;
 
 /// Every switch: its name in the file, what the panel calls it, and its page.
-pub const SWITCHES: [(&str, &str, usize); 55] = [
+pub const SWITCHES: [(&str, &str, usize); 58] = [
     ("cursor_light", "Light under the cursor", 0),
     ("halo", "Gold halo", 0),
     ("stars", "Stars around the eclipse", 0),
@@ -396,6 +405,8 @@ pub const SWITCHES: [(&str, &str, usize); 55] = [
     ("lock", "Password after a break", 0),
     ("corners", "All windows from the lower corners", 0),
     ("aside", "Out of the way of large windows", 1),
+    ("over_full", "Dock over full screen", 1),
+    ("peek", "Open windows on hover", 1),
     ("swell", "Swelling icons", 1),
     ("labels", "Names over the icons", 1),
     ("dots", "Dots under open apps", 1),
@@ -415,7 +426,7 @@ pub const SWITCHES: [(&str, &str, usize); 55] = [
     ("clipboard", "Remember what was copied", NOTCH_PAGE),
     ("offer", "Offer to download copied links", NOTCH_PAGE),
     ("files", "Shelf for files", NOTCH_PAGE),
-    ("today", "Weather and builds", NOTCH_PAGE),
+    ("today", "Weather and GitHub", NOTCH_PAGE),
     ("fahrenheit", "Fahrenheit", NOTCH_PAGE),
     ("pops", "Pop-ups for sound, battery, Wi-Fi", NOTCH_PAGE),
     ("notices", "Pop-ups for notifications", NOTCH_PAGE),
@@ -434,6 +445,7 @@ pub const SWITCHES: [(&str, &str, usize); 55] = [
     ("cards_right", "All of them on the right", MORE_PAGE),
     ("sounds", "Sounds", MORE_PAGE),
     ("find_projects", "Projects in the launcher", MORE_PAGE),
+    ("builds", "Pop-ups for builds on GitHub", MORE_PAGE),
     ("history", "History of battery and internet", MORE_PAGE),
     ("full", "Full power on the charger", MORE_PAGE),
     ("snap", "Snap windows at the edges", MORE_PAGE),
@@ -483,6 +495,9 @@ impl Settings {
             "live" => &mut self.live,
             "swell" => &mut self.swell,
             "aside" => &mut self.aside,
+            "over_full" => &mut self.over_full,
+            "peek" => &mut self.peek,
+            "builds" => &mut self.builds,
             "labels" => &mut self.labels,
             "dots" => &mut self.dots,
             "clock" => &mut self.clock,

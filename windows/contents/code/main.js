@@ -83,6 +83,10 @@ function watch(window) {
             settle(window);
         }
         stretch(window);
+        // One that is as wide as the screen sends the dock away, and then there is more room a moment later.
+        if (now.width >= room(window).width - 2) {
+            back.start();
+        }
     });
     window.interactiveMoveResizeFinished.connect(() => {
         if (isSmall(window)) {

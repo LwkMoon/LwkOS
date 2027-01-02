@@ -33,6 +33,8 @@ pub struct Notice {
     pub time: String,
     /// It can be answered with words. What stands in the field before somebody types.
     pub reply: Option<String>,
+    /// The page that a click opens.
+    pub web: String,
     /// The phone it came to.
     pub from: String,
     /// Who sent it, or the icon of an app on the phone.

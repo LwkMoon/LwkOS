@@ -19,8 +19,8 @@ pub(super) struct Link {
 impl Link {
     pub(super) fn new(news: &Sender<News>) -> Self {
         let (orders, heard) = mpsc::channel();
-        let to = news.clone();
-        thread::spawn(move || phone::watch(&heard, move |told| to.send(News::Phone(told)).is_ok()));
+        let (to, own) = (news.clone(), orders.clone());
+        thread::spawn(move || phone::watch(&heard, &own, move |told| to.send(News::Phone(told)).is_ok()));
         Self { orders, wish: phone::Wish::default(), all: Vec::new(), opens: false, front: None }
     }
     fn say(&self, order: Wanted) {
@@ -49,6 +49,7 @@ impl Shell {
         match told {
             Told::Phones(all) => self.phone.all = all,
             Told::Came(file) => self.pop(Pop::Came(file)),
+            Told::Says(text) => self.pop(Pop::Phone(text)),
         }
         self.dirty_notch();
     }

@@ -1,14 +1,15 @@
 //! The phone: its battery, its files, and what is copied. KDE Connect talks to
 //! the phone, and this talks to KDE Connect. Without the switch none of it runs.
 
+use crate::parcels::Parcel;
 use serde_json::json;
 use std::collections::HashMap;
 use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
-use std::time::Duration;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::time::{Duration, Instant};
 use std::{env, fs, thread};
 use zbus::blocking::{Connection, MessageIterator, Proxy, connection::Builder, fdo::DBusProxy};
 use zbus::zvariant::{OwnedValue, Value};
@@ -64,12 +65,68 @@ pub enum Order {
     Link(String),
     /// No to it, or not any more.
     Unlink(String),
+    /// How it goes with what was sent.
+    Parcel(Parcel),
 }
 
 pub enum Told {
     Phones(Vec<Phone>),
     /// A file came from it.
     Came(PathBuf),
+    /// Something about files on their way to it, for its owner.
+    Says(String),
+}
+
+/// What is on its way to a phone.
+#[derive(Default)]
+struct Bag {
+    id: String,
+    files: Vec<PathBuf>,
+    since: Option<Instant>,
+}
+
+/// "a.pdf", or "3 files".
+fn called(files: &[PathBuf]) -> String {
+    match files {
+        [only] => only.file_name().map_or_else(|| "The file".into(), |n| n.to_string_lossy().into_owned()),
+        all => format!("{} files", all.len()),
+    }
+}
+
+/// The phone did not take them from KDE Connect. Some phones never do, and nobody knows why. First over the line to its
+/// screen, if there is one, and otherwise it gets a link to fetch them.
+fn another_way(conn: &Connection, id: &str, files: Vec<PathBuf>, tell: &(impl Fn(Told) -> bool + Clone + Send + 'static)) {
+    eprintln!("the phone turned down {}", called(&files));
+    let (conn, id, tell) = (conn.clone(), id.to_string(), tell.clone());
+    thread::spawn(move || {
+        let what = called(&files);
+        if crate::mirror::push(&files) {
+            tell(Told::Says(format!("{what}: in the downloads of your phone")));
+            return;
+        }
+        let (all, say) = (files.len(), tell.clone());
+        let over = move |n: usize| {
+            let text = match n {
+                0 => "Nobody fetched it, so the link is gone".to_string(),
+                n if n == all => format!("{what}: on your phone now"),
+                n => format!("{n} of {all} files are on your phone. The link is gone"),
+            };
+            say(Told::Says(text));
+        };
+        let went =
+            crate::door::open(files, over).map_err(|e| e.to_string()).and_then(|url| share(&conn, &id, &url).map_err(|e| e.to_string()));
+        tell(Told::Says(match went {
+            Ok(()) => "Your phone did not take it. Save it from the page that opens there".into(),
+            Err(e) => {
+                eprintln!("no other way to the phone: {e}");
+                "Your phone did not take it".into()
+            }
+        }));
+    });
+}
+
+fn share(conn: &Connection, id: &str, url: &str) -> zbus::Result<()> {
+    conn.call_method(Some(NAME), path(id, "/share").as_str(), Some("org.kde.kdeconnect.device.share"), "shareUrl", &(url,)).map(|_| ())
 }
 
 impl Wish {
@@ -176,13 +233,7 @@ fn carry_out(conn: &Connection, order: Order, all: &[Phone]) -> zbus::Result<()>
     match order {
         Order::Ring(id) if fine(&id) => call(&id, "/findmyphone", "ring"),
         Order::Paste(id) if fine(&id) => call(&id, "/clipboard", "sendClipboard"),
-        Order::Send(id, files) if fine(&id) => {
-            for file in files {
-                let share = path(&id, "/share");
-                conn.call_method(Some(NAME), share.as_str(), Some("org.kde.kdeconnect.device.share"), "shareUrl", &(url(&file),))?;
-            }
-            Ok(())
-        }
+        Order::Send(id, files) if fine(&id) => files.iter().try_for_each(|file| share(conn, &id, &url(file))),
         Order::Link(id) if fine(&id) => {
             let asks = all.iter().any(|p| p.id == id && p.asks);
             call(&id, "", if asks { "acceptPairing" } else { "requestPairing" })
@@ -237,11 +288,16 @@ fn quit(conn: &Connection) -> zbus::Result<()> {
 }
 
 /// Lives as long as the desktop. While the switch is off it does nothing at all.
-pub fn watch(orders: &Receiver<Order>, tell: impl Fn(Told) -> bool + Clone + Send + 'static) {
+pub fn watch(orders: &Receiver<Order>, own: &Sender<Order>, tell: impl Fn(Told) -> bool + Clone + Send + 'static) {
     let (mut wish, mut conn, mut last, mut ears) = (Wish::default(), None::<Connection>, Vec::<Phone>::new(), false);
     // Who has been told what it may do.
     let mut fitted: Vec<String> = Vec::new();
+    // It has to be there before KDE Connect carries its first file.
+    let (mut parcels, mut bag) = (None::<Connection>, Bag::default());
     loop {
+        if wish.on && parcels.is_none() {
+            parcels = crate::parcels::listen(own.clone(), Order::Parcel).map_err(|e| eprintln!("nobody hears how files fare: {e}")).ok();
+        }
         if wish.on && conn.is_none() {
             conn = Builder::session().and_then(|b| b.method_timeout(PATIENCE).build()).map_err(|e| eprintln!("no phone: {e}")).ok();
         }
@@ -293,7 +349,29 @@ pub fn watch(orders: &Receiver<Order>, tell: impl Fn(Told) -> bool + Clone + Sen
                 fitted.clear();
             }
             Order::Look => {}
+            Order::Parcel(Parcel::Moves(percent)) => {
+                // A small file is there before anybody could read it.
+                if bag.since.is_some_and(|t| t.elapsed() > Duration::from_secs(2)) {
+                    tell(Told::Says(format!("{}: {percent}% on your phone", called(&bag.files))));
+                }
+            }
+            Order::Parcel(end) => {
+                let (from, done) = (std::mem::take(&mut bag), matches!(end, Parcel::There));
+                if done && !from.files.is_empty() {
+                    tell(Told::Says(format!("{}: on your phone now", called(&from.files))));
+                }
+                if let (Parcel::Failed(at), Some(conn)) = (end, &conn) {
+                    let left: Vec<PathBuf> = from.files.into_iter().skip(at).collect();
+                    if !left.is_empty() {
+                        another_way(conn, &from.id, left, &tell);
+                    }
+                }
+            }
             other => {
+                if let Order::Send(id, files) = &other {
+                    bag.files.extend(files.iter().cloned());
+                    (bag.id, bag.since) = (id.clone(), Some(Instant::now()));
+                }
                 if let Some(Err(e)) = conn.as_ref().filter(|_| wish.on).map(|c| carry_out(c, other, &last)) {
                     eprintln!("the phone did not do it: {e}");
                 }

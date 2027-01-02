@@ -15,7 +15,7 @@ use crate::phone::{self, Phone};
 use crate::signs;
 use crate::status::Network;
 use crate::theme::*;
-use crate::today::{Build, Part, Sky, State, Weather};
+use crate::today::{Day, Part, Sky, Weather, Year};
 use crate::top::{battery, network, speaker};
 use chrono::{Datelike, Days, Local, Months, NaiveDate};
 use std::path::PathBuf;
@@ -186,8 +186,6 @@ pub enum Pop {
     Film(Option<(PathBuf, Option<Pixmap>)>),
     /// How the screens are arranged now.
     Screens(&'static str),
-    /// A build on GitHub is through.
-    Build(Build),
     Notice(Notice),
     Ask(Ask),
     /// What to do on the phone, or why something did not work.
@@ -205,7 +203,7 @@ impl Pop {
             Pop::Timer(_) => (340.0, 44.0),
             Pop::Shot(Some(_), _) => (340.0, 80.0),
             Pop::Film(Some(_)) => (340.0, 80.0),
-            Pop::Build(_) | Pop::Text(_) | Pop::Came(_) => (380.0, 44.0),
+            Pop::Text(_) | Pop::Came(_) => (380.0, 44.0),
             Pop::Phone(_) => (WIDE, 44.0),
             _ => (300.0, 44.0),
         }
@@ -218,7 +216,7 @@ impl Pop {
             Pop::Ask(_) => None,
             Pop::Timer(_) | Pop::Came(_) => Some(Duration::from_secs(10)),
             Pop::Phone(_) => Some(Duration::from_secs(6)),
-            Pop::Shot(..) | Pop::Build(_) | Pop::Film(_) => Some(Duration::from_secs(4)),
+            Pop::Shot(..) | Pop::Film(_) => Some(Duration::from_secs(4)),
             Pop::Sound(..) | Pop::Light(_) => Some(Duration::from_millis(1600)),
             _ => Some(Duration::from_millis(2600)),
         }
@@ -244,7 +242,7 @@ impl Pop {
 
     /// Hovering keeps it open instead of opening the notch.
     pub fn clickable(&self) -> bool {
-        matches!(self, Pop::Notice(_) | Pop::Ask(_) | Pop::Timer(_) | Pop::Build(_) | Pop::Film(Some(_)) | Pop::Came(_))
+        matches!(self, Pop::Notice(_) | Pop::Ask(_) | Pop::Timer(_) | Pop::Film(Some(_)) | Pop::Came(_))
     }
 }
 
@@ -360,9 +358,9 @@ pub struct Shown<'a> {
     pub files: bool,
     pub today: bool,
     pub weather: Option<&'a Weather>,
-    /// Whose builds, and what is known of them.
+    /// Whose year on GitHub, and what is known of it.
     pub github: &'a str,
-    pub builds: Option<&'a [Build]>,
+    pub year: &'a Year,
     /// A city was picked.
     pub city: bool,
     /// None while the phone is switched off.
@@ -499,13 +497,9 @@ fn outline(cx: f32, top: f32, w: f32, h: f32, r: f32) -> Vec<(f32, f32)> {
 }
 
 /// How a build went.
-fn built(c: &mut Canvas, x: f32, y: f32, state: State) {
-    match state {
-        State::Good => signs::tick(c, x, y, rgb(GOLD, 1.0)),
-        State::Bad => signs::cross(c, x, y, rgb(RED, 1.0)),
-        State::Other => c.ring(x, y, 4.4, 1.6, rgb(DIM, 1.0)),
-        State::Runs => c.arc((x, y), 5.0, -90.0, 150.0, 1.8, rgb(AMBER, 1.0)),
-    }
+/// 1505 becomes 1,505.
+fn thousands(n: u32) -> String {
+    if n < 1000 { n.to_string() } else { format!("{},{:03}", n / 1000, n % 1000) }
 }
 
 fn clock(seconds: f64) -> String {
@@ -1151,7 +1145,7 @@ impl Notch {
         }
     }
 
-    /// The weather, and the builds under it.
+    /// The weather, and the year on GitHub under it.
     fn today(&mut self, c: &mut Canvas, shown: &Shown, r: Rect) {
         let top = r.y + BODY + 4.0;
         let (l, right) = (r.x + PAD, r.x + r.w - PAD);
@@ -1188,29 +1182,83 @@ impl Notch {
         let top = top + 124.0;
         c.fill(Rect::new(l, top, right - l, 1.0), 0.0, rgb(AMBER, 0.28));
         if shown.github.is_empty() {
-            return self.wide_button(c, shown, r.cx(), top + 56.0, "Show my builds on GitHub", Press::Tell(Wanted::Github));
+            return self.wide_button(c, shown, r.cx(), top + 56.0, "Show my year on GitHub", Press::Tell(Wanted::Github));
         }
-        let note = match shown.builds {
-            None => "GitHub does not answer",
-            Some([]) => "No builds yet",
-            Some(_) => "",
+        let note = match shown.year {
+            Year::Asks => "Asking GitHub",
+            Year::Silent => "GitHub does not answer",
+            Year::Known(days) => return self.year(c, shown, days, Rect::new(l, top, right - l, 118.0)),
         };
-        if !note.is_empty() {
-            c.text_mid(shown.font, note, r.cx(), top + 42.0, 13.5, rgb(CREAM, 0.62));
-            return self.wide_button(c, shown, r.cx(), top + 76.0, shown.github, Press::Tell(Wanted::Github));
-        }
-        for (i, b) in shown.builds.unwrap_or_default().iter().take(3).enumerate() {
-            let row = Rect::new(r.x + 10.0, top + 7.0 + i as f32 * 36.0, r.w - 20.0, 34.0);
-            if self.cursor.is_some_and(|(x, y)| row.has(x, y)) {
-                c.fill(row, 10.0, rgb(GOLD, 0.15));
+        c.text_mid(shown.font, note, r.cx(), top + 42.0, 13.5, rgb(CREAM, 0.62));
+        self.wide_button(c, shown, r.cx(), top + 76.0, shown.github, Press::Tell(Wanted::Github));
+    }
+
+    /// A square for each day, a column for each week, in the color of the theme.
+    fn year(&mut self, c: &mut Canvas, shown: &Shown, days: &[Day], r: Rect) {
+        let Some(first) = days.first().map(|d| d.date) else { return };
+        // Columns begin on Sunday, also if the page does not.
+        let lead = first.weekday().num_days_from_sunday() as usize;
+        let weeks = (lead + days.len()).div_ceil(7).max(1);
+        let step = r.w / weeks as f32;
+        let side = (step - 1.6).max(2.0);
+        let (top, square) = (r.y + 41.0, |i: usize| (((lead + i) / 7) as f32 * step, ((lead + i) % 7) as f32 * step));
+        let shade = |level: u8| match level {
+            0 => rgb(CREAM, 0.07),
+            l => rgb(GOLD, [0.3, 0.52, 0.76, 1.0][usize::from(l.min(4)) - 1]),
+        };
+        let total: u32 = days.iter().map(|d| d.count).sum();
+        let (count, name) = (thousands(total), shown.font.head(shown.github, 12.5, 150.0));
+        c.text(shown.font, &count, r.x, r.y + 17.0, 13.5, rgb(CREAM, 1.0));
+        c.text(shown.font, "contributions in the last year", r.x + shown.font.width(&count, 13.5) + 5.0, r.y + 17.0, 12.5, rgb(DIM, 1.0));
+        let wide = shown.font.width(&name, 12.5);
+        let ink = self.button(c, Rect::new(r.x + r.w - wide - 9.0, r.y + 6.0, wide + 18.0, 22.0), Press::Tell(Wanted::Github), 0.8);
+        c.text(shown.font, &name, r.x + r.w - wide, r.y + 17.0, 12.5, ink);
+        let mut free = 0.0;
+        for (i, day) in days.iter().enumerate() {
+            let (x, y) = square(i);
+            c.fill(Rect::new(r.x + x, top + y, side, side), 1.6, shade(day.level));
+            // The name of a month over its first whole week.
+            if day.date.day() <= 7 && (lead + i) % 7 == 0 {
+                let month = day.date.format("%b").to_string();
+                let wide = shown.font.width(&month, 9.5);
+                if x >= free && x + wide <= r.w {
+                    c.text(shown.font, &month, r.x + x, r.y + 33.0, 9.5, rgb(DIM, 0.9));
+                    free = x + wide + 6.0;
+                }
             }
-            self.spots.push((row, Press::Web(b.url.clone())));
-            built(c, row.x + 18.0, row.cy(), b.state);
-            let repo = shown.font.head(&b.repo, 13.5, 130.0);
-            c.text(shown.font, &repo, row.x + 36.0, row.cy(), 13.5, rgb(CREAM, 1.0));
-            let x = row.x + 48.0 + shown.font.width(&repo, 13.5);
-            c.text(shown.font, &shown.font.head(&b.title, 12.5, row.x + row.w - x - 10.0), x, row.cy(), 12.5, rgb(CREAM, 0.62));
         }
+        let all = Rect::new(r.x, top, r.w, 7.0 * step);
+        self.spots.push((all, Press::Web(format!("https://github.com/{}", shown.github))));
+        let under = self.cursor.filter(|(x, y)| all.has(*x, *y)).and_then(|(x, y)| {
+            let at = ((x - all.x) / step) as usize * 7 + ((y - all.y) / step) as usize;
+            at.checked_sub(lead).and_then(|i| days.get(i).map(|d| (i, d)))
+        });
+        let y = r.y + 106.0;
+        if let Some((i, day)) = under {
+            let (left, up) = square(i);
+            c.outline(Rect::new(r.x + left - 1.0, top + up - 1.0, side + 2.0, side + 2.0), 2.4, 1.2, rgb(CREAM, 1.0));
+            let text = format!("{} on {}", thousands(day.count), day.date.format("%A, %-d %B"));
+            c.text(shown.font, &text, r.x, y, 11.5, rgb(CREAM, 1.0));
+        } else {
+            let today = Local::now().date_naive();
+            let on = |date: Option<NaiveDate>| days.iter().rev().take(3).find(|d| Some(d.date) == date).map_or(0, |d| d.count);
+            let mut x = r.x;
+            for (word, n) in [("Today", on(Some(today))), ("Yesterday", on(today.pred_opt()))] {
+                let n = thousands(n);
+                c.text(shown.font, word, x, y, 11.5, rgb(DIM, 1.0));
+                x += shown.font.width(word, 11.5) + 5.0;
+                c.text(shown.font, &n, x, y, 11.5, rgb(CREAM, 1.0));
+                x += shown.font.width(&n, 11.5) + 14.0;
+            }
+        }
+        let mut x = r.x + r.w - shown.font.width("More", 10.5);
+        c.text(shown.font, "More", x, y, 10.5, rgb(DIM, 1.0));
+        x -= 5.0;
+        for level in (0..5).rev() {
+            x -= 8.5;
+            c.fill(Rect::new(x, y - 3.0, 6.5, 6.5), 1.6, shade(level));
+        }
+        c.text(shown.font, "Less", x - 6.0 - shown.font.width("Less", 10.5), y, 10.5, rgb(DIM, 1.0));
     }
 
     fn wide_button(&mut self, c: &mut Canvas, shown: &Shown, x: f32, y: f32, text: &str, press: Press) {
@@ -1341,11 +1389,6 @@ impl Notch {
             Pop::Shot(None, _) => {
                 words("No screenshot", "Something went wrong", rgb(RED, 1.0));
                 signs::cross(c, x, y, rgb(RED, 1.0));
-            }
-            Pop::Build(b) => {
-                words(&b.repo, if b.state == State::Good { "Build passed" } else { "Build failed" }, white);
-                built(c, x, y, b.state);
-                self.spots.push((r, Press::Web(b.url.clone())));
             }
             Pop::Color(name, [red, green, blue]) => {
                 words(name, "Copied", white);
@@ -1672,9 +1715,10 @@ mod tests {
             hours: (0..6).map(part).collect(),
             days: (0..5).map(part).collect(),
         };
-        let build =
-            |state| Build { id: 1, repo: "A-long-name".repeat(4), title: "Words ".repeat(30), state, url: "https://github.com/a".into() };
-        let builds = [State::Runs, State::Good, State::Bad, State::Other].map(build);
+        // A whole year that begins in the middle of a week, up to today.
+        let begins = Local::now().date_naive() - Days::new(367);
+        let day = |i: u64| Day { date: begins + Days::new(i), level: (i % 5) as u8, count: (i % 5) as u32 * 400 };
+        let (year, asks) = (Year::Known((0..368).map(day).collect()), Year::Asks);
         let phone = |name: &str, linked| Phone { id: "a".into(), name: name.into(), linked, here: true, ..Phone::default() };
         let phones = [
             Phone { battery: Some((64, true)), ..phone("A phone with a very long name that goes on", true) },
@@ -1698,7 +1742,7 @@ mod tests {
             today: true,
             weather: known.then_some(&weather),
             github: if known { "LwkMoon" } else { "" },
-            builds: Some(if known { &builds } else { &[] }),
+            year: if known { &year } else { &asks },
             city: known,
             phones: Some(if known { &phones[..1] } else { &phones[1..] }),
         })

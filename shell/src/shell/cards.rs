@@ -107,13 +107,6 @@ impl Shell {
             Pop::Shot(Some(_), _) | Pop::Color(..) => Sound::Shot,
             Pop::Text(text) if !text.is_empty() => Sound::Shot,
             Pop::Shot(None, _) | Pop::Film(None) | Pop::Text(_) => Sound::Low,
-            Pop::Build(b) => {
-                if b.state == State::Good {
-                    Sound::Done
-                } else {
-                    Sound::Low
-                }
-            }
             _ => return,
         };
         self.sound(sound);

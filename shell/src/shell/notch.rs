@@ -20,6 +20,8 @@ const LEAVE: Duration = Duration::from_millis(350);
 const WAVE: Duration = Duration::from_millis(40);
 /// The number of the message about the empty battery. No app gets that high.
 const EMPTY: u32 = u32::MAX;
+/// The last of a thousand numbers for builds. Notices of apps count from 1.
+const BUILT: u32 = EMPTY - 1;
 
 /// So long he is believed to be at something without saying so again.
 const BUSY: Duration = Duration::from_secs(100);
@@ -198,7 +200,7 @@ impl Shell {
             today: self.settings.today,
             weather: self.weather.as_ref(),
             github: &self.settings.github,
-            builds: self.builds.as_deref(),
+            year: &self.year,
             city: self.settings.place.is_some(),
             phones: self.settings.phone.then_some(&self.phone.all[..]),
         };
@@ -447,6 +449,11 @@ impl Shell {
             Press::Send(_) => self.send_answer(),
             Press::Phone(deed) => self.with_phone(deed),
             Press::Notice(id) if self.notch.can_answer(id) => self.start_typing(id),
+            Press::Notice(id) if self.page_of(id).is_some() => {
+                let page = self.page_of(id).unwrap_or_default();
+                self.answer(id, None);
+                self.click_web(page);
+            }
             Press::Notice(id) => {
                 let notice = self.notch.notices.iter().find(|n| n.id == id).cloned();
                 let notice = notice.or(if let Some(Pop::Notice(n)) = &self.notch.pop { Some(n.clone()) } else { None });
@@ -474,10 +481,7 @@ impl Shell {
                 (self.notch.open, self.notch.pop) = (false, None);
                 super::spawn(Command::new("xdg-open").arg(path));
             }
-            Press::Web(url) => {
-                (self.notch.open, self.notch.pop) = (false, None);
-                super::spawn(Command::new("xdg-open").arg(url));
-            }
+            Press::Web(url) => self.click_web(url),
             Press::Copy(i) => {
                 if let Some(clip) = self.notch.clips.get(i).cloned() {
                     thread::spawn(move || clip.copy().unwrap_or_else(|e| eprintln!("cannot copy: {e}")));
@@ -496,6 +500,18 @@ impl Shell {
             voice.closed(id, true);
         }
         self.notch.drop(id);
+    }
+
+    fn click_web(&mut self, url: String) {
+        (self.notch.open, self.notch.pop) = (false, None);
+        super::spawn(Command::new("xdg-open").arg(url));
+    }
+
+    /// The page that belongs to a notice, if it has one.
+    fn page_of(&self, id: u32) -> Option<String> {
+        let shown = if let Some(Pop::Notice(n)) = &self.notch.pop { Some(n) } else { None };
+        let notice = self.notch.notices.iter().chain(shown).find(|n| n.id == id)?;
+        (!notice.web.is_empty()).then(|| notice.web.clone())
     }
 
     /// Shows the window of the app that sent it.
@@ -521,12 +537,21 @@ impl Shell {
                 self.weather = weather;
                 self.dirty_cards();
             }
-            Told::Builds(new) => {
-                let over = self.builds.as_deref().zip(new.as_deref()).and_then(|(old, new)| today::finished(old, new));
-                self.builds = new;
-                if let Some(build) = over {
-                    self.pop(Pop::Build(build));
-                }
+            // Without the internet the old one is still right.
+            Told::Year(Year::Silent) if matches!(self.year, Year::Known(_)) => {}
+            Told::Year(year) => self.year = year,
+            Told::Over(build) => {
+                let good = build.state == today::State::Good;
+                let notice = Notice {
+                    id: BUILT - (build.id % 1000) as u32,
+                    app: "GitHub".into(),
+                    title: format!("{}: build {}", build.repo, if good { "passed" } else { "failed" }),
+                    body: build.title.clone(),
+                    web: build.url.clone(),
+                    stays: Some(Duration::from_secs(7)),
+                    ..Notice::default()
+                };
+                self.hear_notice(Said::New(Box::new(notice)));
             }
         }
         self.dirty_notch();
@@ -536,8 +561,8 @@ impl Shell {
     pub(super) fn wish(&mut self) {
         let s = &self.settings;
         let wish = match s.today && s.notch {
-            true => Wish { place: s.place.clone(), fahrenheit: s.fahrenheit, github: s.github.clone() },
-            false => Wish::default(),
+            true => Wish { place: s.place.clone(), fahrenheit: s.fahrenheit, github: s.github.clone(), year: true, builds: s.builds },
+            false => Wish { github: s.github.clone(), builds: s.builds && s.notch, ..Wish::default() },
         };
         let _ = self.wishes.send(wish);
     }

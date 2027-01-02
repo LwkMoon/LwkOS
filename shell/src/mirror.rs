@@ -118,6 +118,22 @@ fn reach() -> bool {
     (!known.is_empty() && connect(&known)) || nearby(REACHED).iter().any(|p| connect(p))
 }
 
+/// Puts files into the downloads of the phone, over the line that its screen uses. Only if there is one already: it asks
+/// nobody for anything.
+pub fn push(files: &[PathBuf]) -> bool {
+    let open = |all: Vec<Wire>| best(all).filter(|w| w.state == State::Open);
+    let wire = all().ok().and_then(open).or_else(|| memory().exists().then(reach).filter(|r| *r).and_then(|_| open(all().ok()?)));
+    let Some(wire) = wire else { return false };
+    let mut push = Command::new("adb");
+    push.args(["-s", &wire.serial, "push"])
+        .args(files)
+        .arg("/sdcard/Download/")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    push.status().is_ok_and(|s| s.success())
+}
+
 /// Waits for a phone that can be used. `say` hears what its owner has to do.
 fn find(serial: Option<&str>, say: &impl Fn(&str)) -> Result<Wire, String> {
     let until = Instant::now() + ASKS;

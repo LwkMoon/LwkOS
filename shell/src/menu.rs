@@ -45,6 +45,9 @@ pub enum Order {
     /// Into the dock, or out of it.
     Pin(String),
     Close(String),
+    /// One of the windows of an app, by what KWin calls it: to the front, or closed.
+    Bring(String),
+    Shut(String),
     Join(Net),
     /// Takes the password that was typed.
     Send,
@@ -94,6 +97,26 @@ pub enum Row {
     /// What is typed, and what belongs there.
     Field(String, &'static str),
     Choice(Choice),
+    /// An app with several windows: its key, its name, and how many.
+    Windows(String, String, usize),
+    /// One of them: what KWin calls it, its title, and whether it is in front.
+    Window(String, String, bool),
+}
+
+/// The width of the card with the windows of an app.
+pub const PEEK: f32 = 274.0;
+/// How wide the places at the end of its rows are that close something.
+const SHUT: f32 = 40.0;
+const SHUT_ALL: f32 = 84.0;
+
+/// What a click on such a row means.
+pub fn meant(row: &Row, x: f32, wide: f32) -> Option<Order> {
+    match row {
+        Row::Windows(key, ..) => (x > wide - SHUT_ALL).then(|| Order::Close(key.clone())),
+        Row::Window(id, ..) if x > wide - SHUT => Some(Order::Shut(id.clone())),
+        Row::Window(id, ..) => Some(Order::Bring(id.clone())),
+        _ => None,
+    }
 }
 
 impl Row {
@@ -247,7 +270,7 @@ pub fn key(net: &Net, typed: &str, say: Option<&str>) -> Vec<Row> {
     rows
 }
 
-/// Asks where the weather is wanted, or whose builds.
+/// Asks where the weather is wanted, or whose year on GitHub.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Wanted {
     City,
@@ -257,7 +280,7 @@ pub enum Wanted {
 pub fn wanted(what: Wanted, typed: &str, say: Option<&str>) -> Vec<Row> {
     let (head, field, note) = match what {
         Wanted::City => ("Weather", "Your city", "Asks open-meteo.com, without a name"),
-        Wanted::Github => ("Builds on GitHub", "Your name there", "Shows public projects"),
+        Wanted::Github => ("GitHub", "Your name there", "Shows only what is public"),
     };
     vec![
         Row::Head(head.into()),
@@ -279,6 +302,21 @@ pub fn app(key: &str, name: &str, windows: usize, installed: bool, pinned: bool)
         0 => {}
         1 => rows.push(Row::Do(Order::Close(key.into()), "Close".into())),
         n => rows.push(Row::Do(Order::Close(key.into()), format!("Close all {n} windows"))),
+    }
+    rows
+}
+
+/// The windows of an app, over its icon in the dock: what KWin calls them, their titles, and which one is in front.
+pub fn peek(key: &str, name: &str, windows: &[(String, String, bool)]) -> Vec<Row> {
+    const MOST: usize = 9;
+    let mut rows = Vec::new();
+    if windows.len() > 1 {
+        rows.push(Row::Windows(key.into(), name.into(), windows.len()));
+    }
+    let titled = |t: &str| if t.trim().is_empty() { name.to_string() } else { t.to_string() };
+    rows.extend(windows.iter().take(MOST).map(|(id, title, front)| Row::Window(id.clone(), titled(title), *front)));
+    if windows.len() > MOST {
+        rows.push(Row::Note(format!("and {} more", windows.len() - MOST)));
     }
     rows
 }
@@ -363,7 +401,7 @@ pub fn draw(c: &mut Canvas, font: &Type, rows: &[Row], slab: Rect, cursor: Optio
     let mut top = slab.y + PAD;
     for (i, row) in rows.iter().enumerate() {
         let y = top + row.height() / 2.0;
-        if hover == Some(i) {
+        if hover == Some(i) && !matches!(row, Row::Windows(..)) {
             c.fill(Rect::new(slab.x + 7.0, top + 1.0, slab.w - 14.0, row.height() - 2.0), 9.0, rgb(GOLD, 0.15));
         }
         let pill = |c: &mut Canvas, text: &str| {
@@ -475,6 +513,27 @@ pub fn draw(c: &mut Canvas, font: &Type, rows: &[Row], slab: Rect, cursor: Optio
                 }
             }
             Row::Gap => {}
+            Row::Windows(_, name, n) => {
+                let all = "Close all";
+                let here = hover == Some(i) && cursor.is_some_and(|(x, _)| x > slab.w - SHUT_ALL);
+                c.text(font, all, r - font.width(all, 12.5), y, 12.5, rgb(if here { CREAM } else { GOLD }, 1.0));
+                let count = format!(", {n} windows");
+                let name = font.head(name, 12.5, r - l - SHUT_ALL - font.width(&count, 12.5));
+                c.text(font, &format!("{name}{count}"), l, y, 12.5, rgb(DIM, 1.0));
+            }
+            Row::Window(_, title, front) => {
+                if *front {
+                    c.dot(l + 1.0, y, 2.5, rgb(GOLD, 1.0));
+                }
+                let over = hover == Some(i);
+                c.text(font, &font.head(title, 13.5, r - l - 40.0), l + 12.0, y, 13.5, rgb(CREAM, if over || *front { 1.0 } else { 0.8 }));
+                let x = slab.x + slab.w - 25.0;
+                let here = over && cursor.is_some_and(|(x, _)| x > slab.w - SHUT);
+                if here {
+                    c.fill(Rect::new(x - 11.5, y - 11.5, 23.0, 23.0), 7.0, rgb(GOLD, 1.0));
+                }
+                signs::cross(c, x, y, if here { rgb(ON_ACCENT, 1.0) } else { rgb(CREAM, if over { 0.9 } else { 0.5 }) });
+            }
             Row::Slide(kind, level, muted) => {
                 let ink = rgb(AMBER, if *muted { 0.45 } else { 1.0 });
                 if *kind == Slide::Light {
@@ -533,6 +592,20 @@ mod tests {
         assert!(under(&rows, 200.0, 50.0, PAD + 4.0 * ROW + 5.0).is_none());
         assert!(under(&rows, 200.0, 50.0, 2.0).is_none());
         assert!(under(&rows, 200.0, 201.0, PAD + 1.0).is_none());
+    }
+
+    #[test]
+    fn a_card_closes_what_is_meant() {
+        let one = |n: usize| (format!("id{n}"), if n == 0 { String::new() } else { format!("Window {n}") }, n == 1);
+        let all: Vec<_> = (0..12).map(one).collect();
+        assert_eq!(peek("foot", "Terminal", &all[..1]), [Row::Window("id0".into(), "Terminal".into(), false)]);
+        let rows = peek("foot", "Terminal", &all);
+        assert_eq!((rows.len(), &rows[10]), (11, &Row::Note("and 3 more".into())));
+        assert!(height(&rows) < 768.0 - 78.0 - 60.0);
+        assert_eq!(meant(&rows[0], PEEK - 20.0, PEEK), Some(Order::Close("foot".into())));
+        assert_eq!(meant(&rows[0], 40.0, PEEK), None);
+        assert_eq!(meant(&rows[2], PEEK - 20.0, PEEK), Some(Order::Shut("id1".into())));
+        assert_eq!(meant(&rows[2], 40.0, PEEK), Some(Order::Bring("id1".into())));
     }
 
     #[test]

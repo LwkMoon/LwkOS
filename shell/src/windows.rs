@@ -57,6 +57,17 @@ impl About {
     pub fn wide(&self, desk: &str) -> bool {
         self.shown() && self.flags & MAXIMIZED != 0 && self.on(desk)
     }
+    /// It takes the whole screen without having asked for it. Apps with a frame of their own do that, and some end
+    /// a few pixels too early. `room`: the part that the dock leaves free, as x, y, width and height.
+    pub fn sprawls(&self, desk: &str, room: (i32, i32, i32, i32)) -> bool {
+        let (x, y, w, h) = self.at;
+        let wide = x <= room.0 + 2 && x + w >= room.0 + room.2 - 2;
+        self.shown() && self.on(desk) && wide && y <= room.1 + 2 && y + h >= room.1 + room.3 - 8
+    }
+    /// It fills the whole screen, over everything else.
+    pub fn full(&self, desk: &str) -> bool {
+        self.shown() && self.flags & FULL != 0 && self.on(desk)
+    }
     fn told(&self, uuid: &str) -> Value {
         let (x, y, w, h) = self.at;
         let hidden = self.flags & MINIMIZED != 0;
@@ -134,6 +145,16 @@ mod tests {
     #[test]
     fn large_windows() {
         assert!(window(MAXIMIZED).wide("") && window(MAXIMIZED | ACTIVE).wide("a"));
+        let room = (0, 30, 1366, 660);
+        let at = |at| About { at, ..window(0) };
+        // The Claude app on a screen of 768 lines, and the same one between the bar and the dock.
+        assert!(at((0, 30, 1366, 732)).sprawls("", room) && at((0, 30, 1366, 654)).sprawls("", room));
+        assert!(
+            !at((0, 30, 1366, 600)).sprawls("", room)
+                && !at((0, 30, 683, 738)).sprawls("", room)
+                && !at((0, 90, 1366, 650)).sprawls("", room)
+        );
+        assert!(!at((1366, 30, 1366, 732)).sprawls("", room));
         assert!(!window(0).wide("") && !window(MAXIMIZED | MINIMIZED).wide("") && !window(MAXIMIZED | HIDDEN).wide(""));
         // One on another desktop does not count.
         assert!(!About { desks: vec!["a".into()], ..window(MAXIMIZED) }.wide("b"));

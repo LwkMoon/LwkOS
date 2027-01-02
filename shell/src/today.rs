@@ -1,17 +1,24 @@
-//! The weather and the builds on GitHub, for the notch.
+//! The weather, and the year and the builds on GitHub, for the notch.
 //! Nothing is asked for until somebody types a city or a name.
 
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 const WEATHER_EVERY: Duration = Duration::from_secs(20 * 60);
-/// GitHub lets strangers ask 60 times an hour. One round takes up to four.
-const BUILDS_EVERY: Duration = Duration::from_secs(10 * 60);
+/// GitHub lets strangers ask 60 times an hour. A round takes one question, and one more for each project that is busy.
+const BUILDS_EVERY: Duration = Duration::from_secs(3 * 60);
 const RUNNING_EVERY: Duration = Duration::from_secs(5 * 60);
 const REPOS: usize = 3;
+/// A build begins a moment after somebody pushed, so it looks this many times.
+const LOOKS: u32 = 3;
+/// Builds that began by themselves are found in every so many rounds.
+const ALL_EVERY: u32 = 6;
+const YEAR_EVERY: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Place {
@@ -94,6 +101,25 @@ pub struct Build {
     pub title: String,
     pub state: State,
     pub url: String,
+    /// When something last happened to it, in seconds since 1970.
+    pub at: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Day {
+    pub date: NaiveDate,
+    /// From 0 to 4, like GitHub shades it.
+    pub level: u8,
+    pub count: u32,
+}
+
+/// What somebody did on GitHub in the last year, one day after the other.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Year {
+    #[default]
+    Asks,
+    Silent,
+    Known(Vec<Day>),
 }
 
 /// What somebody wants to know.
@@ -102,18 +128,29 @@ pub struct Wish {
     pub place: Option<Place>,
     pub fahrenheit: bool,
     pub github: String,
+    /// Whether builds are wanted, and the year.
+    pub builds: bool,
+    pub year: bool,
+}
+
+impl Wish {
+    fn asks(&self, what: bool) -> Option<&str> {
+        Some(self.github.as_str()).filter(|name| what && is_name(name))
+    }
 }
 
 pub enum Told {
     Weather(Option<Weather>),
-    /// None if there was no answer.
-    Builds(Option<Vec<Build>>),
+    Year(Year),
+    /// A build that is through.
+    Over(Build),
 }
 
 /// Runs until nobody wants to know any more.
 pub fn watch(wishes: &Receiver<Wish>, mut tell: impl FnMut(Told) -> bool) {
     let mut wish = Wish::default();
-    let (mut weather_at, mut builds_at): (Option<Instant>, Option<Instant>) = (None, None);
+    let (mut weather_at, mut builds_at, mut year_at): (Option<Instant>, Option<Instant>, Option<Instant>) = (None, None, None);
+    let mut watched = Watched::default();
     loop {
         let now = Instant::now();
         if weather_at.is_some_and(|t| t <= now) {
@@ -125,14 +162,22 @@ pub fn watch(wishes: &Receiver<Wish>, mut tell: impl FnMut(Told) -> bool) {
             }
         }
         if builds_at.is_some_and(|t| t <= now) {
-            let builds = builds(&wish.github);
-            let runs = builds.as_ref().is_some_and(|b| b.iter().any(|b| b.state == State::Runs));
-            builds_at = Some(now + if runs { RUNNING_EVERY } else { BUILDS_EVERY });
-            if !tell(Told::Builds(builds)) {
+            let over = watched.look(&wish.github);
+            builds_at = Some(now + if watched.runs() > 1 { RUNNING_EVERY } else { BUILDS_EVERY });
+            if !over.into_iter().all(|build| tell(Told::Over(build))) {
                 return;
             }
         }
-        let next = [weather_at, builds_at].into_iter().flatten().min();
+        if year_at.is_some_and(|t| t <= now) {
+            let days =
+                fetch(&format!("https://github.com/users/{}/contributions", wish.github)).map(|page| year(&String::from_utf8_lossy(&page)));
+            let days = days.filter(|d| !d.is_empty());
+            year_at = Some(now + if days.is_some() { YEAR_EVERY } else { Duration::from_secs(60) });
+            if !tell(Told::Year(days.map_or(Year::Silent, Year::Known))) {
+                return;
+            }
+        }
+        let next = [weather_at, builds_at, year_at].into_iter().flatten().min();
         let wait = next.map_or(Duration::from_secs(3600), |t| t.saturating_duration_since(Instant::now()));
         match wishes.recv_timeout(wait) {
             Ok(new) => {
@@ -142,9 +187,13 @@ pub fn watch(wishes: &Receiver<Wish>, mut tell: impl FnMut(Told) -> bool) {
                         return;
                     }
                 }
-                if new.github != wish.github {
-                    builds_at = (!new.github.is_empty()).then(Instant::now);
-                    if !tell(Told::Builds(Some(Vec::new()))) {
+                if new.asks(new.builds) != wish.asks(wish.builds) {
+                    builds_at = new.asks(new.builds).map(|_| Instant::now());
+                    watched = Watched::default();
+                }
+                if new.asks(new.year) != wish.asks(wish.year) {
+                    year_at = new.asks(new.year).map(|_| Instant::now());
+                    if !tell(Told::Year(Year::Asks)) {
                         return;
                     }
                 }
@@ -157,9 +206,13 @@ pub fn watch(wishes: &Receiver<Wish>, mut tell: impl FnMut(Told) -> bool) {
 }
 
 fn get(url: &str) -> Option<Value> {
+    serde_json::from_slice(&fetch(url)?).ok()
+}
+
+fn fetch(url: &str) -> Option<Vec<u8>> {
     let limits = ["-sfg", "--proto", "=https", "--max-time", "15", "--max-filesize", "3000000", "--url", url];
     let got = Command::new("curl").args(limits).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
-    got.status.success().then(|| serde_json::from_slice(&got.stdout).ok())?
+    got.status.success().then_some(got.stdout)
 }
 
 /// For the end of an address.
@@ -202,7 +255,7 @@ fn read_weather(answer: &Value, name: &str) -> Option<Weather> {
         Some(Part { when, sky, day: hourly["is_day"][i].as_u64() != Some(0), high, low: high })
     });
     let days = daily["time"].as_array()?.iter().enumerate().skip(1).take(5).filter_map(|(i, day)| {
-        let day = chrono::NaiveDate::parse_from_str(day.as_str()?, "%Y-%m-%d").ok()?;
+        let day = NaiveDate::parse_from_str(day.as_str()?, "%Y-%m-%d").ok()?;
         let sky = Sky::from(daily["weather_code"][i].as_u64()?);
         let (high, low) = (whole(&daily["temperature_2m_max"][i])?, whole(&daily["temperature_2m_min"][i])?);
         Some(Part { when: day.format("%a").to_string(), sky, day: true, high, low })
@@ -223,19 +276,59 @@ pub fn is_name(name: &str) -> bool {
     (1..=39).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') && !name.starts_with('-')
 }
 
-/// The last build of each project somebody worked on lately.
-fn builds(name: &str) -> Option<Vec<Build>> {
-    if !is_name(name) {
-        return None;
+/// The projects somebody worked on lately, and the last build of each.
+#[derive(Default)]
+struct Watched {
+    round: u32,
+    all: Vec<Project>,
+}
+
+struct Project {
+    name: String,
+    pushed: String,
+    /// How many more times it looks because something was pushed.
+    looks: u32,
+    last: Option<Build>,
+}
+
+impl Watched {
+    fn runs(&self) -> usize {
+        self.all.iter().filter(|p| p.last.as_ref().is_some_and(|b| b.state == State::Runs)).count()
     }
-    let repos = get(&format!("https://api.github.com/users/{name}/repos?sort=pushed&per_page={REPOS}"))?;
-    let mut list = Vec::new();
-    for repo in repos.as_array()? {
-        let Some(full) = repo["full_name"].as_str() else { continue };
-        let runs = get(&format!("https://api.github.com/repos/{full}/actions/runs?per_page=1"));
-        list.extend(runs.and_then(|r| build(&r)));
+
+    /// The builds that are through since the last look. The first look only finds out what there is.
+    fn look(&mut self, name: &str) -> Vec<Build> {
+        let Some(repos) = get(&format!("https://api.github.com/users/{name}/repos?sort=pushed&per_page={REPOS}")) else {
+            return Vec::new();
+        };
+        let (first, every) = (self.round == 0, self.round % ALL_EVERY == 0);
+        self.round += 1;
+        let mut over = Vec::new();
+        for repo in repos.as_array().into_iter().flatten() {
+            let (Some(full), pushed) = (repo["full_name"].as_str(), repo["pushed_at"].as_str().unwrap_or_default()) else { continue };
+            let at = self.all.iter().position(|p| p.name == full).unwrap_or_else(|| {
+                self.all.push(Project { name: full.into(), pushed: pushed.into(), looks: LOOKS, last: None });
+                self.all.len() - 1
+            });
+            let project = &mut self.all[at];
+            if project.pushed != pushed {
+                (project.pushed, project.looks) = (pushed.into(), LOOKS);
+            }
+            let runs = project.last.as_ref().is_some_and(|b| b.state == State::Runs);
+            if !(every || runs || project.looks > 0) {
+                continue;
+            }
+            project.looks = project.looks.saturating_sub(1);
+            let Some(new) = get(&format!("https://api.github.com/repos/{full}/actions/runs?per_page=1")).and_then(|r| build(&r)) else {
+                continue;
+            };
+            if !first && finished(project.last.as_ref(), &new) {
+                over.push(new.clone());
+            }
+            project.last = Some(new);
+        }
+        over
     }
-    Some(list)
 }
 
 fn build(answer: &Value) -> Option<Build> {
@@ -252,13 +345,43 @@ fn build(answer: &Value) -> Option<Build> {
             _ => State::Runs,
         },
         url: url.into(),
+        at: run["updated_at"].as_str().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).map_or(0, |t| t.timestamp()),
     })
 }
 
-/// The builds that ran when somebody last looked and are through now.
-pub fn finished(old: &[Build], new: &[Build]) -> Option<Build> {
-    let through = |b: &&Build| matches!(b.state, State::Good | State::Bad) && old.iter().any(|o| o.id == b.id && o.state == State::Runs);
-    new.iter().find(through).cloned()
+/// Whether it is through since somebody last looked, also if it began after that. One that is done again keeps its number.
+fn finished(old: Option<&Build>, new: &Build) -> bool {
+    let news = old.is_none_or(|o| o.id != new.id || o.state == State::Runs || o.at != new.at && o.state != new.state);
+    // A project nobody has looked at before may have been built long ago.
+    let fresh = old.is_some() || chrono::Utc::now().timestamp() - new.at < 15 * 60;
+    matches!(new.state, State::Good | State::Bad) && news && fresh
+}
+
+/// What stands in one of the quotes of a tag.
+fn part<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let from = tag.find(&format!(" {name}=\""))? + name.len() + 3;
+    tag[from..].split('"').next()
+}
+
+/// The days on the page that GitHub shows everybody: squares with a shade, and a line of text for each.
+fn year(page: &str) -> Vec<Day> {
+    let said = |tag: &str| {
+        let words = tag.split_once('>')?.1;
+        Some((part(tag.split('>').next()?, "for")?.to_string(), words.split_whitespace().next()?.replace(',', "").parse().unwrap_or(0)))
+    };
+    let counts: HashMap<String, u32> = page.split("<tool-tip").skip(1).filter_map(said).collect();
+    let square = |tag: &str| {
+        let tag = tag.split('>').next()?;
+        let date = NaiveDate::parse_from_str(part(tag, "data-date")?, "%Y-%m-%d").ok()?;
+        let count = part(tag, "id").and_then(|id| counts.get(id)).copied().unwrap_or(0);
+        Some(Day { date, level: part(tag, "data-level")?.parse().ok().filter(|l| *l <= 4)?, count })
+    };
+    let mut days: Vec<Day> = page.split("<td").skip(1).filter_map(square).collect();
+    days.sort_by_key(|d| d.date);
+    days.dedup_by_key(|d| d.date);
+    // A little more than a year at most.
+    days.drain(..days.len().saturating_sub(371));
+    days
 }
 
 #[cfg(test)]
@@ -289,6 +412,17 @@ mod tests {
     }
 
     #[test]
+    fn a_year_from_github() {
+        let page = r#"<td tabindex="0" style="width: 11px" data-date="2026-12-31" id="contribution-day-component-4-1" data-level="2" role="gridcell"></td>
+  <tool-tip id="tooltip-1" for="contribution-day-component-4-1" popover="manual">1,025 contributions on December 31st.</tool-tip>
+<td data-date="2026-12-24" id="contribution-day-component-4-0" data-level="0"></td>
+<tool-tip id="tooltip-2" for="contribution-day-component-4-0">No contributions on December 24th.</tool-tip><td class="label">Mon</td><td data-date="x" data-level="1">"#;
+        let day = |d, level, count| Day { date: NaiveDate::from_ymd_opt(2026, 12, d).unwrap(), level, count };
+        assert_eq!(year(page), [day(24, 0, 0), day(31, 2, 1025)]);
+        assert!(year("<html>Not found</html>").is_empty());
+    }
+
+    #[test]
     fn builds_from_github() {
         let run = |status: &str, end: Value| {
             build(&json!({"workflow_runs": [{"id": 7, "status": status, "conclusion": end, "display_title": "Add a moon",
@@ -297,8 +431,10 @@ mod tests {
         };
         let (runs, good) = (run("in_progress", Value::Null), run("completed", json!("success")));
         assert_eq!((runs.state, good.state, run("completed", json!("cancelled")).state), (State::Runs, State::Good, State::Other));
-        assert_eq!(finished(&[runs.clone()], &[good.clone()]), Some(good.clone()));
-        assert_eq!(finished(&[good.clone()], &[good]), None);
+        assert!(finished(Some(&runs), &good) && !finished(Some(&good), &good) && !finished(Some(&good), &runs));
+        // One that began and ended between two looks, and a project that was not there before.
+        assert!(finished(Some(&good), &Build { id: 8, ..good.clone() }));
+        assert!(!finished(None, &good) && finished(None, &Build { at: chrono::Utc::now().timestamp(), ..good.clone() }));
         assert!(build(&json!({"workflow_runs": []})).is_none());
         assert!(is_name("LwkMoon") && !is_name("a/b") && !is_name("") && !is_name("-a"));
     }
